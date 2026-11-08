@@ -4,6 +4,7 @@ logs/*.jsonl
 logs/*.csv
 logs/
 outputs/
+.tmp/
 .webots/
 START-TULPAR.local.cmd
 voice-models/

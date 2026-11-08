@@ -5,6 +5,8 @@ import types
 import unittest
 from unittest.mock import patch
 
+from core.dialogue import InteractionResponse
+
 
 ROOT = Path(__file__).resolve().parents[1]
 CONTROLLER_PATH = ROOT / "controllers" / "tulpar_controller" / "tulpar_controller.py"
@@ -19,10 +21,11 @@ def load_controller_class():
     module = importlib.util.module_from_spec(spec)
     with patch.dict(sys.modules, {"controller": webots_api}):
         spec.loader.exec_module(module)
-    return module.TulparController
+    return module
 
 
-TulparController = load_controller_class()
+controller_module = load_controller_class()
+TulparController = controller_module.TulparController
 
 
 class FakeMotor:
@@ -45,6 +48,305 @@ class FakeRecorder:
 
 
 class ControllerTrialFailureTests(unittest.TestCase):
+    def test_overlapping_ambient_utterance_does_not_invalidate_pending_dialogue(self):
+        controller = TulparController.__new__(TulparController)
+        controller.mode = "floor"
+        controller.emergency_stop = False
+        controller.dialogue_epoch = 3
+        controller.dialogue_pending_epoch = 3
+        controller.robot = types.SimpleNamespace(getTime=lambda: 4.0)
+        controller.speaker = types.SimpleNamespace(isSpeaking=lambda: False)
+        controller.last_robot_speech_time = None
+        controller.cancel_pending_dialogue = lambda: self.fail(
+            "An overlapping utterance must not discard the in-flight reply"
+        )
+        controller.set_emotion = lambda *_: self.fail(
+            "An overlapping utterance must not reset the response state"
+        )
+        controller.log_events = []
+        controller.log = lambda *args, **kwargs: controller.log_events.append(args)
+        controller.dialogue_requests = types.SimpleNamespace(
+            put_nowait=lambda *_: self.fail("A second model request must not be queued")
+        )
+
+        controller.dispatch_spoken_text("Tulpar, are you listening?")
+
+        self.assertEqual(controller.dialogue_pending_epoch, 3)
+        self.assertIn(("local_dialogue", "busy_utterance_ignored"), controller.log_events)
+
+    def test_stop_cancels_pending_dialogue_before_dispatch(self):
+        controller = TulparController.__new__(TulparController)
+        controller.mode = "floor"
+        controller.emergency_stop = False
+        controller.dialogue_epoch = 3
+        controller.dialogue_pending_epoch = 3
+        controller.robot = types.SimpleNamespace(getTime=lambda: 4.0)
+        controller.speaker = types.SimpleNamespace(isSpeaking=lambda: False)
+        controller.last_robot_speech_time = None
+        controller.last_utterance = None
+        controller.commands = []
+
+        def cancel_dialogue():
+            controller.dialogue_epoch += 1
+            controller.dialogue_pending_epoch = None
+
+        controller.cancel_pending_dialogue = cancel_dialogue
+        controller._cancel_scene_search_for_new_command = lambda: None
+        controller.command = controller.commands.append
+
+        controller.dispatch_spoken_text("Stop.")
+
+        self.assertEqual(controller.dialogue_epoch, 4)
+        self.assertIsNone(controller.dialogue_pending_epoch)
+        self.assertEqual(controller.commands, ["stop"])
+
+    def test_explicit_scene_navigation_bypasses_model_queue(self):
+        controller = TulparController.__new__(TulparController)
+        controller.mode = "floor"
+        controller.emergency_stop = False
+        controller.dialogue_epoch = 0
+        controller.cancel_pending_dialogue = lambda: None
+        controller.robot = types.SimpleNamespace(getTime=lambda: 4.0)
+        controller.speaker = types.SimpleNamespace(isSpeaking=lambda: False)
+        controller.last_robot_speech_time = None
+        controller.navigation_requests = []
+        controller.handle_natural_object_request = (
+            lambda transcript, result:
+            controller.navigation_requests.append((transcript, result.target_id))
+        )
+        controller.dialogue_requests = types.SimpleNamespace(put_nowait=lambda *_: self.fail("LLM queued"))
+        controller.dispatch_spoken_text("Go to the potted plant.")
+        self.assertEqual(controller.navigation_requests, [("Go to the potted plant.", "scene-plant")])
+
+    def test_robot_speech_echo_is_ignored_but_stop_still_dispatches(self):
+        controller = TulparController.__new__(TulparController)
+        controller.mode = "floor"
+        controller.emergency_stop = False
+        controller.dialogue_epoch = 0
+        controller.cancel_pending_dialogue = lambda: None
+        controller.robot = types.SimpleNamespace(getTime=lambda: 4.0)
+        controller.speaker = types.SimpleNamespace(isSpeaking=lambda: True)
+        controller.last_robot_speech_time = 4.0
+        controller.robot_speech_guard_duration_s = 3.0
+        controller.events = []
+        controller.log = lambda *args, **kwargs: controller.events.append(args)
+        controller.commands = []
+        controller.command = controller.commands.append
+        controller.dialogue_requests = types.SimpleNamespace(
+            put_nowait=lambda *_: self.fail("Echo reached the dialogue model")
+        )
+
+        controller.dispatch_spoken_text("Go to the potted plant.")
+        self.assertIn(("spoken_text", "ignored_during_robot_speech"), controller.events)
+
+        controller.dispatch_spoken_text("Stop.")
+        self.assertEqual(controller.commands, ["stop"])
+
+    def test_unaddressed_speech_is_sent_to_local_conversation(self):
+        controller = TulparController.__new__(TulparController)
+        controller.mode = "floor"
+        controller.emergency_stop = False
+        controller.robot = types.SimpleNamespace(getTime=lambda: 4.0)
+        controller.speaker = types.SimpleNamespace(isSpeaking=lambda: False)
+        controller.last_robot_speech_time = None
+        controller.dialogue_epoch = 0
+        controller.dialogue_pending_epoch = None
+        controller.dialogue_history = []
+        controller.requests = []
+        controller.dialogue_requests = types.SimpleNamespace(
+            put_nowait=controller.requests.append
+        )
+        controller.action = None
+        controller.cancel_pending_dialogue = lambda: None
+        controller._cancel_scene_search_for_new_command = lambda: None
+        controller.emotions = []
+        controller.set_emotion = controller.emotions.append
+        controller.log = lambda *_args, **_kwargs: None
+
+        controller.dispatch_spoken_text("What can you do?")
+
+        self.assertEqual(controller.requests[0][1], "What can you do?")
+        self.assertEqual(controller.emotions, ["thinking"])
+
+    def test_stale_speaker_status_does_not_block_commands_forever(self):
+        controller = TulparController.__new__(TulparController)
+        controller.mode = "floor"
+        controller.emergency_stop = False
+        controller.dialogue_epoch = 0
+        controller.cancel_pending_dialogue = lambda: None
+        controller.robot = types.SimpleNamespace(getTime=lambda: 5.0)
+        controller.speaker = types.SimpleNamespace(isSpeaking=lambda: True)
+        controller.last_robot_speech_time = 4.0
+        controller.robot_speech_guard_duration_s = 0.8
+        controller.navigation_requests = []
+        controller.handle_natural_object_request = (
+            lambda transcript, result:
+            controller.navigation_requests.append((transcript, result.target_id))
+        )
+        controller.dialogue_requests = types.SimpleNamespace(
+            put_nowait=lambda *_: self.fail("Named navigation was sent to the dialogue model")
+        )
+
+        controller.dispatch_spoken_text("Go to the potted plant.")
+
+        self.assertEqual(
+            controller.navigation_requests,
+            [("Go to the potted plant.", "scene-plant")],
+        )
+
+    def test_echo_tail_is_suppressed_after_playback_estimate_ends(self):
+        controller = TulparController.__new__(TulparController)
+        controller.mode = "floor"
+        controller.emergency_stop = False
+        controller.dialogue_epoch = 0
+        controller.cancel_pending_dialogue = lambda: None
+        controller.robot = types.SimpleNamespace(getTime=lambda: 4.0)
+        # Webots may continue reporting True after playback; the estimated
+        # speech duration has elapsed, but the acoustic tail is still active.
+        controller.speaker = types.SimpleNamespace(isSpeaking=lambda: True)
+        controller.last_robot_speech_time = 1.0
+        controller.robot_speech_guard_duration_s = 2.0
+        controller.robot_speech_suppression_duration_s = 3.5
+        controller.events = []
+        controller.log = lambda *args, **kwargs: controller.events.append(args)
+        controller.navigation_requests = []
+        controller.handle_natural_object_request = (
+            lambda transcript, result:
+            controller.navigation_requests.append((transcript, result.target_id))
+        )
+        controller.commands = []
+        controller.command = controller.commands.append
+        controller.dialogue_requests = types.SimpleNamespace(
+            put_nowait=lambda *_: self.fail("Echo reached the dialogue model")
+        )
+
+        controller.dispatch_spoken_text("Go to the potted plant.")
+        controller.dispatch_spoken_text("Stop.")
+
+        self.assertIn(("spoken_text", "ignored_during_robot_speech"), controller.events)
+        self.assertEqual(controller.navigation_requests, [])
+        self.assertEqual(controller.commands, ["stop"])
+
+    def test_command_is_accepted_after_robot_speech_tail_expires(self):
+        controller = TulparController.__new__(TulparController)
+        controller.mode = "floor"
+        controller.emergency_stop = False
+        controller.dialogue_epoch = 0
+        controller.cancel_pending_dialogue = lambda: None
+        controller.robot = types.SimpleNamespace(getTime=lambda: 4.6)
+        controller.speaker = types.SimpleNamespace(isSpeaking=lambda: True)
+        controller.last_robot_speech_time = 1.0
+        controller.robot_speech_guard_duration_s = 2.0
+        controller.robot_speech_suppression_duration_s = 3.5
+        controller.navigation_requests = []
+        controller.handle_natural_object_request = (
+            lambda transcript, result:
+            controller.navigation_requests.append((transcript, result.target_id))
+        )
+        controller.dialogue_requests = types.SimpleNamespace(
+            put_nowait=lambda *_: self.fail("Named navigation was sent to the dialogue model")
+        )
+
+        controller.dispatch_spoken_text("Go to the potted plant.")
+
+        self.assertEqual(
+            controller.navigation_requests,
+            [("Go to the potted plant.", "scene-plant")],
+        )
+
+    def test_scene_search_turns_in_place_until_a_fresh_target_is_visible(self):
+        controller = TulparController.__new__(TulparController)
+        controller.mode = "floor"
+        controller.emergency_stop = False
+        controller.command_received_at = 3.0
+        controller.robot = types.SimpleNamespace(getTime=lambda: 4.0)
+        controller.set_emotion = lambda *_: None
+        controller.say = lambda *_: None
+        controller.events = []
+        controller.log = lambda *args, **kwargs: controller.events.append(args)
+        controller.tracks_commands = []
+        controller.tracks = lambda left, right: controller.tracks_commands.append((left, right))
+        controller.action = None
+        controller.target = None
+        controller.approach_motion_started = False
+        controller.last_recognition_time = None
+        controller.latest_recognition = {}
+        controller.handle_natural_object_request = lambda transcript, result: self.fail(
+            "Target should not be approached before a fresh recognition"
+        )
+        result = InteractionResponse("Moving to the bench.", "thinking", "move_to_object", "scene-bench")
+
+        controller.start_scene_target_search("Drive to the bench.", result)
+        controller.update_scene_target_search()
+
+        self.assertEqual(controller.action, "search_target")
+        self.assertEqual(controller.tracks_commands, [(-controller_module.TURN_SPEED, controller_module.TURN_SPEED)])
+        self.assertIn(("object_search", "started"), controller.events)
+
+    def test_scene_search_stops_and_rechecks_target_when_freshly_recognised(self):
+        controller = TulparController.__new__(TulparController)
+        controller.mode = "floor"
+        controller.emergency_stop = False
+        controller.command_received_at = None
+        controller.robot = types.SimpleNamespace(getTime=lambda: 4.0)
+        controller.set_emotion = lambda *_: None
+        controller.say = lambda *_: None
+        controller.events = []
+        controller.log = lambda *args, **kwargs: controller.events.append(args)
+        controller.tracks_commands = []
+        controller.tracks = lambda left, right: controller.tracks_commands.append((left, right))
+        controller.action = "search_target"
+        controller.pending_scene_target_search = {
+            "transcript": "Drive to the bench.",
+            "result": InteractionResponse("Moving to the bench.", "thinking", "move_to_object", "scene-bench"),
+            "started_at": 3.0,
+            "command_received_at": 2.8,
+        }
+        controller.latest_recognition = {"scene-bench": (320.0, 200.0)}
+        controller.last_recognition_time = 3.9
+        resumed = []
+        controller.handle_natural_object_request = lambda transcript, result: resumed.append(
+            (transcript, result.target_id)
+        )
+
+        controller.update_scene_target_search()
+
+        self.assertEqual(controller.tracks_commands, [(0.0, 0.0)])
+        self.assertIsNone(controller.pending_scene_target_search)
+        self.assertIsNone(controller.action)
+        self.assertEqual(resumed, [("Drive to the bench.", "scene-bench")])
+        self.assertIsNone(controller.command_received_at)
+
+    def test_scene_search_timeout_brakes_and_reports_not_found(self):
+        controller = TulparController.__new__(TulparController)
+        controller.mode = "floor"
+        controller.emergency_stop = False
+        controller.robot = types.SimpleNamespace(getTime=lambda: 11.0)
+        controller.set_emotion = lambda emotion: setattr(controller, "emotion", emotion)
+        controller.say_messages = []
+        controller.say = controller.say_messages.append
+        controller.events = []
+        controller.log = lambda *args, **kwargs: controller.events.append(args)
+        controller.tracks_commands = []
+        controller.tracks = lambda left, right: controller.tracks_commands.append((left, right))
+        controller.action = "search_target"
+        controller.pending_scene_target_search = {
+            "transcript": "Drive to the bench.",
+            "result": InteractionResponse("Moving to the bench.", "thinking", "move_to_object", "scene-bench"),
+            "started_at": 0.9,
+        }
+        controller.latest_recognition = {}
+        controller.last_recognition_time = 10.9
+
+        controller.update_scene_target_search()
+
+        self.assertEqual(controller.tracks_commands, [(0.0, 0.0)])
+        self.assertIsNone(controller.pending_scene_target_search)
+        self.assertIsNone(controller.action)
+        self.assertEqual(controller.emotion, "sad")
+        self.assertEqual(len(controller.say_messages), 1)
+        self.assertIn(("object_search", "timed_out"), controller.events)
+
     def test_approach_starts_with_a_spoken_response_and_face_state(self):
         controller = TulparController.__new__(TulparController)
         controller.mode = "floor"

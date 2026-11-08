@@ -4,19 +4,79 @@ from pathlib import Path
 from queue import Empty, Full, Queue
 from threading import Event, Thread
 import json
+import math
 
 from core.command_policy import parse_spoken_command
+from core.voice_activity import FRAME_BYTES, SAMPLE_RATE, VoiceActivityGate
+
+
+DEFAULT_MODEL_RELATIVE_PATH = Path("voice-models") / "vosk-model-small-en-us-0.15"
+MIN_WORD_CONFIDENCE = 0.70
+
+
+def average_word_confidence(result):
+    """Return mean Vosk word confidence, or None when the result omits it."""
+    words = result.get("result") if isinstance(result, dict) else None
+    if not isinstance(words, list) or not words:
+        return None
+    confidences = [
+        float(word["conf"])
+        for word in words
+        if isinstance(word, dict)
+        and isinstance(word.get("conf"), (int, float))
+        and math.isfinite(float(word["conf"]))
+    ]
+    if len(confidences) != len(words):
+        return None
+    return sum(confidences) / len(confidences)
+
+
+def should_deliver_transcript(result, minimum_confidence=MIN_WORD_CONFIDENCE):
+    """Reject low-confidence recognition except direct safety commands."""
+    transcript = str(result.get("text", "")).strip() if isinstance(result, dict) else ""
+    if not transcript:
+        return False
+    decision = parse_spoken_command(transcript)
+    if decision.action in {"stop", "emergency_on"}:
+        return True
+    confidence = average_word_confidence(result)
+    return confidence is not None and confidence >= minimum_confidence
+
+
+def configure_vosk_recognizer(recognizer):
+    """Enable the word-level confidence values used to reject noisy transcripts."""
+    set_words = getattr(recognizer, "SetWords", None)
+    if callable(set_words):
+        set_words(True)
+    return recognizer
+
+
+def resolve_vosk_model_path(configured_path, project_root):
+    """Use an explicit model path, or the local project model when configured implicitly."""
+    if configured_path:
+        return Path(configured_path).expanduser()
+    bundled_model = Path(project_root) / DEFAULT_MODEL_RELATIVE_PATH
+    return bundled_model if bundled_model.is_dir() else None
 
 
 class VoskMicrophone:
     """Capture 16 kHz mono audio and deliver completed English utterances."""
 
-    def __init__(self, model_path, on_transcript, on_error):
+    def __init__(
+        self,
+        model_path,
+        on_transcript,
+        on_error,
+        vad_aggressiveness=3,
+        on_utterance_quality=None,
+    ):
         self.model_path = Path(model_path)
         self.on_transcript = on_transcript
         self.on_error = on_error
+        self.on_utterance_quality = on_utterance_quality
+        self.vad_aggressiveness = vad_aggressiveness
         self._stop = Event()
-        self._audio = Queue(maxsize=32)
+        self._audio = Queue(maxsize=128)
         self._thread = None
         self._ready = Event()
         self._startup_error = None
@@ -56,17 +116,33 @@ class VoskMicrophone:
             except (Empty, Full):
                 pass
 
+    def _handle_result(self, result):
+        """Deliver an accepted phrase and report confidence without its content."""
+        transcript = str(result.get("text", "")).strip()
+        if not transcript:
+            return
+        confidence = average_word_confidence(result)
+        accepted = should_deliver_transcript(result)
+        if self.on_utterance_quality:
+            self.on_utterance_quality(confidence, accepted)
+        if accepted:
+            self.on_transcript(transcript)
+
     def _listen(self):
         try:
             import sounddevice as sd
+            import webrtcvad
             from vosk import KaldiRecognizer, Model, SetLogLevel
 
             SetLogLevel(-1)
             model = Model(str(self.model_path))
-            recognizer = KaldiRecognizer(model, 16000)
+            recognizer = configure_vosk_recognizer(
+                KaldiRecognizer(model, SAMPLE_RATE)
+            )
+            voice_gate = VoiceActivityGate(webrtcvad.Vad(self.vad_aggressiveness))
             with sd.RawInputStream(
-                samplerate=16000,
-                blocksize=8000,
+                samplerate=SAMPLE_RATE,
+                blocksize=FRAME_BYTES // 2,
                 dtype="int16",
                 channels=1,
                 callback=self._audio_callback,
@@ -77,18 +153,23 @@ class VoskMicrophone:
                         block = self._audio.get(timeout=0.2)
                     except Empty:
                         continue
-                    if recognizer.AcceptWaveform(block):
-                        transcript = json.loads(recognizer.Result()).get("text", "").strip()
-                        if transcript:
-                            self.on_transcript(transcript)
-                    else:
-                        # Do not wait for Vosk's end-of-utterance boundary for a
-                        # safety stop. Reset after dispatch so the same phrase
-                        # is not delivered again as a final transcript.
-                        partial = json.loads(recognizer.PartialResult()).get("partial", "").strip()
-                        decision = parse_spoken_command(partial) if partial else None
-                        if decision and decision.action in {"stop", "emergency_on"}:
-                            self.on_transcript(partial)
+                    for offset in range(0, len(block) - FRAME_BYTES + 1, FRAME_BYTES):
+                        update = voice_gate.process(block[offset:offset + FRAME_BYTES])
+                        for frame in update.frames:
+                            if recognizer.AcceptWaveform(frame):
+                                result = json.loads(recognizer.Result())
+                                self._handle_result(result)
+                            else:
+                                # Check partial speech for Stop without waiting
+                                # for the VAD release or Vosk endpoint boundary.
+                                partial = json.loads(recognizer.PartialResult()).get("partial", "").strip()
+                                decision = parse_spoken_command(partial) if partial else None
+                                if decision and decision.action in {"stop", "emergency_on"}:
+                                    self.on_transcript(partial)
+                                    recognizer.Reset()
+                        if update.ended:
+                            result = json.loads(recognizer.Result())
+                            self._handle_result(result)
                             recognizer.Reset()
         except Exception as error:
             if not self._stop.is_set():

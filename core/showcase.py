@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+from core.voice_feedback import format_recent_transcript
 
 class Showcase:
     def __init__(self, controller):
@@ -19,8 +20,8 @@ class Showcase:
         self.animation_destination = None
         self.pending_capture = None
         self.motion_ended_at = None
-        self.title = 'READY  |  Press B to start the walkthrough'
-        self.detail = 'Four report scenarios + tabletop greeting + expression preview'
+        self.title = 'VOICE CONTROL READY  |  Speak naturally'
+        self.detail = 'Conversation, expressions, greeting and named-object navigation  |  B = optional showcase'
 
     def reset_floor(self):
         c = self.c
@@ -39,8 +40,11 @@ class Showcase:
         if self.c.trial_recorder.current is not None:
             self.c.say('Finish the active trial before starting the walkthrough.')
             return
+        if self.c.emergency_stop:
+            self.c.say('The emergency stop is active. Clear it before starting the optional showcase.')
+            self.c.log('showcase', 'start_rejected', reason='emergency_stop_active')
+            return
         self.reset_floor()
-        self.c.emergency_stop = False
         self.c.range_fault_injected = False
         self.stage = 0
         self.since = self.c.robot.getTime()
@@ -214,14 +218,26 @@ class Showcase:
 
     def overlay(self):
         c = self.c
+        now = c.robot.getTime()
+        run_mode = (
+            'OPTIONAL SHOWCASE  /  Scripted demonstration; no trial results generated'
+            if self.stage >= 0
+            else 'VOICE-LED INTERACTIVE MODE  /  B starts the optional scripted showcase'
+        )
         labels = [
             (0, 'T U L P A R   /   MULTIMODAL ROBOT', .025, .025, .085, 0x80E6EF),
             (1, self.title, .025, .095, .075, 0xFFFFFF),
             (2, self.detail, .025, .145, .055, 0xBBD0DE),
             (3, 'TULPAR: ' + getattr(c, 'last_utterance', ''), .025, .83, .07, 0xFFFFFF),
-            (4, f'{c.mode.upper()}  |  {c.emotion.upper()}  |  {c.action or "stationary"}  |  t = {c.robot.getTime():.1f} s', .025, .895, .055, 0x80E6EF),
+            (4, f'{c.mode.upper()}  |  {c.emotion.upper()}  |  {c.action or "stationary"}  |  t = {now:.1f} s', .025, .895, .055, 0x80E6EF),
             (5, 'B replay   R record   C view   1 approach   3 point A   2 target   S stop   G wave   T table/floor', .025, .95, .045, 0xBBD0DE),
-            (6, 'SIMULATION  /  Scripted inputs in walkthrough; no trial results generated', .025, .195, .04, 0xE5BA79),
+            (6, run_mode, .025, .195, .04, 0xE5BA79),
+            (7, format_recent_transcript(
+                getattr(c, 'last_heard_text', None),
+                getattr(c, 'last_heard_time', None),
+                now,
+                available=getattr(c, 'voice_input_active', False),
+            ), .025, .78, .05, 0xBBD0DE),
         ]
         for args in labels:
             c.robot.setLabel(*args, 0.0, 'Arial')

@@ -3,20 +3,16 @@
 from dataclasses import dataclass
 import re
 
+from core.scene_targets import TARGET_ALIASES
+
 
 EMOTIONS = {
     "neutral", "happy", "sad", "surprised", "angry", "sleepy", "wink", "love", "thinking"
 }
-TARGET_ALIASES = {
-    "target-A": ("target a", "marker a", "marked target a", "gold marker",
-                 "gold target", "gold object", "orange marker", "orange target",
-                 "orange object", "yellow marker", "yellow target", "yellow object"),
-    "target-B": ("target b", "marker b", "marked target b", "purple marker",
-                 "purple target", "purple object", "violet marker", "violet target",
-                 "violet object"),
-}
-
-
+_WAKE_WORD_PREFIX = re.compile(
+    r"^(?:(?:hey|hi|hello|okay|ok|please)\s+)?tulpar\b[\s,.:;!?-]*",
+    re.IGNORECASE,
+)
 @dataclass(frozen=True)
 class CommandDecision:
     action: str
@@ -25,6 +21,15 @@ class CommandDecision:
 
 def normalise(text: str) -> str:
     return re.sub(r"\s+", " ", text.strip().lower())
+
+
+def strip_conversation_wake_word(text: str) -> str | None:
+    """Return speech addressed to TULPAR, or None for ambient conversation."""
+    if not isinstance(text, str):
+        return None
+    stripped = text.strip()
+    match = _WAKE_WORD_PREFIX.match(stripped)
+    return stripped[match.end():].strip() if match else None
 
 
 def parse_spoken_command(text: str) -> CommandDecision:
@@ -104,19 +109,29 @@ def _is_mode_request(phrase: str, mode: str) -> bool:
 def explicit_navigation_target(text: str) -> str | None:
     """Resolve a named scene target only when the utterance clearly requests motion."""
     phrase = normalise(text)
-    motion_request = re.search(
-        r"\b(?:go|move|drive|walk|head|approach|navigate)\s+"
-        r"(?:(?:over|up|right|straight|closer)\s+)?(?:to|toward|towards)\b|"
-        r"\bcome\s+(?:over\s+)?to\b|\bget\s+to\b|\btake\s+me\s+(?:over\s+)?to\b",
-        phrase,
-    )
-    if not motion_request:
+    if not is_scene_navigation_request(phrase):
         return None
     matches = [
         target_id for target_id, aliases in TARGET_ALIASES.items()
         if any(re.search(rf"\b{re.escape(alias)}\b", phrase) for alias in aliases)
     ]
     return matches[0] if len(matches) == 1 else None
+
+
+def is_scene_navigation_request(text: str) -> bool:
+    """Recognize direct movement requests even when the target is vague or unknown."""
+    phrase = normalise(text)
+    movement = (
+        r"(?:go|move|drive|walk|head|navigate)(?: over| up| closer)? "
+        r"(?:to|toward|towards|near|up to)"
+        r"|approach|come(?: over)? to|get(?: closer)? to|take me(?: over)? to"
+    )
+    prefixes = (
+        rf"(?:please )?(?:tulpar[, ]+)?{movement}",
+        rf"(?:can|could|would) you (?:please )?{movement}",
+        rf"i (?:want|would like) you to {movement}",
+    )
+    return any(re.match(rf"^{prefix}\b", phrase) for prefix in prefixes)
 
 
 def allow_action(decision: CommandDecision, mode: str, emergency_stop: bool) -> bool:

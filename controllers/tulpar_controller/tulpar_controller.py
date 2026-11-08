@@ -20,11 +20,16 @@ from core.command_policy import (
     allow_action,
     explicit_navigation_target,
     parse_spoken_command,
+    strip_conversation_wake_word,
 )
 from core.diagnostics import format_status_event
-from core.dialogue import DialogueError, generate_local_interaction
+from core.dialogue import (
+    DialogueError,
+    generate_local_interaction,
+    scene_navigation_interaction,
+)
 from core.face_animation import display_oval_from_bounds, eye_pose, mouth_curve_points
-from core.microphone import VoskMicrophone
+from core.microphone import VoskMicrophone, resolve_vosk_model_path
 from core.navigation import approach_command
 from core.pointing import (
     ImagePoint,
@@ -33,9 +38,21 @@ from core.pointing import (
     update_selection_success,
 )
 from core.range_safety import RangeSafetyMonitor
+from core.scene_targets import (
+    SCENE_TARGETS,
+    TARGET_SEARCH_TIMEOUT_S,
+    approach_standoff_distance,
+    target_search_state,
+    validate_scene_navigation,
+)
 from core.stop_measurement import WheelStopDetector
 from core.trial_recorder import TrialRecorder
 from core.showcase import Showcase
+from core.voice_feedback import (
+    estimate_robot_speech_duration_s,
+    format_recent_transcript,
+    should_suppress_during_robot_speech,
+)
 from core.viewpoint import look_at_orientation
 
 
@@ -77,9 +94,13 @@ class TulparController:
         self.speaker = self.robot.getDevice("speaker")
         self.face = self.robot.getDevice("face display")
         self.camera = self.robot.getDevice("robot camera")
+        self.scene_target_nodes = {
+            target_id: self.robot.getFromDef(target["def_name"])
+            for target_id, target in SCENE_TARGETS.items()
+        }
         self.marker_nodes = {
-            "target-A": self.robot.getFromDef("MARKER_A"),
-            "target-B": self.robot.getFromDef("MARKER_B"),
+            target_id: self.scene_target_nodes[target_id]
+            for target_id in ("target-A", "target-B")
         }
         self.operator_node = self.robot.getFromDef("OPERATOR")
         self.pointing_nodes = {
@@ -87,6 +108,7 @@ class TulparController:
             "operator-fingertip": self.robot.getFromDef("OPERATOR_FINGERTIP"),
         }
         self.latest_recognition = {}
+        self.last_recognised_models = None
         self.last_recognition_time = None
         self.last_recognition_refresh = -1.0
         self.last_selected_marker = None
@@ -109,10 +131,22 @@ class TulparController:
         self.self_node = self.robot.getSelf()
         self.translation_field = self.self_node.getField("translation")
         self.rotation_field = self.self_node.getField("rotation")
+        # The controller starts in floor mode, so its first pose must be the
+        # floor pose too. The saved world model is laid out for the tabletop
+        # demonstration; synchronise the physical state before enabling motion.
+        self.translation_field.setSFVec3f(FLOOR_START)
+        self.rotation_field.setSFRotation([0.0, 0.0, 1.0, 0.0])
+        self.self_node.resetPhysics()
         self.emergency_stop = False
         self.action = None
         self.target = None
+        self.active_target_id = None
+        self.pending_scene_target_search = None
         self.command_received_at = None
+        self.last_robot_speech_time = None
+        self.last_speaker_playback_state = None
+        self.last_heard_text = None
+        self.last_heard_time = None
         self.pending_movement_response_start = None
         self.pending_greeting_response_start = None
         self.trial_scenario_success = False
@@ -145,9 +179,20 @@ class TulparController:
             Path(__file__).resolve().parents[2] / "logs" / "technical-trial-results.csv"
         )
         self.event_file.parent.mkdir(exist_ok=True)
+        if os.name == "nt":
+            try:
+                accepted = self.speaker.setEngine("microsoft")
+                self.log(
+                    "voice_output", "engine_configured",
+                    engine=self.speaker.getEngine(), accepted=accepted,
+                )
+            except Exception as error:
+                self.log("voice_output", "engine_configuration_failed", detail=str(error))
         self.transcripts = Queue()
         self.voice_errors = Queue()
+        self.voice_quality = Queue()
         self.dialogue_epoch = 0
+        self.dialogue_pending_epoch = None
         self.dialogue_history = []  # transient conversation context; never written to logs
         self.dialogue_requests = Queue(maxsize=1)
         self.dialogue_results = Queue()
@@ -155,19 +200,29 @@ class TulparController:
         self.dialogue_worker.start()
         self.voice_listener = None
         self.voice_input_active = False
-        model_path = os.environ.get("TULPAR_VOSK_MODEL")
+        model_path = resolve_vosk_model_path(
+            os.environ.get("TULPAR_VOSK_MODEL"), PROJECT_ROOT
+        )
         if model_path:
             try:
                 self.voice_listener = VoskMicrophone(
-                    model_path, self.transcripts.put, self.voice_errors.put
+                    model_path,
+                    self.transcripts.put,
+                    self.voice_errors.put,
+                    on_utterance_quality=lambda confidence, accepted: self.voice_quality.put(
+                        (confidence, accepted)
+                    ),
                 )
                 self.voice_listener.start()
                 self.voice_input_active = True
-                self.log("microphone", "ready", model_path=model_path)
+                self.log("microphone", "ready", model_path=str(model_path))
             except Exception as error:
                 self.voice_errors.put(str(error))
         else:
-            self.log("microphone", "disabled", reason="TULPAR_VOSK_MODEL is not configured")
+            self.log(
+                "microphone", "disabled",
+                reason="No Vosk model path is configured and the project-local model is unavailable",
+            )
         self.draw_face("neutral")
         self.set_camera_view("side")
         self.say(
@@ -196,6 +251,26 @@ class TulparController:
                 self.dialogue_results.put(("error", epoch, transcript, str(error)))
 
     def process_voice_io(self):
+        now = self.robot.getTime()
+        reported_speaking = self.speaker.isSpeaking()
+        seconds_since_speech = (
+            None if self.last_robot_speech_time is None
+            else max(0.0, now - self.last_robot_speech_time)
+        )
+        speech_estimate_active = (
+            seconds_since_speech is not None
+            and seconds_since_speech < self.robot_speech_guard_duration_s
+        )
+        speaker_is_speaking = reported_speaking and speech_estimate_active
+        if speaker_is_speaking != self.last_speaker_playback_state:
+            self.log(
+                "voice_output", "playback_state",
+                speaking=speaker_is_speaking,
+                reported_speaking=reported_speaking,
+                seconds_since_speech=seconds_since_speech,
+            )
+            self.last_speaker_playback_state = speaker_is_speaking
+
         while True:
             try:
                 error = self.voice_errors.get_nowait()
@@ -211,9 +286,24 @@ class TulparController:
 
         while True:
             try:
+                confidence, accepted = self.voice_quality.get_nowait()
+            except Empty:
+                break
+            self.log(
+                "microphone", "utterance_quality",
+                mean_word_confidence=(
+                    None if confidence is None else round(confidence, 3)
+                ),
+                accepted=accepted,
+            )
+
+        while True:
+            try:
                 transcript = self.transcripts.get_nowait()
             except Empty:
                 break
+            self.last_heard_text = " ".join(transcript.split())
+            self.last_heard_time = self.robot.getTime()
             self.dispatch_spoken_text(transcript)
 
         while True:
@@ -224,6 +314,8 @@ class TulparController:
             if epoch != self.dialogue_epoch:
                 self.log("local_dialogue", "stale_result_discarded")
                 continue
+            if getattr(self, "dialogue_pending_epoch", None) == epoch:
+                self.dialogue_pending_epoch = None
             if status == "ok":
                 self.dialogue_history.extend((
                     ("user", transcript), ("assistant", result.response)
@@ -244,6 +336,7 @@ class TulparController:
     def cancel_pending_dialogue(self):
         """Invalidate in-flight answers and discard requests that have not started."""
         self.dialogue_epoch = getattr(self, "dialogue_epoch", 0) + 1
+        self.dialogue_pending_epoch = None
         requests = getattr(self, "dialogue_requests", None)
         if requests is None:
             return
@@ -312,6 +405,11 @@ class TulparController:
 
     def say(self, message, utterance_type="response"):
         self.last_utterance = message
+        self.last_robot_speech_time = self.robot.getTime()
+        self.robot_speech_guard_duration_s = estimate_robot_speech_duration_s(message)
+        self.robot_speech_suppression_duration_s = (
+            self.robot_speech_guard_duration_s + 1.5
+        )
         self.speaker.speak(message, 1.0)
         self.log(
             "voice_output", "started", response_char_count=len(message),
@@ -406,6 +504,8 @@ class TulparController:
         self.tracks(0.0, 0.0)
         self.action = None
         self.target = None
+        self.active_target_id = None
+        self.pending_scene_target_search = None
         self.pending_stop_time = (
             self.command_received_at
             if self.command_received_at is not None else self.robot.getTime()
@@ -454,7 +554,7 @@ class TulparController:
         self.log("face_display", "emotion_started", emotion=emotion)
         self.log("arm_pose", "emotion_started", emotion=emotion)
 
-    def begin_approach(self, target, label, response=None, emotion="thinking"):
+    def begin_approach(self, target, label, response=None, emotion="thinking", target_id=None):
         if self.mode != "floor":
             self.say("Movement is disabled in tabletop mode.")
             self.log(label, "rejected_tabletop")
@@ -464,6 +564,11 @@ class TulparController:
             self.log(label, "rejected_emergency_stop")
             return
         self.target = target
+        self.active_target_id = target_id or (
+            "operator" if label == "come_to_me"
+            else "marker" if label == "go_to_marker"
+            else None
+        )
         self.action = "approach"
         self.approach_motion_started = False
         self.pending_movement_response_start = (
@@ -478,38 +583,120 @@ class TulparController:
 
     def handle_natural_object_request(self, transcript, result):
         """Validate a model-proposed target against speech, visibility and safety gates."""
-        if result.target_id not in self.marker_nodes:
-            self.say("I cannot identify that object in this scene. Please name the gold or purple marker.")
-            self.log("object_request", "rejected_unknown_target")
-            return
-        if explicit_navigation_target(transcript) != result.target_id:
-            self.say("Which object do you mean? Please name the gold or purple marker.")
-            self.log("object_request", "rejected_intent_not_explicit", target_id=result.target_id)
-            return
-        decision = CommandDecision("approach_object")
-        if not allow_action(decision, self.mode, self.emergency_stop):
-            self.say("I can only drive to an object in floor mode, with the emergency stop cleared.")
-            self.log("object_request", "rejected_safety_gate", target_id=result.target_id)
-            return
         now = self.robot.getTime()
-        if (
-            self.last_recognition_time is None
-            or now - self.last_recognition_time > MAX_RECOGNITION_AGE
-            or result.target_id not in self.latest_recognition
-        ):
-            self.say("I cannot see that object clearly right now. Please repeat the request when it is in view.")
-            self.log("object_request", "rejected_not_visible", target_id=result.target_id)
+        recognition_age = (
+            None if self.last_recognition_time is None
+            else now - self.last_recognition_time
+        )
+        rejection = validate_scene_navigation(
+            transcript,
+            result.target_id,
+            self.mode,
+            self.emergency_stop,
+            self.latest_recognition,
+            recognition_age,
+        )
+        node = self.scene_target_nodes.get(result.target_id)
+        if rejection == "unknown_target":
+            self.say("I cannot identify that object in this scene. Please name a visible object.")
+            self.log("object_request", rejection, target_id=result.target_id)
             return
-        position = self.marker_nodes[result.target_id].getPosition()
+        if node is None:
+            self.say("That scene object is unavailable in this simulation.")
+            self.log("object_request", "rejected_missing_scene_node", target_id=result.target_id)
+            return
+        if rejection in {"intent_not_explicit", "intent_target_mismatch"}:
+            self.say("Which object do you mean? Please name the marker, bench, or potted plant.")
+            self.log("object_request", rejection, target_id=result.target_id)
+            return
+        if rejection in {"rejected_tabletop", "rejected_emergency_stop"}:
+            self.say("I can only drive to an object in floor mode, with the emergency stop cleared.")
+            self.log("object_request", rejection, target_id=result.target_id)
+            return
+        if rejection in {"recognition_frame_stale", "target_not_visible"}:
+            self.start_scene_target_search(transcript, result)
+            return
+        position = node.getPosition()
         target = (float(position[0]), float(position[1]))
         self.command_received_at = now
         try:
             self.begin_approach(
                 target, "natural_language_navigation", response=result.response,
-                emotion=result.emotion,
+                emotion=result.emotion, target_id=result.target_id,
             )
         finally:
             self.command_received_at = None
+
+    def start_scene_target_search(self, transcript, result):
+        """Turn in place briefly when a named, registered target is out of view."""
+        if self.mode != "floor" or self.emergency_stop:
+            self.say("I can only look for an object in floor mode with the emergency stop cleared.")
+            self.log("object_search", "rejected_safety_state", target_id=result.target_id)
+            return
+        started_at = self.robot.getTime()
+        self.pending_scene_target_search = {
+            "transcript": transcript,
+            "result": result,
+            "started_at": started_at,
+            "command_received_at": (
+                self.command_received_at
+                if self.command_received_at is not None else started_at
+            ),
+        }
+        self.action = "search_target"
+        self.target = None
+        self.approach_motion_started = False
+        self.set_emotion("thinking")
+        self.say(f"I cannot see the {SCENE_TARGETS[result.target_id]['spoken_name']} yet. I will look around.")
+        self.log(
+            "object_search", "started", target_id=result.target_id,
+            timeout_s=TARGET_SEARCH_TIMEOUT_S,
+        )
+
+    def update_scene_target_search(self):
+        """Rotate safely until a fresh camera frame sees the named target or times out."""
+        pending = self.pending_scene_target_search
+        if pending is None:
+            self.tracks(0.0, 0.0)
+            self.action = None
+            return
+        now = self.robot.getTime()
+        target_id = pending["result"].target_id
+        state = target_search_state(
+            target_id and SCENE_TARGETS[target_id]["model"] in self.latest_recognition,
+            self.last_recognition_time is not None
+            and now - self.last_recognition_time <= MAX_RECOGNITION_AGE,
+            self.mode,
+            self.emergency_stop,
+            now - pending["started_at"],
+        )
+        if state in {"rejected_tabletop", "rejected_emergency_stop"}:
+            self.tracks(0.0, 0.0)
+            self.pending_scene_target_search = None
+            self.action = None
+            self.log("object_search", "cancelled", target_id=target_id, reason=state)
+            return
+        if state == "found":
+            self.tracks(0.0, 0.0)
+            self.pending_scene_target_search = None
+            self.action = None
+            self.log("object_search", "target_found", target_id=target_id)
+            self.command_received_at = pending["command_received_at"]
+            try:
+                self.handle_natural_object_request(pending["transcript"], pending["result"])
+            finally:
+                self.command_received_at = None
+            return
+        if state == "not_found":
+            self.tracks(0.0, 0.0)
+            self.pending_scene_target_search = None
+            self.action = None
+            label = SCENE_TARGETS[target_id]["spoken_name"]
+            self.set_emotion("sad")
+            self.say(f"I could not find the {label}. Please turn me toward it and ask again.")
+            self.log("object_search", "timed_out", target_id=target_id, elapsed_s=round(now - pending["started_at"], 2))
+            return
+        self.tracks(-TURN_SPEED, TURN_SPEED)
 
     def refresh_recognition(self):
         """Snapshot camera recognitions at the configured one-second cadence."""
@@ -524,6 +711,10 @@ class TulparController:
                 x, y = item.getPositionOnImage()
                 self.latest_recognition[label] = (float(x), float(y))
         self.last_recognition_time = now
+        recognised_models = sorted(self.latest_recognition)
+        if recognised_models != self.last_recognised_models:
+            self.last_recognised_models = recognised_models
+            self.log("camera_recognition", "scene_objects_updated", models=recognised_models)
 
     def detected_operator_target(self):
         """Use camera visibility as a gate before reading the simulated pose."""
@@ -640,9 +831,12 @@ class TulparController:
 
         x, y, _ = self.gps.getValues()
         yaw = self.imu.getRollPitchYaw()[2]
+        stop_distance = approach_standoff_distance(
+            self.active_target_id, (x, y), self.target,
+        )
         command = approach_command(
             (x, y), yaw, self.target,
-            stop_distance=APPROACH_DISTANCE,
+            stop_distance=max(APPROACH_DISTANCE, stop_distance),
             arrival_tolerance=ARRIVAL_TOLERANCE,
             max_speed=MAX_SPEED,
             turn_speed=TURN_SPEED,
@@ -664,6 +858,7 @@ class TulparController:
         self.tracks(0.0, 0.0)
         self.action = None
         self.target = None
+        self.active_target_id = None
         self.pending_movement_response_start = None
         self.approach_motion_started = False
         trial = self.trial_recorder.current
@@ -700,7 +895,7 @@ class TulparController:
         if value == "operator":
             target = self.detected_operator_target()
             if target is not None:
-                self.begin_approach(target, "come_to_me")
+                self.begin_approach(target, "come_to_me", target_id="operator")
         elif value == "marker":
             target = self.pointed_marker_target()
             if target is not None:
@@ -716,7 +911,7 @@ class TulparController:
                         "target_selection", "correct" if correct else "incorrect",
                         expected=trial.target, selected=self.last_selected_marker,
                     )
-                self.begin_approach(target, "go_to_marker")
+                self.begin_approach(target, "go_to_marker", target_id=self.last_selected_marker)
         elif value == "stop":
             self.stop()
         elif value == "greet":
@@ -797,6 +992,7 @@ class TulparController:
         self.tracks(0.0, 0.0)
         self.action = None
         self.target = None
+        self.active_target_id = None
         self.approach_motion_started = False
         self.translation_field.setSFVec3f(FLOOR_START if self.mode == "floor" else TABLETOP_START)
         self.rotation_field.setSFRotation([0.0, 0.0, 1.0, 0.0])
@@ -817,6 +1013,7 @@ class TulparController:
         if trial.scenario == "stop":
             self.action = "approach"
             self.target = (1.45, -1.10)
+            self.active_target_id = "operator"
             self.approach_motion_started = False
             self.set_emotion("thinking")
             instruction = "I am moving toward the operator. Say stop while the tracks are moving."
@@ -845,6 +1042,7 @@ class TulparController:
             self.tracks(0.0, 0.0)
             self.action = None
             self.target = None
+            self.active_target_id = None
             self.approach_motion_started = False
             self.pending_movement_response_start = None
             self.pending_greeting_response_start = None
@@ -871,9 +1069,40 @@ class TulparController:
 
     def dispatch_spoken_text(self, text):
         """Handle Stop directly; route other speech through policy and local intent."""
-        decision = parse_spoken_command(text)
-        if decision.action != "stop":
-            self.cancel_pending_dialogue()
+        addressed_text = strip_conversation_wake_word(text)
+        command_text = addressed_text if addressed_text is not None else text
+        raw_decision = parse_spoken_command(text)
+        decision = (
+            raw_decision
+            if raw_decision.action != "conversation"
+            else parse_spoken_command(command_text)
+        )
+        now = self.robot.getTime()
+        reported_speaking = self.speaker.isSpeaking()
+        seconds_since_speech = (
+            None if self.last_robot_speech_time is None
+            else max(0.0, now - self.last_robot_speech_time)
+        )
+        speech_guard_active = (
+            seconds_since_speech is not None
+            and seconds_since_speech < getattr(
+                self, "robot_speech_suppression_duration_s", 0.0
+            )
+        )
+        if should_suppress_during_robot_speech(
+            text, speech_guard_active, seconds_since_speech,
+            last_utterance=getattr(self, "last_utterance", None),
+        ):
+            self.log(
+                "spoken_text", "ignored_during_robot_speech",
+                speech_guard_active=speech_guard_active,
+                reported_speaker_is_speaking=reported_speaking,
+                seconds_since_robot_speech=(
+                    None if seconds_since_speech is None
+                    else round(seconds_since_speech, 3)
+                ),
+            )
+            return
         if not allow_action(decision, self.mode, self.emergency_stop):
             self.log("spoken_text", "rejected_by_safety_gate", action=decision.action)
             self.say("That action is unavailable in the current mode.")
@@ -890,21 +1119,53 @@ class TulparController:
         }
         handler = handlers.get(decision.action)
         if handler:
+            self.cancel_pending_dialogue()
+            self._cancel_scene_search_for_new_command()
             self.command_received_at = self.robot.getTime()
             try:
                 handler()
             finally:
                 self.command_received_at = None
             return
+        navigation = scene_navigation_interaction(command_text)
+        if navigation:
+            self.cancel_pending_dialogue()
+            self._cancel_scene_search_for_new_command()
+            self.command_received_at = self.robot.getTime()
+            try:
+                if navigation.action == "move_to_object":
+                    self.handle_natural_object_request(command_text, navigation)
+                else:
+                    self.set_emotion(navigation.emotion)
+                    self.say(navigation.response)
+                    self.log("object_request", "clarification_required")
+            finally:
+                self.command_received_at = None
+            return
+        if addressed_text == "":
+            self.say("Yes?")
+            self.log("spoken_text", "wake_word_acknowledged")
+            return
+        pending_epoch = getattr(self, "dialogue_pending_epoch", None)
+        if pending_epoch == getattr(self, "dialogue_epoch", 0):
+            self.log("local_dialogue", "busy_utterance_ignored")
+            return
         self.log("spoken_text", "conversation_needed")
         self.set_emotion("thinking")
         try:
-            self.dialogue_requests.put_nowait(
-                (self.dialogue_epoch, text, tuple(self.dialogue_history))
-            )
+            epoch = self.dialogue_epoch
+            self.dialogue_requests.put_nowait((epoch, command_text, tuple(self.dialogue_history)))
+            self.dialogue_pending_epoch = epoch
         except Full:
             self.say("Please wait while I finish my last answer.")
             self.log("local_dialogue", "queue_full")
+
+    def _cancel_scene_search_for_new_command(self):
+        if getattr(self, "action", None) == "search_target":
+            self.tracks(0.0, 0.0)
+            self.pending_scene_target_search = None
+            self.action = None
+            self.log("object_search", "cancelled", reason="new_voice_command")
 
     def keyboard_command(self, key):
         mapping = {
@@ -956,6 +1217,8 @@ class TulparController:
                     self.update_approach()
                 elif self.action == "wave":
                     self.update_wave()
+                elif self.action == "search_target":
+                    self.update_scene_target_search()
         finally:
             if self.voice_listener:
                 self.voice_listener.stop()

@@ -160,6 +160,10 @@ class DialogueValidationTests(unittest.TestCase):
         payload = json.loads(mock_urlopen.call_args.args[0].data)
         self.assertEqual(payload["format"]["required"], ["response", "emotion"])
         self.assertNotIn("target_id", payload["format"]["properties"])
+        system_message = payload["messages"][0]["content"]
+        self.assertIn("yellow marker", system_message)
+        self.assertIn("potted plant", system_message)
+        self.assertIn("Do not invent room objects or capabilities", system_message)
 
     @patch.dict(os.environ, {"TULPAR_OLLAMA_URL": "http://127.0.0.1:11434", "TULPAR_OLLAMA_MODEL": "qwen3:4b"})
     @patch("core.dialogue.urlopen")

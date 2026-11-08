@@ -6,10 +6,78 @@ import types
 import unittest
 from unittest.mock import patch
 
-from core.microphone import DEFAULT_MODEL_RELATIVE_PATH, VoskMicrophone, resolve_vosk_model_path
+from core.microphone import (
+    DEFAULT_MODEL_RELATIVE_PATH,
+    VoskMicrophone,
+    average_word_confidence,
+    configure_vosk_recognizer,
+    resolve_vosk_model_path,
+    should_deliver_transcript,
+)
 
 
 class MicrophoneSetupTests(unittest.TestCase):
+    def test_low_confidence_ambient_transcript_is_rejected(self):
+        result = {
+            "text": "you to me to me",
+            "result": [{"word": word, "conf": 0.31} for word in "you to me to me".split()],
+        }
+        self.assertAlmostEqual(average_word_confidence(result), 0.31)
+        self.assertFalse(should_deliver_transcript(result))
+
+    def test_clear_transcript_is_delivered(self):
+        result = {
+            "text": "go to the bench",
+            "result": [{"word": word, "conf": 0.8} for word in "go to the bench".split()],
+        }
+        self.assertTrue(should_deliver_transcript(result))
+
+    def test_stop_is_delivered_even_with_low_word_confidence(self):
+        result = {"text": "stop", "result": [{"word": "stop", "conf": 0.1}]}
+        self.assertTrue(should_deliver_transcript(result))
+
+    def test_confidence_is_unknown_if_vosk_does_not_supply_all_words(self):
+        result = {"result": [{"word": "hello", "conf": 0.8}, {"word": "there"}]}
+        self.assertIsNone(average_word_confidence(result))
+        self.assertFalse(should_deliver_transcript({"text": "hello there", **result}))
+
+    def test_stop_is_delivered_even_when_confidence_is_missing(self):
+        self.assertTrue(should_deliver_transcript({"text": "stop"}))
+
+    def test_vosk_recognizer_is_configured_to_return_word_confidence(self):
+        calls = []
+
+        class FakeRecognizer:
+            def SetWords(self, enabled):
+                calls.append(enabled)
+
+        recognizer = FakeRecognizer()
+        self.assertIs(configure_vosk_recognizer(recognizer), recognizer)
+        self.assertEqual(calls, [True])
+
+    def test_low_confidence_utterance_reports_quality_without_delivering_text(self):
+        transcripts = []
+        quality = []
+        listener = VoskMicrophone(
+            Path(__file__).parent,
+            transcripts.append,
+            lambda error: None,
+            on_utterance_quality=lambda confidence, accepted: quality.append(
+                (confidence, accepted)
+            ),
+        )
+
+        listener._handle_result({
+            "text": "background words",
+            "result": [
+                {"word": "background", "conf": 0.58},
+                {"word": "words", "conf": 0.61},
+            ],
+        })
+
+        self.assertEqual(transcripts, [])
+        self.assertEqual(quality, [(0.595, False)])
+
     def test_project_local_vosk_model_is_used_without_environment_override(self):
         test_temp_root = Path(__file__).parent.parent / ".tmp"
         test_temp_root.mkdir(parents=True, exist_ok=True)
@@ -45,6 +113,10 @@ class MicrophoneSetupTests(unittest.TestCase):
         class FakeRecognizer:
             def __init__(self, model, sample_rate):
                 self.received_frames = 0
+                self.words_enabled = False
+
+            def SetWords(self, enabled):
+                self.words_enabled = enabled
 
             def AcceptWaveform(self, frame):
                 self.received_frames += 1
@@ -55,7 +127,13 @@ class MicrophoneSetupTests(unittest.TestCase):
 
             def Result(self):
                 listener._stop.set()
-                return json.dumps({"text": "hello tulpar"})
+                return json.dumps({
+                    "text": "hello tulpar",
+                    "result": [
+                        {"word": "hello", "conf": 0.9},
+                        {"word": "tulpar", "conf": 0.9},
+                    ],
+                })
 
             def Reset(self):
                 pass
@@ -102,6 +180,7 @@ class MicrophoneSetupTests(unittest.TestCase):
         self.assertEqual(transcripts, ["hello tulpar"])
         self.assertEqual(errors, [])
         self.assertEqual(recognizer.received_frames, 40)
+        self.assertTrue(recognizer.words_enabled)
 
 
 if __name__ == "__main__":

@@ -25,7 +25,9 @@ This guide covers the planned 40-trial Webots evaluation. It records simulated o
 | `T` | Switch between floor and tabletop mode; only between trials |
 | `C` | Cycle scene camera views |
 
-The controller handles “stop” immediately and keeps the existing repeatable trial commands available. Outside the scripted trial prompts, the local interaction model can interpret a natural request to move to a named registered object, such as “move to the yellow marker” or “drive to target B.” The controller still requires the same target to be named in the utterance, visible in a fresh camera-recognition frame, floor mode, and a cleared emergency stop. The model cannot send coordinates or motor commands. Use the microphone for a voice trial; use a keyboard shortcut only for placement, setup, or troubleshooting.
+The controller handles “stop” immediately and keeps the existing repeatable trial commands available. Outside the scripted trial prompts, direct requests to move to a named registered object, such as “move to the yellow marker”, “drive to the bench”, or “approach the potted plant”, are parsed locally without an LLM call. The controller still requires that target to be visible in a fresh camera-recognition frame, floor mode, and a cleared emergency stop. It stops at a target-footprint-aware distance that accounts for the front range sensor's threshold; the sensor remains an independent obstacle guard. The model cannot send coordinates or motor commands. Use the microphone for a voice trial; use a keyboard shortcut only for placement, setup, or troubleshooting.
+
+The microphone remains active while the Speaker is talking so that spoken Stop and emergency-stop commands can still be recognised. Other transcripts are ignored during robot speech and for a short tail interval to prevent TULPAR from responding to its own voice. Wait until the response finishes before giving the next ordinary command.
 
 ## 3. Run the planned trials
 

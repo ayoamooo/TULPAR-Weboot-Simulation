@@ -32,7 +32,7 @@ if (-not $python) {
     throw "Python was not found on PATH. Install Python 3.11 or later, add it to PATH, and run setup again."
 }
 
-Write-Host "Installing the optional Vosk and microphone packages with: $($python.Source)"
+Write-Host "Installing the optional Vosk, microphone, and WebRTC VAD packages with: $($python.Source)"
 Push-Location $repoRoot
 try {
     & $python.Source -m pip install -e ".[voice]"

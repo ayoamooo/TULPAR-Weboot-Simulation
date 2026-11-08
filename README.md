@@ -9,21 +9,23 @@ The real-time run exported a silent MP4 and a Webots interactive 3D animation un
 
 This folder contains the new Webots simulation source for the TULPAR research prototype. It is separate from the report and its drawings.
 
+The current Webots functional checks and their limits are recorded in [runtime validation](docs/runtime-validation.md). The repeatable trial procedure is documented separately in [the simulation runbook](docs/simulation-runbook.md); those trial prompts are for evaluation, not required steps in ordinary interactive use.
+
 The first scene represents a controlled university demonstration room. It includes a floor route, carpet test area, tabletop support, operator figure, two marked targets, and a 0.6 m tracked robot based on the assembly concept.
 
 ## Intended behaviour
 
-- The operator speaks naturally; local speech recognition transcribes the utterance, and a local model answers aloud, selects a facial emotion, or proposes a move to a named scene target.
-- Floor mode: requests such as `come to me` or `move to the purple marker` control the simulated tracked base. TULPAR only navigates to the two visible, registered markers.
+- The operator speaks naturally; local speech recognition transcribes each utterance, the deterministic command layer handles safety and named-object movement, and a local model answers open conversation with a facial emotion. A wake word is optional. Direct voice commands, including Stop, are handled immediately without the dialogue model.
+- Floor mode: requests such as `come to me`, `move to the purple marker`, `drive to the bench`, or `approach the potted plant` control the simulated tracked base. TULPAR can navigate only to the two markers, the bench, or the potted plant, which are registered and recognised scene objects.
 - Tabletop mode: the tracks remain locked; speech, animated face expressions, and arm gestures remain available.
 - Spoken phrases can also request a greeting wave or a supported expression. `switch to floor mode` and `switch to tabletop mode` reposition the simulated robot between its two placements.
 - `stop` or `emergency stop` bypasses the language model and cancels pending dialogue. The emergency stop remains latched until the operator says `clear emergency stop`.
 - The controller records command, mode, outcome, response timing, and channel-start timestamps in `logs/tulpar-events.jsonl`.
 - The Webots console shows compact event lines with allowed decision details such as target, mode, and rejection reason. It does not print spoken transcripts or generated reply text.
 
-The controller supports keyboard development controls and a local voice path. Microphone speech is transcribed by Vosk when `TULPAR_VOSK_MODEL` points to a local English model directory. Stop is checked on Vosk partial results for low-latency cancellation; safety commands, mode changes, greetings and direct emotion requests are handled through `core/command_policy.py`. Other speech is sent to a local dialogue model asynchronously; Webots' Speaker reads its short response aloud and the face and arms use its validated emotion. The selected backend can be Ollama or the llama.cpp OpenAI-compatible server. Copy `START-TULPAR.local.example.cmd` to `START-TULPAR.local.cmd` and edit it once to set your local voice model and dialogue backend; the launcher reads it automatically.
+The controller supports keyboard development controls and a local voice path. It uses `TULPAR_VOSK_MODEL` when set; otherwise it automatically looks for the project-local English model under `voice-models/vosk-model-small-en-us-0.15`. Stop is checked on Vosk partial results for low-latency cancellation; safety commands, mode changes, greetings and direct emotion requests are handled through `core/command_policy.py`. Clear requests to move to a named scene object are resolved locally before dialogue generation, so the model cannot mislabel or delay the requested target. Other speech is sent to a local dialogue model asynchronously; Webots' Speaker reads its short response aloud and the face and arms use its validated emotion. The selected backend can be Ollama or the llama.cpp OpenAI-compatible server. Copy `START-TULPAR.local.example.cmd` to `START-TULPAR.local.cmd` and edit it once to select the local dialogue backend and model; the launcher reads it automatically. Directly opening the demo world also discovers the project-local Vosk model.
 
-Natural-language requests to approach a named scene object are interpreted by the local dialogue model. For example, ask it to “move to the yellow marker” or “drive to target B.” The model can propose only `target-A` (gold/orange/yellow) or `target-B` (purple); the controller separately checks that the utterance explicitly requests movement, names that same target, the target is freshly visible, floor mode is active, and the emergency stop is clear. The model never sends wheel or actuator values. Any spoken `stop` is handled immediately outside the model and invalidates pending model answers. Conversation context is kept in memory only; transcripts and replies are not written to the event log.
+Natural-language requests to approach a named scene object use a deterministic local parser. For example, ask it to “move to the yellow marker”, “drive to the bench”, or “approach the potted plant.” The parser resolves only registered targets (`target-A`, `target-B`, `scene-bench`, or `scene-plant`); the controller separately checks that the target is freshly visible in the robot camera, floor mode is active, and the emergency stop is clear. Navigation coordinates come from the corresponding Webots scene node, never from the language model. A vague request such as “go to that object” or an ambiguous request naming multiple objects does not trigger motion. Open conversation still uses the local model, which never sends wheel or actuator values. Any spoken `stop` is handled immediately outside the model and invalidates pending model answers. Conversation context is kept in memory only; transcripts and replies are not written to the event log.
 
 ## Planned launch
 
@@ -33,7 +35,7 @@ Voice examples:
 
 - `TULPAR, go to the yellow marker.`
 - `Could you come to me?`
-- `Tell me what you can do.`
+- `Tulpar, what can you do?` (address TULPAR for open-ended conversation)
 - `Say hello.` / `Show me happy.`
 - `Switch to tabletop mode.` / `Switch to floor mode.`
 - `Stop.` / `Emergency stop.` / `Clear emergency stop.`
@@ -55,7 +57,7 @@ Keys (development and test controls):
 
 The scene is a software simulation. Floor, carpet, and tabletop friction are separate provisional contact settings that need pilot tuning; they are not measured material properties. The simulation does not establish physical braking distance, power consumption, or hardware safety.
 
-For Windows microphone setup, run `SETUP-TULPAR-VOICE.ps1` once from PowerShell; it installs the optional voice packages, downloads the compact Vosk model into the ignored `voice-models/` folder, and creates a local launcher configuration without overwriting an existing one. Then start `START-TULPAR.cmd`. For local dialogue model setup and troubleshooting, see [`docs/voice-setup.md`](docs/voice-setup.md). Without a Vosk model directory, microphone input is disabled and keyboard controls remain available. Without the configured local model service, ordinary conversation reports an unavailable model; `stop` continues to be handled by the controller.
+For Windows microphone setup, run `SETUP-TULPAR-VOICE.ps1` once from PowerShell; it installs the optional voice packages, downloads the compact Vosk model into the ignored `voice-models/` folder, and creates a local launcher configuration without overwriting an existing one. Then start `START-TULPAR.cmd`. For local dialogue model setup and troubleshooting, see [`docs/voice-setup.md`](docs/voice-setup.md). If no Vosk model is present, the controller disables microphone input and keeps keyboard controls available. If the local dialogue service is unavailable, ordinary conversation reports an unavailable model; `stop` remains independent of the language model.
 
 Approach to the operator requires a fresh camera recognition of the operator. The simulation then uses the operator's Webots world pose for navigation; that pose is simulator ground truth rather than a vision-model estimate. Marker selection uses Webots recognition labels and the image-space alignment between simulated shoulder and fingertip markers. Keys `3` and `4` move the virtual fingertip to create repeatable test poses; this is a simulation input, not real-world pointing detection or a learned vision model. If the operator, gesture markers, or targets are not visible, or alignment is ambiguous, the controller rejects the command instead of choosing a fixed target.
 

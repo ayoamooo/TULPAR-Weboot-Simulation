@@ -4,8 +4,21 @@ version = "0.1.0"
 description = "Webots demonstration and control logic for the TULPAR research prototype"
 requires-python = ">=3.11"
 
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
 [project.optional-dependencies]
-voice = ["vosk>=0.3.45", "sounddevice>=0.5.0"]
+voice = ["vosk>=0.3.45", "sounddevice>=0.5.0", "webrtcvad-wheels>=2.0.14.post1"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["core*", "controllers*"]
+namespaces = true
 
 [tool.unittest]
 start-directory = "tests"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = [".git", ".tmp", "research/audio_eval/_deps"]
