@@ -16,6 +16,20 @@ shows nine expressions. Its gaze follows the active target when the camera has
 a fresh recognition. The animated speech indicator follows Webots playback status.
 It does not measure audio amplitude or phoneme timing.
 
+The head has a yaw joint and a pitch joint. The camera and display travel
+with it. Each hand can rotate at the wrist independently of its shoulder.
+Try the following spoken commands while stationary in either mode.
+
+- `Look left`, `look right`, `look up`, `look down` or `look forward` holds a view for 3.5 simulated seconds.
+- `Nod your head` or `shake your head` moves the head without driving the tracks.
+- `Wave hello` lifts the right arm and rolls the wrist. Say `Wave with your left hand` to switch sides.
+- `Show me a sad face` lowers the head and arms. `Look surprised` lifts them.
+
+A search or approach takes priority over head commands. The head centres
+during search and follows the bearing of a recently recognised destination
+during approach. The front range sensor stays aligned with the chassis.
+Emergency stop holds the six expressive joints at their measured angles.
+
 For the D1 test protocol, use [the synthetic evaluation guide](docs/d1-evaluation.md).
 The optional [legacy walkthrough](docs/showcase.md) has a separate launcher and world.
 

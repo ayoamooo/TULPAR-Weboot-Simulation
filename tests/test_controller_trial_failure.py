@@ -48,6 +48,49 @@ class FakeRecorder:
 
 
 class ControllerTrialFailureTests(unittest.TestCase):
+    def test_emergency_stop_freezes_six_measured_positions_until_release(self):
+        c = TulparController.__new__(TulparController)
+        c.head_motion = controller_module.HeadMotion()
+        c.gestures = controller_module.GestureMotion()
+        c.robot = types.SimpleNamespace(getTime=lambda: 7.)
+        c.emotion = "angry"
+        c.action = None
+        c.dialogue_pending_epoch = None
+        c.last_speaker_playback_state = True
+        c.pose_locked = False
+        c.emergency_stop = True
+        actual = (.18, -.09, .54, -.48, -.24, .93)
+        c.pose_motors = [FakeMotor() for _ in actual]
+        c.pose_sensors = [types.SimpleNamespace(getValue=lambda v=v: v) for v in actual]
+        c.update_body_motion()
+        c.robot.getTime = lambda: 7.032
+        c.pose_sensors = [types.SimpleNamespace(getValue=lambda: .1) for _ in actual]
+        c.update_body_motion()
+        for motor, expected in zip(c.pose_motors, actual):
+            self.assertEqual(motor.positions, [expected, expected])
+        c.emergency_stop = False
+        c.robot.getTime = lambda: 7.064
+        c.update_body_motion()
+        self.assertFalse(c.pose_locked)
+        self.assertNotEqual(tuple(m.positions[-1] for m in c.pose_motors), actual)
+
+    def test_head_commands_cannot_steal_the_camera_during_navigation(self):
+        c = TulparController.__new__(TulparController)
+        c.mode = "floor"
+        c.emergency_stop = False
+        c.last_robot_speech_time = None
+        c.robot = types.SimpleNamespace(getTime=lambda: 7.)
+        c.speaker = types.SimpleNamespace(isSpeaking=lambda: False)
+        c.say = lambda message: None
+        c.head_motion = controller_module.HeadMotion()
+        for action in ("approach", "search_target"):
+            c.action = action
+            c.dispatch_spoken_text("look right")
+            c.dispatch_spoken_text("nod")
+            self.assertIsNone(c.head_motion.aim)
+            self.assertIsNone(c.head_motion.gesture)
+            self.assertEqual(c.action, action)
+
     def test_clarification_is_single_use_and_requires_recent_request(self):
         controller = TulparController.__new__(TulparController)
         controller.mode = "floor"

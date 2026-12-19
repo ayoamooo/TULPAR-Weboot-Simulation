@@ -30,6 +30,8 @@ from core.dialogue import (
     generate_local_interaction,
     scene_navigation_interaction,
 )
+from core.gestures import GestureMotion
+from core.head_motion import HeadMotion
 from core.visor import draw_visor
 from core.microphone import VoskMicrophone, resolve_vosk_model_path
 from core.navigation import approach_command
@@ -93,6 +95,15 @@ class TulparController:
         ]
         self.left_arm = self.robot.getDevice("left shoulder")
         self.right_arm = self.robot.getDevice("right shoulder")
+        self.head_motion = HeadMotion()
+        self.gestures = GestureMotion()
+        self.pose_motors = (self.robot.getDevice("neck yaw"), self.robot.getDevice("neck pitch"),
+                            self.left_arm, self.right_arm,
+                            self.robot.getDevice("left wrist"), self.robot.getDevice("right wrist"))
+        self.pose_sensors = tuple(motor.getPositionSensor() for motor in self.pose_motors)
+        for sensor in self.pose_sensors:
+            sensor.enable(TIME_STEP)
+        self.pose_locked = False
         self.gps = self.robot.getDevice("gps")
         self.imu = self.robot.getDevice("imu")
         self.range_sensor = self.robot.getDevice("front range sensor")
@@ -132,6 +143,8 @@ class TulparController:
         if self.viewpoint_node is None:
             raise RuntimeError("world must define the SCENE_VIEW Viewpoint")
         self.viewpoint_position = self.viewpoint_node.getField("position")
+        self.viewpoint_fov = self.viewpoint_node.getField("fieldOfView")
+        self.room_fov = self.viewpoint_fov.getSFFloat()
         self.viewpoint_orientation = self.viewpoint_node.getField("orientation")
         self.self_node = self.robot.getSelf()
         self.translation_field = self.self_node.getField("translation")
@@ -392,6 +405,7 @@ class TulparController:
         if view not in views:
             raise ValueError(f"unknown camera view: {view}")
         self.camera_view = view
+        self.viewpoint_fov.setSFFloat(0.9 if view == "portrait" else self.room_fov)
         if view == "side":
             # Side-on to the X-axis route: robot, operator, floor markers, and
             # the separate tabletop setup remain visible in one composition.
@@ -486,6 +500,8 @@ class TulparController:
     def stop(self, reason="command", *, announce=True):
         self.clarify_until = None
         self.cancel_pending_dialogue()
+        if hasattr(self, "head_motion"):
+            self.head_motion.aim = self.head_motion.gesture = None
         self.last_stop_had_motion = self.approach_motion_started
         self.last_stop_reason = reason
         self.tracks(0.0, 0.0)
@@ -530,16 +546,40 @@ class TulparController:
 
     def set_emotion(self, emotion):
         self.draw_face(emotion)
-        poses = {
-            "neutral": (0.0, 0.0), "happy": (-0.25, 0.25), "sad": (0.25, -0.25),
-            "surprised": (-0.45, 0.45), "angry": (0.15, -0.15), "sleepy": (0.2, -0.2),
-            "wink": (-0.35, 0.35), "love": (-0.30, 0.30), "thinking": (0.08, -0.08),
-        }
-        left, right = poses[emotion]
-        self.left_arm.setPosition(left)
-        self.right_arm.setPosition(right)
         self.log("face_display", "emotion_started", emotion=emotion)
         self.log("arm_pose", "emotion_started", emotion=emotion)
+
+    def update_body_motion(self):
+        now = self.robot.getTime()
+        navigating = self.action in {"approach", "search_target"}
+        bearing = None
+        if (self.action == "approach" and self.target is not None
+                and self.active_target_id in self.latest_recognition
+                and self.last_recognition_time is not None
+                and now - self.last_recognition_time <= MAX_RECOGNITION_AGE):
+            x, y, _ = self.gps.getValues()
+            direction = math.atan2(self.target[1] - y, self.target[0] - x)
+            delta = direction - self.imu.getRollPitchYaw()[2]
+            bearing = math.atan2(math.sin(delta), math.cos(delta))
+
+        # Latch measured joint positions once so a stop cannot finish a queued wave.
+        if self.emergency_stop and not self.pose_locked:
+            actual = tuple(sensor.getValue() for sensor in self.pose_sensors)
+            if all(map(math.isfinite, actual)):
+                self.head_motion.angles = actual[:2]
+                self.gestures.angles = actual[2:4]
+                self.gestures.wrists = actual[4:]
+                self.pose_locked = True
+        elif not self.emergency_stop:
+            self.pose_locked = False
+        state = dict(speaking=bool(self.last_speaker_playback_state),
+                     waving=self.action == "wave", locked=self.emergency_stop)
+        head = self.head_motion.sample(now, self.emotion, navigating=navigating,
+                                       bearing=bearing, thinking=self.dialogue_pending_epoch is not None,
+                                       **state)
+        arms = self.gestures.sample(now, self.emotion, **state)
+        for motor, angle in zip(self.pose_motors, head + arms + self.gestures.wrists):
+            motor.setPosition(angle)
 
     def begin_approach(self, target, label, response=None, emotion="thinking", target_id=None):
         if self.mode != "floor":
@@ -865,9 +905,6 @@ class TulparController:
     def update_wave(self):
         self.tracks(0.0, 0.0)
         self.wave_phase += TIME_STEP / 1000.0
-        swing = 0.42 * math.sin(self.wave_phase * 7.0)
-        self.left_arm.setPosition(-0.28 + swing)
-        self.right_arm.setPosition(0.20)
         if self.pending_greeting_response_start is not None:
             self.log(
                 "greeting", "gesture_started",
@@ -906,7 +943,10 @@ class TulparController:
                 self.begin_approach(target, "go_to_marker", target_id=self.last_selected_marker)
         elif value == "stop":
             self.stop()
-        elif value == "greet":
+        elif value in {"greet", "wave_left", "wave_right"}:
+            self.gestures.wave_side = "left" if value == "wave_left" else "right"
+            self.gestures.wave_time = None
+            self.head_motion.aim = self.head_motion.gesture = None
             self.tracks(0.0, 0.0)
             self.action = "wave"
             self.wave_phase = 0.0
@@ -1108,6 +1148,20 @@ class TulparController:
             self.log("spoken_text", "rejected_by_safety_gate", action=decision.action)
             self.say("That action is unavailable in the current mode.")
             return
+        if decision.action.startswith("look_") or decision.action in {"nod", "shake"}:
+            if self.action in {"approach", "search_target"}:
+                self.say("I need to keep watching my path.")
+                return
+            self.cancel_pending_dialogue()
+            if decision.action in {"nod", "shake"}:
+                self.head_motion.signal(decision.action, now)
+                self.log("head", decision.action)
+                return
+            direction = decision.action.removeprefix("look_")
+            self.head_motion.look(direction, now)
+            self.log("head", decision.action)
+            self.say(f"Looking {direction}.")
+            return
         if decision.action in {"status", "visible_objects"}:
             self.cancel_pending_dialogue()
             self.say(self.describe_scene(decision.action))
@@ -1121,6 +1175,8 @@ class TulparController:
             "mode_tabletop": lambda: self.command("mode_tabletop"),
             "approach_operator": lambda: self.command("operator"),
             "greet": lambda: self.command("greet"),
+            "wave_left": lambda: self.command("wave_left"),
+            "wave_right": lambda: self.command("wave_right"),
             "emotion": lambda: self.command(decision.emotion),
         }
         handler = handlers.get(decision.action)
@@ -1274,6 +1330,7 @@ class TulparController:
                     self.update_wave()
                 elif self.action == "search_target":
                     self.update_scene_target_search()
+                self.update_body_motion()
         finally:
             if self.voice_listener:
                 self.voice_listener.stop()

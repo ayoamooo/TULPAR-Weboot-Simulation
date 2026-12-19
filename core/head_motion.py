@@ -1,0 +1,80 @@
+"""Head servo targets in radians. Positive yaw looks left, positive pitch down."""
+
+import math
+
+
+class HeadMotion:
+    LIMITS = (0.49, 0.19)
+    SPEEDS = (1.08, 0.76)
+    # Forward-facing sensor pose at rest; speech and gaze share the same neck.
+    AIM = {"left": (0.48, 0), "right": (-0.48, 0), "up": (0, -0.18),
+           "down": (0, 0.17), "forward": (0, 0)}
+
+    def __init__(self):
+        self.angles = (0., 0.)
+        self.velocities = (0., 0.)
+        self.last_time = None
+        self.speech_start = None
+        self.aim = None
+        self.gesture = None
+
+    def signal(self, action, now):
+        self.aim = None
+        self.gesture = (action, now)
+
+    def look(self, direction, now):
+        self.gesture = None
+        self.aim = (self.AIM[direction], now + 3.5)
+
+    def sample(self, now, emotion, *, speaking=False, waving=False, locked=False,
+               navigating=False, bearing=None, thinking=False):
+        if not math.isfinite(now):
+            return self.angles
+        dt = 0 if self.last_time is None else min(0.064, max(0, now - self.last_time))
+        self.last_time = now
+        if locked:
+            self.gesture = self.aim = self.speech_start = None
+            self.velocities = (0., 0.)
+            return self.angles
+        if not speaking:
+            self.speech_start = None
+        elif self.speech_start is None:
+            self.speech_start = now
+        if navigating:
+            self.gesture = self.aim = None
+            yaw = bearing if bearing is not None and math.isfinite(bearing) else 0.
+            pitch = 0.055 if bearing is not None else 0.
+        elif self.gesture and 0 <= now - self.gesture[1] < 1.65:
+            elapsed = now - self.gesture[1]
+            beat = math.sin(elapsed * 2 * math.pi / 0.825)
+            if self.gesture[0] == "nod":
+                yaw, pitch = 0., 0.04 + 0.15 * beat
+            else:
+                yaw, pitch = 0.26 * beat, 0.
+        elif self.aim and now < self.aim[1]:
+            yaw, pitch = self.aim[0]
+        else:
+            # A slight glance while listening. Keep both markers in view at rest.
+            yaw = 0.065 * math.sin(now * 1.32) + 0.032 * math.sin(now * 0.53)
+            pitch = {"sad": 0.14, "sleepy": 0.15, "surprised": -0.13,
+                     "happy": -0.06, "angry": 0.055, "love": -0.09}.get(emotion, 0)
+            if waving:
+                yaw, pitch = 0.02, -0.105
+            elif thinking or emotion == "thinking":
+                yaw, pitch = -0.23, -0.14
+            if speaking:
+                t = now - self.speech_start
+                pitch += 0.086 * math.sin(6.1 * t) * math.exp(-1.25 * t) + 0.026 * math.sin(4.4 * t)
+                yaw += 0.08 * math.sin(2.15 * t)
+        # Critically damped pursuit, with independent joint limits and speed caps.
+        angles, velocities = [], []
+        for angle, velocity, goal, limit, peak in zip(
+                self.angles, self.velocities, (yaw, pitch), self.LIMITS, self.SPEEDS):
+            goal = max(-limit, min(limit, goal))
+            velocity += (81 * (goal - angle) - 18 * velocity) * dt
+            velocity = max(-peak, min(peak, velocity))
+            angles.append(max(-limit, min(limit, angle + velocity * dt)))
+            velocities.append(velocity)
+        self.angles = tuple(angles)
+        self.velocities = tuple(velocities)
+        return self.angles

@@ -69,9 +69,12 @@ def parse_spoken_command(text: str) -> CommandDecision:
 
     if _is_operator_approach_request(phrase):
         return CommandDecision("approach_operator")
+    wave = re.fullmatch(r"(?:please )?wave (?:with )?(?:your )?(left|right) (?:hand|arm)", phrase)
+    if wave:
+        return CommandDecision("wave_" + wave.group(1), "happy")
     if phrase in {
         "say hello", "say hi", "hello tulpar", "hi tulpar", "tulpar say hello",
-        "tulpar say hi", "wave hello", "give me a wave", "greet me",
+        "tulpar say hi", "wave", "wave hello", "give me a wave", "greet me",
     }:
         return CommandDecision("greet", "happy")
     if phrase in {"where are you going", "what are you doing", "what is your status",
@@ -79,6 +82,16 @@ def parse_spoken_command(text: str) -> CommandDecision:
         return CommandDecision("status")
     if phrase in {"what can you see", "what do you see", "which objects can you see"}:
         return CommandDecision("visible_objects")
+    if phrase in {"nod", "nod your head", "nod yes"}:
+        return CommandDecision("nod")
+    if phrase in {"shake your head", "shake your head no"}:
+        return CommandDecision("shake")
+    look = re.fullmatch(
+        r"(?:please )?(?:look|turn your head|face) (?:to (?:the )?)?(left|right|up|down|forward)",
+        phrase,
+    )
+    if look:
+        return CommandDecision("look_" + look.group(1))
     emotion_match = re.fullmatch(
         r"(?:(?:can|could|would) you )?(?:please )?(?:show|look|act|be|make) "
         r"(?:me )?(?:a |an |your )?([a-z]+)(?: face| expression)?", phrase

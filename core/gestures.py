@@ -1,0 +1,70 @@
+"""Shoulder lifts and independent wrist rotations for the Webots robot."""
+
+import math
+
+
+class GestureMotion:
+    """Sample on the Webots controller thread using simulation time."""
+
+    MAX_SPEED = 1.35
+    REST = (0.54, 0.54)
+    POSES = {
+        "neutral": REST,
+        "happy": (0.16, 0.24),
+        "sad": (0.68, 0.68),
+        "surprised": (-0.17, -0.12),
+        "angry": (0.32, 0.32),
+        "sleepy": (0.70, 0.70),
+        "wink": (0.25, 0.51),
+        "love": (0.12, 0.12),
+        "thinking": (0.36, 0.56),
+    }
+
+    def __init__(self):
+        self.angles = self.REST
+        self.last_time = None
+        self.phase = 0.0
+        self.wave_time = None
+        self.wave_side = "right"
+        self.wrists = (0., 0.)
+
+    def sample(self, time_s, emotion, *, speaking=False, waving=False, locked=False):
+        if not math.isfinite(time_s):
+            return self.angles
+        dt = 0.0 if self.last_time is None else max(0.0, min(0.1, time_s - self.last_time))
+        self.last_time = time_s
+        if locked:
+            return self.angles
+        self.phase = (self.phase + dt) % (20 * math.pi)
+        left, right = self.POSES.get(emotion, self.REST)
+        if speaking:
+            beat = 0.095 * math.sin(5.0 * self.phase)
+            left += beat
+            right -= 0.6 * beat
+        # Rotate the palms towards each other for a welcome or a surprised pose.
+        roll = {"happy": 0.76, "love": 1.15, "surprised": 1.30,
+                "sad": 0.06, "thinking": 0.65}.get(emotion, 0.24)
+        wrists = (-roll, roll)
+        if waving:
+            # Lift before waving, independent of how long the simulation has run.
+            self.wave_time = 0. if self.wave_time is None else self.wave_time + dt
+            beat = max(0., self.wave_time - 0.8) * 7.0
+            left = -0.53 - 0.16 * math.sin(beat)
+            right = self.REST[1]
+            wrists = (-0.94 + 0.38 * math.sin(beat + 0.45), 0.24)
+            if self.wave_side == "right":
+                left, right = right, left
+                wrists = (-wrists[1], -wrists[0])
+        else:
+            self.wave_time = None
+        roll_step = 2.95 * dt
+        self.wrists = tuple(old + max(-roll_step, min(roll_step, target - old))
+                            for old, target in zip(self.wrists, wrists))
+        limit = self.MAX_SPEED * dt
+
+        def advance(current, target):
+            target = max(-0.75, min(0.75, target))
+            return current + max(-limit, min(limit, target - current))
+
+        self.angles = (advance(self.angles[0], left), advance(self.angles[1], right))
+        return self.angles
