@@ -1,0 +1,70 @@
+import re
+import unittest
+from pathlib import Path
+from unittest.mock import Mock
+
+from core.command_policy import EMOTIONS
+from core.showcase import Showcase
+from core.visor import draw_visor
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+class VisorTests(unittest.TestCase):
+    def test_all_expressions_draw_in_bounds_without_text(self):
+        expressions = set()
+        for emotion in EMOTIONS:
+            for time_s, gaze, speaking in ((1, 0, False), (3.98, -1, True), (2.5, 1, False)):
+                display = Mock()
+                draw_visor(display, emotion, time_s, gaze=gaze, speaking=speaking)
+                if time_s == 1:
+                    expressions.add(str(display.method_calls))
+                display.drawText.assert_not_called()
+                for call in display.fillOval.call_args_list:
+                    x, y, rx, ry = call.args
+                    self.assertTrue(0 <= x - rx < x + rx < 384)
+                    self.assertTrue(0 <= y - ry < y + ry < 252)
+                for call in display.fillPolygon.call_args_list:
+                    xs, ys = call.args
+                    self.assertEqual(len(xs), len(ys))
+                    self.assertTrue(all(0 <= x < 384 for x in xs))
+                    self.assertTrue(all(0 <= y < 252 for y in ys))
+        self.assertEqual(len(expressions), len(EMOTIONS))
+
+    def test_gaze_and_playback_change_display_independently(self):
+        display = Mock()
+        def frame(gaze, speaking):
+            display.reset_mock()
+            draw_visor(display, "neutral", 1, gaze=gaze, speaking=speaking)
+            return display.fillOval.call_args_list[0].args[0], len(display.fillOval.call_args_list)
+        left, idle = frame(-1, False)
+        right, _ = frame(1, False)
+        speaking_left, active = frame(-1, True)
+        self.assertGreater(right, left)
+        self.assertEqual(speaking_left, left)
+        self.assertGreater(active, idle)
+
+    def test_hiding_overlay_removes_every_label_and_does_not_disable_voice(self):
+        controller = Mock(voice_input_active=True)
+        overlay = Showcase(controller)
+        overlay.toggle_overlay()
+        calls = controller.robot.setLabel.call_args_list
+        self.assertEqual({call.args[0] for call in calls}, set(range(12)))
+        self.assertTrue(all(call.args[1] == "" for call in calls))
+        overlay.overlay()
+        self.assertEqual(len(calls), 12)
+        self.assertTrue(controller.voice_input_active)
+        overlay.toggle_overlay()
+        self.assertTrue(overlay.overlay_visible)
+
+    def test_visual_parts_resolve_locally_and_do_not_add_physics(self):
+        folder = ROOT / "protos"
+        for path in [*folder.glob("*.proto"), ROOT / "worlds/tulpar_demo.wbt"]:
+            source = path.read_text(encoding="utf8")
+            for name in re.findall(r'"([^"]+\.(?:proto|obj))"', source):
+                self.assertTrue((path.parent / name).is_file(), name)
+            if path.stem.startswith("Tulpar"):
+                self.assertNotRegex(source, r"\b(?:boundingObject|Physics|Solid|Robot)\b")
+                self.assertEqual(source.count("{"), source.count("}"))
+                self.assertEqual(source.count("["), source.count("]"))

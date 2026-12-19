@@ -1,0 +1,118 @@
+#VRML_SIM R2025a utf8
+# Stationary visual belt runs; drive wheels remain separate physical joints.
+PROTO TulparDrive [] {
+  Group {
+    children [
+      Pose {
+        translation 0 0 0
+        children [
+          Shape {
+            appearance PBRAppearance { baseColor 0.10 0.16 0.20 metalness 0.55 roughness 0.34 }
+            geometry Box { size 0.35 0.27 0.09 }
+          }
+        ]
+      }
+      Pose {
+        translation 0 0 0.063
+        children [
+          Shape {
+            appearance PBRAppearance { baseColor 0.76 0.82 0.84 metalness 0.24 roughness 0.34 }
+            geometry Box { size 0.30 0.24 0.035 }
+          }
+        ]
+      }
+      Pose {
+        translation 0 0 0.083
+        children [
+          Shape {
+            appearance PBRAppearance { baseColor 0.08 0.53 0.59 metalness 0.45 roughness 0.3 }
+            geometry Box { size 0.24 0.23 0.008 }
+          }
+        ]
+      }
+      Pose {
+        translation 0 0.17 0.060
+        children [
+          Shape {
+            appearance PBRAppearance { baseColor 0.045 0.06 0.07 roughness 0.9 }
+            geometry Box { size 0.26 0.055 0.025 }
+          }
+        ]
+      }
+      Pose {
+        translation 0 -0.17 0.060
+        children [
+          Shape {
+            appearance PBRAppearance { baseColor 0.045 0.06 0.07 roughness 0.9 }
+            geometry Box { size 0.26 0.055 0.025 }
+          }
+        ]
+      }
+      Pose {
+        translation 0 0.17 -0.055
+        children [
+          Shape {
+            appearance PBRAppearance { baseColor 0.045 0.06 0.07 roughness 0.9 }
+            geometry Box { size 0.26 0.055 0.025 }
+          }
+        ]
+      }
+      Pose {
+        translation 0 -0.17 -0.055
+        children [
+          Shape {
+            appearance PBRAppearance { baseColor 0.045 0.06 0.07 roughness 0.9 }
+            geometry Box { size 0.26 0.055 0.025 }
+          }
+        ]
+      }
+      # Recessed forward running lights and bumper.
+      Pose { translation 0.177 0 0 children [
+        Shape { appearance PBRAppearance { baseColor 0.042 0.065 0.081 metalness 0.35 } geometry Box { size 0.011 0.241 0.052 } }
+        Pose { translation 0.006 0.082 0.006 children [ DEF STRIP Shape { appearance PBRAppearance { baseColor 0.54 0.94 1 emissiveColor 0.17 0.8 0.95 } geometry Box { size 0.003 0.052 0.009 } } ] }
+        Pose { translation 0.006 -0.082 0.006 children [ USE STRIP ] }
+        Pose { translation 0.006 0 -0.016 children [ Shape { appearance PBRAppearance { baseColor 0.38 0.46 0.51 metalness 0.65 } geometry Box { size 0.004 0.217 0.005 } } ] }
+      ] }
+      # Identical ribs stay clear of the wheels' contact plane.
+      DEF BELTS Group {
+        children [
+          Pose { translation -0.115 0.17 0.073 children [ DEF RIB Shape { appearance PBRAppearance { baseColor 0.12 0.15 0.17 roughness 0.8 metalness 0 } geometry Box { size 0.012 0.059 0.005 } } ] }
+          Pose { translation -0.115 0.17 -0.067 children [ USE RIB ] }
+          Pose { translation -0.092 0.17 0.073 children [ USE RIB ] }
+          Pose { translation -0.092 0.17 -0.067 children [ USE RIB ] }
+          Pose { translation -0.069 0.17 0.073 children [ USE RIB ] }
+          Pose { translation -0.069 0.17 -0.067 children [ USE RIB ] }
+          Pose { translation -0.046 0.17 0.073 children [ USE RIB ] }
+          Pose { translation -0.046 0.17 -0.067 children [ USE RIB ] }
+          Pose { translation -0.023 0.17 0.073 children [ USE RIB ] }
+          Pose { translation -0.023 0.17 -0.067 children [ USE RIB ] }
+          Pose { translation 0.000 0.17 0.073 children [ USE RIB ] }
+          Pose { translation 0.000 0.17 -0.067 children [ USE RIB ] }
+          Pose { translation 0.023 0.17 0.073 children [ USE RIB ] }
+          Pose { translation 0.023 0.17 -0.067 children [ USE RIB ] }
+          Pose { translation 0.046 0.17 0.073 children [ USE RIB ] }
+          Pose { translation 0.046 0.17 -0.067 children [ USE RIB ] }
+          Pose { translation 0.069 0.17 0.073 children [ USE RIB ] }
+          Pose { translation 0.069 0.17 -0.067 children [ USE RIB ] }
+          Pose { translation 0.092 0.17 0.073 children [ USE RIB ] }
+          Pose { translation 0.092 0.17 -0.067 children [ USE RIB ] }
+          Pose { translation 0.115 0.17 0.073 children [ USE RIB ] }
+          Pose { translation 0.115 0.17 -0.067 children [ USE RIB ] }
+          Pose {
+            translation 0 0.17 0
+            children [
+              Shape { appearance PBRAppearance { baseColor 0.068 0.09 0.11 roughness 0.64 metalness 0.3 } geometry Box { size 0.14 0.045 0.095 } }
+              Pose { translation 0 0.024 0 children [
+                Shape { appearance PBRAppearance { baseColor 0.35 0.45 0.49 metalness 0.5 } geometry Box { size 0.11 0.005 0.024 } }
+                Pose { translation 0 0.004 0 children [
+                  Shape { appearance PBRAppearance { baseColor 0.05 0.68 0.71 emissiveColor 0 0.3 0.35 } geometry Box { size 0.068 0.004 0.005 } }
+                ] }
+              ] }
+            ]
+          }
+        ]
+      }
+      Pose { rotation 0 0 1 3.141593 children [ USE BELTS ] }
+    ]
+  }
+}

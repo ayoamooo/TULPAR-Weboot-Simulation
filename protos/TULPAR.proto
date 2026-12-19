@@ -1,5 +1,10 @@
 #VRML_SIM R2025a utf8
 
+EXTERNPROTO "TulparBody.proto"
+EXTERNPROTO "TulparArm.proto"
+EXTERNPROTO "TulparDrive.proto"
+EXTERNPROTO "TulparWheel.proto"
+
 PROTO TULPAR [
   field SFVec3f    translation 0 0 0.055
   field SFRotation rotation    0 0 1 0
@@ -14,121 +19,29 @@ Robot {
   controller IS controller
   supervisor TRUE
   children [
-    # Low tracked base: target envelope approximately 0.35 m x 0.30 m.
-    DEF BASE Shape {
-      appearance PBRAppearance { baseColor 0.08 0.16 0.22 roughness 0.55 metalness 0.15 }
-      geometry Box { size 0.36 0.30 0.10 }
-    }
-    # Belt runs sit above and below the exposed driven wheels so wheel rotation
-    # remains visible from the room camera.
-    Pose { translation 0 0.17 0.050 children [ Shape { appearance PBRAppearance { baseColor 0.035 0.045 0.055 roughness 0.92 } geometry Box { size 0.27 0.055 0.025 } } ] }
-    Pose { translation 0 0.17 -0.050 children [ Shape { appearance PBRAppearance { baseColor 0.035 0.045 0.055 roughness 0.92 } geometry Box { size 0.27 0.055 0.025 } } ] }
-    Pose { translation 0 -0.17 0.050 children [ Shape { appearance PBRAppearance { baseColor 0.035 0.045 0.055 roughness 0.92 } geometry Box { size 0.27 0.055 0.025 } } ] }
-    Pose { translation 0 -0.17 -0.050 children [ Shape { appearance PBRAppearance { baseColor 0.035 0.045 0.055 roughness 0.92 } geometry Box { size 0.27 0.055 0.025 } } ] }
-    # Track details are visual; four driven wheels provide the controlled drive path.
-    Pose { translation 0 0 0.15 children [ Shape {
-      appearance PBRAppearance { baseColor 0.63 0.72 0.78 roughness 0.48 metalness 0.12 }
-      geometry Box { size 0.25 0.20 0.26 }
-    } ] }
+    TulparDrive {}
+    TulparBody {}
+    # Map display X/Y to the visor's horizontal/vertical axes.
     Pose {
-      translation 0 0 0.34
+      translation 0.142 0 0.389
+      rotation 1 1 1 2.094395
       children [
-        Shape {
-          appearance PBRAppearance { baseColor 0.84 0.90 0.93 roughness 0.45 metalness 0.05 }
-          geometry Box { size 0.23 0.18 0.20 }
-        }
-        # Smartphone frame and face panel.
-        Pose {
-          translation 0.121 0 0.035
-          rotation 1 1 1 2.094395
+        Display {
+          name "face display"
+          width 384
+          height 252
           children [
             Shape {
-              appearance PBRAppearance { baseColor 0.015 0.035 0.06 roughness 0.28 metalness 0.2 }
-              geometry Box { size 0.145 0.195 0.012 }
+              appearance Appearance {
+                material Material { diffuseColor 0.7 0.7 0.7 emissiveColor 0.5 0.5 0.5 }
+                texture ImageTexture { url [ ] filtering 2 }
+              }
+              geometry Plane { size 0.222 0.146 }
             }
-            Pose {
-              translation 0 0 0.008
-              children [
-                Display {
-                  name "face display"
-                  width 256
-                  height 320
-                  children [
-                    Shape {
-                      appearance Appearance {
-                        material Material { diffuseColor 0.06 0.42 0.56 emissiveColor 0.02 0.15 0.2 }
-                        texture ImageTexture { url [ ] filtering 0 }
-                      }
-                      geometry Plane { size 0.13 0.18 }
-                    }
-                  ]
-                }
-              ]
-            }
-          ]
-        }
-        # USB camera above the phone.
-        Pose {
-          translation 0.135 0 0.16
-          rotation 0 1 0 1.5708
-          children [
-            Shape { appearance PBRAppearance { baseColor 0.10 0.12 0.14 roughness 0.45 } geometry Box { size 0.055 0.075 0.035 } }
-            Pose { translation 0 0 0.021 children [ Shape { appearance PBRAppearance { baseColor 0.20 0.78 0.92 emissiveColor 0.03 0.18 0.22 } geometry Cylinder { radius 0.014 height 0.004 } } ] }
           ]
         }
       ]
     }
-
-    # Panel fasteners, grille, ranging module and track cleats.
-    Pose { translation 0.128 0 0.17 children [ Shape { appearance PBRAppearance { baseColor 0.07 0.14 0.19 roughness 0.5 metalness 0.2 } geometry Box { size 0.008 0.16 0.19 } } ] }
-    Pose { translation 0.134 0 0.225 children [ Shape { appearance PBRAppearance { baseColor 0.06 0.72 0.78 roughness 0.5 metalness 0.2 } geometry Box { size 0.006 0.13 0.009 } } ] }
-    Pose { translation 0.136 -0.058 0.12 rotation 0 1 0 1.570796 children [ Shape { appearance PBRAppearance { baseColor 0.32 0.40 0.46 } geometry Cylinder { radius 0.004 height 0.004 subdivision 12 } } ] }
-    Pose { translation 0.136 -0.058 0.14 rotation 0 1 0 1.570796 children [ Shape { appearance PBRAppearance { baseColor 0.32 0.40 0.46 } geometry Cylinder { radius 0.004 height 0.004 subdivision 12 } } ] }
-    Pose { translation 0.136 -0.058 0.16 rotation 0 1 0 1.570796 children [ Shape { appearance PBRAppearance { baseColor 0.32 0.40 0.46 } geometry Cylinder { radius 0.004 height 0.004 subdivision 12 } } ] }
-    Pose { translation 0.136 -0.035 0.12 rotation 0 1 0 1.570796 children [ Shape { appearance PBRAppearance { baseColor 0.32 0.40 0.46 } geometry Cylinder { radius 0.004 height 0.004 subdivision 12 } } ] }
-    Pose { translation 0.136 -0.035 0.14 rotation 0 1 0 1.570796 children [ Shape { appearance PBRAppearance { baseColor 0.32 0.40 0.46 } geometry Cylinder { radius 0.004 height 0.004 subdivision 12 } } ] }
-    Pose { translation 0.136 -0.035 0.16 rotation 0 1 0 1.570796 children [ Shape { appearance PBRAppearance { baseColor 0.32 0.40 0.46 } geometry Cylinder { radius 0.004 height 0.004 subdivision 12 } } ] }
-    Pose { translation 0.136 -0.012 0.12 rotation 0 1 0 1.570796 children [ Shape { appearance PBRAppearance { baseColor 0.32 0.40 0.46 } geometry Cylinder { radius 0.004 height 0.004 subdivision 12 } } ] }
-    Pose { translation 0.136 -0.012 0.14 rotation 0 1 0 1.570796 children [ Shape { appearance PBRAppearance { baseColor 0.32 0.40 0.46 } geometry Cylinder { radius 0.004 height 0.004 subdivision 12 } } ] }
-    Pose { translation 0.136 -0.012 0.16 rotation 0 1 0 1.570796 children [ Shape { appearance PBRAppearance { baseColor 0.32 0.40 0.46 } geometry Cylinder { radius 0.004 height 0.004 subdivision 12 } } ] }
-    Pose { translation 0.136 0.012 0.12 rotation 0 1 0 1.570796 children [ Shape { appearance PBRAppearance { baseColor 0.32 0.40 0.46 } geometry Cylinder { radius 0.004 height 0.004 subdivision 12 } } ] }
-    Pose { translation 0.136 0.012 0.14 rotation 0 1 0 1.570796 children [ Shape { appearance PBRAppearance { baseColor 0.32 0.40 0.46 } geometry Cylinder { radius 0.004 height 0.004 subdivision 12 } } ] }
-    Pose { translation 0.136 0.012 0.16 rotation 0 1 0 1.570796 children [ Shape { appearance PBRAppearance { baseColor 0.32 0.40 0.46 } geometry Cylinder { radius 0.004 height 0.004 subdivision 12 } } ] }
-    Pose { translation 0.136 0.035 0.12 rotation 0 1 0 1.570796 children [ Shape { appearance PBRAppearance { baseColor 0.32 0.40 0.46 } geometry Cylinder { radius 0.004 height 0.004 subdivision 12 } } ] }
-    Pose { translation 0.136 0.035 0.14 rotation 0 1 0 1.570796 children [ Shape { appearance PBRAppearance { baseColor 0.32 0.40 0.46 } geometry Cylinder { radius 0.004 height 0.004 subdivision 12 } } ] }
-    Pose { translation 0.136 0.035 0.16 rotation 0 1 0 1.570796 children [ Shape { appearance PBRAppearance { baseColor 0.32 0.40 0.46 } geometry Cylinder { radius 0.004 height 0.004 subdivision 12 } } ] }
-    Pose { translation 0.136 0.058 0.12 rotation 0 1 0 1.570796 children [ Shape { appearance PBRAppearance { baseColor 0.32 0.40 0.46 } geometry Cylinder { radius 0.004 height 0.004 subdivision 12 } } ] }
-    Pose { translation 0.136 0.058 0.14 rotation 0 1 0 1.570796 children [ Shape { appearance PBRAppearance { baseColor 0.32 0.40 0.46 } geometry Cylinder { radius 0.004 height 0.004 subdivision 12 } } ] }
-    Pose { translation 0.136 0.058 0.16 rotation 0 1 0 1.570796 children [ Shape { appearance PBRAppearance { baseColor 0.32 0.40 0.46 } geometry Cylinder { radius 0.004 height 0.004 subdivision 12 } } ] }
-    Pose { translation 0.139 -0.083 0.08 rotation 0 1 0 1.570796 children [ Shape { appearance PBRAppearance { baseColor 0.68 0.74 0.79 metalness 0.8 roughness 0.3 } geometry Cylinder { radius 0.005 height 0.004 subdivision 6 } } ] }
-    Pose { translation 0.139 -0.083 0.25 rotation 0 1 0 1.570796 children [ Shape { appearance PBRAppearance { baseColor 0.68 0.74 0.79 metalness 0.8 roughness 0.3 } geometry Cylinder { radius 0.005 height 0.004 subdivision 6 } } ] }
-    Pose { translation 0.139 0.083 0.08 rotation 0 1 0 1.570796 children [ Shape { appearance PBRAppearance { baseColor 0.68 0.74 0.79 metalness 0.8 roughness 0.3 } geometry Cylinder { radius 0.005 height 0.004 subdivision 6 } } ] }
-    Pose { translation 0.139 0.083 0.25 rotation 0 1 0 1.570796 children [ Shape { appearance PBRAppearance { baseColor 0.68 0.74 0.79 metalness 0.8 roughness 0.3 } geometry Cylinder { radius 0.005 height 0.004 subdivision 6 } } ] }
-    Pose { translation 0.17 0 0.22 children [ Shape { appearance PBRAppearance { baseColor 0.1 0.18 0.22 roughness 0.5 metalness 0.2 } geometry Box { size 0.05 0.09 0.026 } } ] }
-    Pose { translation 0.197 -0.025 0.22 rotation 0 1 0 1.570796 children [ Shape { appearance PBRAppearance { baseColor 0.2 0.7 0.8 metalness 0.5 } geometry Cylinder { radius 0.009 height 0.003 } } ] }
-    Pose { translation 0.197 0.025 0.22 rotation 0 1 0 1.570796 children [ Shape { appearance PBRAppearance { baseColor 0.2 0.7 0.8 metalness 0.5 } geometry Cylinder { radius 0.009 height 0.003 } } ] }
-    Pose { translation -0.12 -0.17 .057 children [ Shape { appearance PBRAppearance { baseColor 0.09 0.12 0.14 roughness 0.5 metalness 0.2 } geometry Box { size .012 .061 .012 } } ] }
-    Pose { translation -0.096 -0.17 .057 children [ Shape { appearance PBRAppearance { baseColor 0.09 0.12 0.14 roughness 0.5 metalness 0.2 } geometry Box { size .012 .061 .012 } } ] }
-    Pose { translation -0.07200000000000001 -0.17 .057 children [ Shape { appearance PBRAppearance { baseColor 0.09 0.12 0.14 roughness 0.5 metalness 0.2 } geometry Box { size .012 .061 .012 } } ] }
-    Pose { translation -0.048 -0.17 .057 children [ Shape { appearance PBRAppearance { baseColor 0.09 0.12 0.14 roughness 0.5 metalness 0.2 } geometry Box { size .012 .061 .012 } } ] }
-    Pose { translation -0.024 -0.17 .057 children [ Shape { appearance PBRAppearance { baseColor 0.09 0.12 0.14 roughness 0.5 metalness 0.2 } geometry Box { size .012 .061 .012 } } ] }
-    Pose { translation 0.0 -0.17 .057 children [ Shape { appearance PBRAppearance { baseColor 0.09 0.12 0.14 roughness 0.5 metalness 0.2 } geometry Box { size .012 .061 .012 } } ] }
-    Pose { translation 0.024 -0.17 .057 children [ Shape { appearance PBRAppearance { baseColor 0.09 0.12 0.14 roughness 0.5 metalness 0.2 } geometry Box { size .012 .061 .012 } } ] }
-    Pose { translation 0.048 -0.17 .057 children [ Shape { appearance PBRAppearance { baseColor 0.09 0.12 0.14 roughness 0.5 metalness 0.2 } geometry Box { size .012 .061 .012 } } ] }
-    Pose { translation 0.07200000000000001 -0.17 .057 children [ Shape { appearance PBRAppearance { baseColor 0.09 0.12 0.14 roughness 0.5 metalness 0.2 } geometry Box { size .012 .061 .012 } } ] }
-    Pose { translation 0.096 -0.17 .057 children [ Shape { appearance PBRAppearance { baseColor 0.09 0.12 0.14 roughness 0.5 metalness 0.2 } geometry Box { size .012 .061 .012 } } ] }
-    Pose { translation 0.12 -0.17 .057 children [ Shape { appearance PBRAppearance { baseColor 0.09 0.12 0.14 roughness 0.5 metalness 0.2 } geometry Box { size .012 .061 .012 } } ] }
-    Pose { translation -0.12 0.17 .057 children [ Shape { appearance PBRAppearance { baseColor 0.09 0.12 0.14 roughness 0.5 metalness 0.2 } geometry Box { size .012 .061 .012 } } ] }
-    Pose { translation -0.096 0.17 .057 children [ Shape { appearance PBRAppearance { baseColor 0.09 0.12 0.14 roughness 0.5 metalness 0.2 } geometry Box { size .012 .061 .012 } } ] }
-    Pose { translation -0.07200000000000001 0.17 .057 children [ Shape { appearance PBRAppearance { baseColor 0.09 0.12 0.14 roughness 0.5 metalness 0.2 } geometry Box { size .012 .061 .012 } } ] }
-    Pose { translation -0.048 0.17 .057 children [ Shape { appearance PBRAppearance { baseColor 0.09 0.12 0.14 roughness 0.5 metalness 0.2 } geometry Box { size .012 .061 .012 } } ] }
-    Pose { translation -0.024 0.17 .057 children [ Shape { appearance PBRAppearance { baseColor 0.09 0.12 0.14 roughness 0.5 metalness 0.2 } geometry Box { size .012 .061 .012 } } ] }
-    Pose { translation 0.0 0.17 .057 children [ Shape { appearance PBRAppearance { baseColor 0.09 0.12 0.14 roughness 0.5 metalness 0.2 } geometry Box { size .012 .061 .012 } } ] }
-    Pose { translation 0.024 0.17 .057 children [ Shape { appearance PBRAppearance { baseColor 0.09 0.12 0.14 roughness 0.5 metalness 0.2 } geometry Box { size .012 .061 .012 } } ] }
-    Pose { translation 0.048 0.17 .057 children [ Shape { appearance PBRAppearance { baseColor 0.09 0.12 0.14 roughness 0.5 metalness 0.2 } geometry Box { size .012 .061 .012 } } ] }
-    Pose { translation 0.07200000000000001 0.17 .057 children [ Shape { appearance PBRAppearance { baseColor 0.09 0.12 0.14 roughness 0.5 metalness 0.2 } geometry Box { size .012 .061 .012 } } ] }
-    Pose { translation 0.096 0.17 .057 children [ Shape { appearance PBRAppearance { baseColor 0.09 0.12 0.14 roughness 0.5 metalness 0.2 } geometry Box { size .012 .061 .012 } } ] }
-    Pose { translation 0.12 0.17 .057 children [ Shape { appearance PBRAppearance { baseColor 0.09 0.12 0.14 roughness 0.5 metalness 0.2 } geometry Box { size .012 .061 .012 } } ] }
     # Two shoulder joints and fixed expressive claws.
     HingeJoint {
       jointParameters HingeJointParameters { axis 0 1 0 anchor 0 0.14 0.31 minStop -0.75 maxStop 0.75 }
@@ -136,13 +49,7 @@ Robot {
       endPoint Solid {
         name "joint part 1"
         translation 0 0.14 0.31
-        children [
-          Pose { translation 0.04 0 0 children [ Shape { appearance PBRAppearance { baseColor 0.56 0.68 0.75 roughness 0.52 metalness 0.08 } geometry Box { size 0.17 0.055 0.055 } } ] }
-          # The claw is fixed: a small palm with two closed fingers, not a gripper.
-          Pose { translation 0.145 0 0 children [ Shape { appearance PBRAppearance { baseColor 0.15 0.22 0.28 roughness 0.62 } geometry Box { size 0.055 0.075 0.030 } } ] }
-          Pose { translation 0.190 0.026 0 rotation 0 0 1 -0.45 children [ Shape { appearance PBRAppearance { baseColor 0.15 0.22 0.28 roughness 0.62 } geometry Box { size 0.075 0.018 0.025 } } ] }
-          Pose { translation 0.190 -0.026 0 rotation 0 0 1 0.45 children [ Shape { appearance PBRAppearance { baseColor 0.15 0.22 0.28 roughness 0.62 } geometry Box { size 0.075 0.018 0.025 } } ] }
-        ]
+        children [ TulparArm {} ]
         boundingObject Group {
           children [ Pose { translation 0.07 0 0 children [ Box { size 0.32 0.11 0.07 } ] } ]
         }
@@ -155,13 +62,7 @@ Robot {
       endPoint Solid {
         name "joint part 2"
         translation 0 -0.14 0.31
-        children [
-          Pose { translation 0.04 0 0 children [ Shape { appearance PBRAppearance { baseColor 0.56 0.68 0.75 roughness 0.52 metalness 0.08 } geometry Box { size 0.17 0.055 0.055 } } ] }
-          # The claw is fixed: a small palm with two closed fingers, not a gripper.
-          Pose { translation 0.145 0 0 children [ Shape { appearance PBRAppearance { baseColor 0.15 0.22 0.28 roughness 0.62 } geometry Box { size 0.055 0.075 0.030 } } ] }
-          Pose { translation 0.190 0.026 0 rotation 0 0 1 -0.45 children [ Shape { appearance PBRAppearance { baseColor 0.15 0.22 0.28 roughness 0.62 } geometry Box { size 0.075 0.018 0.025 } } ] }
-          Pose { translation 0.190 -0.026 0 rotation 0 0 1 0.45 children [ Shape { appearance PBRAppearance { baseColor 0.15 0.22 0.28 roughness 0.62 } geometry Box { size 0.075 0.018 0.025 } } ] }
-        ]
+        children [ TulparArm {} ]
         boundingObject Group {
           children [ Pose { translation 0.07 0 0 children [ Box { size 0.32 0.11 0.07 } ] } ]
         }
@@ -178,11 +79,7 @@ Robot {
         translation 0.13 0.17 0.0
         rotation 1 0 0 1.570796
         contactMaterial "track"
-        children [
-          Shape { appearance PBRAppearance { baseColor 0.04 0.05 0.06 roughness 0.9 } geometry Cylinder { radius 0.07 height 0.055 subdivision 32 } }
-          Shape { appearance PBRAppearance { baseColor 0.35 0.43 0.49 metalness 0.7 roughness 0.4 } geometry Cylinder { radius 0.041 height 0.058 subdivision 24 } }
-          Shape { appearance PBRAppearance { baseColor 0.06 0.7 0.76 metalness 0.3 roughness 0.4 } geometry Box { size 0.065 0.012 0.06 } }
-        ]
+        children [ TulparWheel {} ]
         boundingObject Cylinder { radius 0.07 height 0.055 }
         physics Physics { density -1 mass 0.18 }
       }
@@ -195,11 +92,7 @@ Robot {
         translation -0.13 0.17 0.0
         rotation 1 0 0 1.570796
         contactMaterial "track"
-        children [
-          Shape { appearance PBRAppearance { baseColor 0.04 0.05 0.06 roughness 0.9 } geometry Cylinder { radius 0.07 height 0.055 subdivision 32 } }
-          Shape { appearance PBRAppearance { baseColor 0.35 0.43 0.49 metalness 0.7 roughness 0.4 } geometry Cylinder { radius 0.041 height 0.058 subdivision 24 } }
-          Shape { appearance PBRAppearance { baseColor 0.06 0.7 0.76 metalness 0.3 roughness 0.4 } geometry Box { size 0.065 0.012 0.06 } }
-        ]
+        children [ TulparWheel {} ]
         boundingObject Cylinder { radius 0.07 height 0.055 }
         physics Physics { density -1 mass 0.18 }
       }
@@ -212,11 +105,7 @@ Robot {
         translation 0.13 -0.17 0.0
         rotation 1 0 0 1.570796
         contactMaterial "track"
-        children [
-          Shape { appearance PBRAppearance { baseColor 0.04 0.05 0.06 roughness 0.9 } geometry Cylinder { radius 0.07 height 0.055 subdivision 32 } }
-          Shape { appearance PBRAppearance { baseColor 0.35 0.43 0.49 metalness 0.7 roughness 0.4 } geometry Cylinder { radius 0.041 height 0.058 subdivision 24 } }
-          Shape { appearance PBRAppearance { baseColor 0.06 0.7 0.76 metalness 0.3 roughness 0.4 } geometry Box { size 0.065 0.012 0.06 } }
-        ]
+        children [ TulparWheel {} ]
         boundingObject Cylinder { radius 0.07 height 0.055 }
         physics Physics { density -1 mass 0.18 }
       }
@@ -229,11 +118,7 @@ Robot {
         translation -0.13 -0.17 0.0
         rotation 1 0 0 1.570796
         contactMaterial "track"
-        children [
-          Shape { appearance PBRAppearance { baseColor 0.04 0.05 0.06 roughness 0.9 } geometry Cylinder { radius 0.07 height 0.055 subdivision 32 } }
-          Shape { appearance PBRAppearance { baseColor 0.35 0.43 0.49 metalness 0.7 roughness 0.4 } geometry Cylinder { radius 0.041 height 0.058 subdivision 24 } }
-          Shape { appearance PBRAppearance { baseColor 0.06 0.7 0.76 metalness 0.3 roughness 0.4 } geometry Box { size 0.065 0.012 0.06 } }
-        ]
+        children [ TulparWheel {} ]
         boundingObject Cylinder { radius 0.07 height 0.055 }
         physics Physics { density -1 mass 0.18 }
       }

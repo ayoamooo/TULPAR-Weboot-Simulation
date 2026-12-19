@@ -30,7 +30,7 @@ from core.dialogue import (
     generate_local_interaction,
     scene_navigation_interaction,
 )
-from core.face_animation import display_oval_from_bounds, eye_pose, mouth_curve_points
+from core.visor import draw_visor
 from core.microphone import VoskMicrophone, resolve_vosk_model_path
 from core.navigation import approach_command
 from core.pointing import (
@@ -55,7 +55,7 @@ from core.voice_feedback import (
     format_recent_transcript,
     should_suppress_during_robot_speech,
 )
-from core.viewpoint import look_at_orientation
+from core.viewpoint import look_at_orientation, portrait_view
 
 
 TIME_STEP = 32
@@ -241,7 +241,7 @@ class TulparController:
                 reason="No Vosk model path is configured and the project-local model is unavailable",
             )
         self.draw_face("neutral")
-        self.set_camera_view("side")
+        self.set_camera_view("side" if self.auto_demo or self.evaluation else "portrait")
         if not self.evaluation:
             self.say(
                 "TULPAR is ready. Please speak."
@@ -385,8 +385,8 @@ class TulparController:
         print(format_status_event(row), flush=True)
 
     def set_camera_view(self, view=None):
-        """Cycle report-facing side, overview, overhead, and follow views."""
-        views = ("side", "overview", "overhead", "robot")
+        """Cycle the portrait, room, overhead and follow cameras."""
+        views = ("portrait", "side", "overview", "overhead", "robot")
         if view is None:
             view = views[(views.index(self.camera_view) + 1) % len(views)]
         if view not in views:
@@ -414,10 +414,15 @@ class TulparController:
         )
 
     def update_robot_follow_view(self):
-        if self.camera_view != "robot":
+        if self.camera_view not in {"robot", "portrait"}:
             return
         x, y, z = self.gps.getValues()
         yaw = self.imu.getRollPitchYaw()[2]
+        if not all(math.isfinite(value) for value in (x, y, z, yaw)):
+            return
+        if self.camera_view == "portrait":
+            self._apply_viewpoint(*portrait_view((x, y, z), yaw))
+            return
         local_x, local_y = 1.05, -1.35
         offset_x = math.cos(yaw) * local_x - math.sin(yaw) * local_y
         offset_y = math.sin(yaw) * local_x + math.cos(yaw) * local_y
@@ -443,61 +448,19 @@ class TulparController:
         self.emotion = emotion
         if time_s is None:
             time_s = self.robot.getTime()
-        pose = eye_pose(emotion, time_s)
-        canvas = self.face
-        canvas.setColor(0x071724)
-        canvas.fillRectangle(0, 0, 256, 320)
-        eye_color = 0x9FF6FF
-        mouth_color = 0x66CFE0
-        for x, openness in ((54, pose.left_open), (148, pose.right_open)):
-            eye_height = max(4, int(62 * openness))
-            eye_y = 112 - eye_height // 2
-            canvas.setColor(eye_color)
-            if openness < 0.14:
-                canvas.drawLine(x, 112, x + 54, 112)
-            else:
-                canvas.fillOval(*display_oval_from_bounds(x, eye_y, 54, eye_height))
-                pupil_x = x + 21 + int(8 * pose.pupil_x)
-                pupil_y = 112 + int(14 * pose.pupil_y)
-                pupil_size = max(7, min(15, int(14 * openness)))
-                canvas.setColor(0x06202C)
-                canvas.fillOval(*display_oval_from_bounds(
-                    pupil_x - pupil_size // 2,
-                    pupil_y - pupil_size // 2,
-                    pupil_size,
-                    pupil_size,
-                ))
-        canvas.setColor(eye_color)
-        if emotion == "angry":
-            canvas.drawLine(46, 76, 108, 96)
-            canvas.drawLine(210, 76, 148, 96)
-        canvas.setColor(mouth_color)
-        if emotion in ("happy", "love", "wink"):
-            points = mouth_curve_points(emotion)
-            for start, end in zip(points, points[1:]):
-
-                for dy in range(-2, 3):
-                    canvas.drawLine(start[0], start[1]+dy, end[0], end[1]+dy)
-        elif emotion == "sad":
-            points = mouth_curve_points(emotion)
-            for start, end in zip(points, points[1:]):
-
-                for dy in range(-2, 3):
-                    canvas.drawLine(start[0], start[1]+dy, end[0], end[1]+dy)
-        elif emotion == "surprised":
-            mouth_height = 48 + int(6 * math.sin(time_s * 2.4))
-            canvas.drawOval(*display_oval_from_bounds(109, 181, 38, mouth_height))
-        elif emotion == "thinking":
-            canvas.fillRectangle(96, 206, 64, 7)
-        else:
-            canvas.fillRectangle(96, 205, 64, 7)
-        canvas.setColor(0xD9F8FA)
-        canvas.drawText(emotion.upper(), 12, 292)
+        # Only look at a registered target in a recent camera frame.
+        pixel = self.latest_recognition.get(self.active_target_id)
+        gaze = 0.0
+        if (pixel and self.action == "approach" and self.last_recognition_time is not None
+                and time_s - self.last_recognition_time <= MAX_RECOGNITION_AGE):
+            gaze = 2 * pixel[0] / self.camera.getWidth() - 1
+        draw_visor(self.face, emotion, time_s,
+                   speaking=bool(self.last_speaker_playback_state), gaze=gaze)
         self.last_face_frame_time = time_s
 
     def update_face_animation(self):
         now = self.robot.getTime()
-        if now - self.last_face_frame_time >= 0.12:
+        if now - self.last_face_frame_time >= 0.06:
             self.draw_face(self.emotion, now)
 
     def capture_scene(self, name):
@@ -1281,6 +1244,8 @@ class TulparController:
             self.showcase.start(record=True)
         elif key == ord("B"):
             self.showcase.start()
+        elif key == ord("V"):
+            self.showcase.toggle_overlay()
         elif key == ord("C"):
             self.set_camera_view()
 

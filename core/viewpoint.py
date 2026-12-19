@@ -9,6 +9,23 @@ Vector3 = tuple[float, float, float]
 Rotation = tuple[float, float, float, float]
 
 
+def portrait_view(position: Vector3, yaw: float) -> tuple[Vector3, Vector3]:
+    """Keep the three-quarter view inside the room as the chassis turns.
+
+    At a wall, trade horizontal distance for height on the same viewing sphere.
+    This keeps the visor and wheels framed even during a search near a corner.
+    """
+    x, y, z = position
+    dx = math.cos(yaw) * 1.72 + math.sin(yaw) * 1.01
+    dy = math.sin(yaw) * 1.72 - math.cos(yaw) * 1.01
+    cx = min(3.24, max(-3.32, x + dx))
+    cy = min(2.75, max(-2.90, y + dy))
+    radius_sq = 1.72 ** 2 + 1.01 ** 2 + 0.71 ** 2
+    height = math.sqrt(max(0.71 ** 2, radius_sq - (cx - x) ** 2 - (cy - y) ** 2))
+    target = x, y, z + 0.19
+    return (cx, cy, target[2] + height), target
+
+
 def look_at_orientation(
     camera_position: Vector3,
     target_position: Vector3,

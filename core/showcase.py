@@ -8,6 +8,7 @@ from core.scene_targets import SCENE_TARGETS
 class Showcase:
     def __init__(self, controller):
         self.c = controller
+        self.overlay_visible = True
         self.stage = -1
         self.since = 0.0
         self.recording = False
@@ -217,7 +218,15 @@ class Showcase:
             elif os.environ.get('TULPAR_DEMO_EXIT') == '1':
                 c.robot.simulationQuit(0)
 
+    def toggle_overlay(self):
+        self.overlay_visible = not self.overlay_visible
+        if not self.overlay_visible:
+            for index in range(12):
+                self.c.robot.setLabel(index, "", 0, 0, 0.04, 0, 0, "Arial")
+
     def overlay(self):
+        if not self.overlay_visible:
+            return
         c = self.c
         now = c.robot.getTime()
         if self.stage < 0:
@@ -252,12 +261,13 @@ class Showcase:
         if len(reply) > 96:
             reply = reply[:93].rstrip() + "..."
         labels = [
-            (0, "TULPAR", .025, .025, .070, 0x80E6EF),
-            (1, title, .025, .090, .065, 0xFFFFFF),
-            (2, detail, .025, .148, .050, 0xBBD0DE),
-            (3, reply, .025, .87, .053, 0xFFFFFF),
-            (4, heard, .025, .82, .046, 0x80E6EF),
-            (5, "S  Stop     C  Camera     T  Placement", .025, .95, .04, 0xBBD0DE),
+            (0, "TULPAR", .023, .032, .073, 0x8AFFFF),
+            (1, title, .023, .098, .060, 0xFFFFFF),
+            (2, detail, .023, .154, .051, 0xF1F6FA),
+            (3, reply, .023, .875, .052, 0xFFFFFF),
+            (4, heard, .023, .823, .047, 0x94FFFF),
+            (5, "S  Stop     C  Camera     T  Placement     V  Interface", .023, .945, .044, 0xFFFFFF),
         ]
-        for args in labels:
-            c.robot.setLabel(*args, 0.0, 'Arial')
+        for index, text, x, y, size, color in labels:
+            c.robot.setLabel(index, text, x + .0008, y + .002, size, 0x061625, 0, "Arial")
+            c.robot.setLabel(index + 6, text, x, y, size, color, 0, "Arial")

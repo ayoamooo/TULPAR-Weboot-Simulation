@@ -1,7 +1,7 @@
 import math
 import unittest
 
-from core.viewpoint import look_at_orientation, rotate_vector
+from core.viewpoint import look_at_orientation, portrait_view, rotate_vector
 
 
 class ViewpointTests(unittest.TestCase):
@@ -28,6 +28,15 @@ class ViewpointTests(unittest.TestCase):
 
     def test_overhead_view_handles_parallel_up_direction(self):
         self.assert_camera_faces((0.0, -0.1, 7.0), (0.0, -0.1, 0.0), (0.0, -1.0, 0.0))
+
+    def test_portrait_holds_distance_and_clears_walls_during_search(self):
+        for xyz in [(-1.7, -1.1, 0.07), (-2.45, -1.65, 0.575), (2.5, 1.9, 0.07)]:
+            for degree in range(0, 360, 15):
+                position, target = portrait_view(xyz, math.radians(degree))
+                self.assertLess(abs(position[0]), 3.4)
+                self.assertLess(abs(position[1]), 2.95)
+                self.assertAlmostEqual(math.dist(position, target), math.hypot(1.72, 1.01, 0.71))
+                self.assert_camera_faces(position, target)
 
     def test_rejects_camera_and_target_at_same_position(self):
         with self.assertRaises(ValueError):

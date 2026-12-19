@@ -10,6 +10,12 @@ clarification question. Reply `The purple one` within 15 simulated seconds. A sh
 destination answer is valid for one turn only. Stop clears the pending question.
 The overlay shows the active destination and registered objects in view.
 
+The interactive world opens on a three-quarter portrait of TULPAR. Press `C` for
+a wider view of the room and `V` to hide or restore the interface. The visor
+shows nine expressions. Its gaze follows the active target when the camera has
+a fresh recognition. The animated speech indicator follows Webots playback status.
+It does not measure audio amplitude or phoneme timing.
+
 For the D1 test protocol, use [the synthetic evaluation guide](docs/d1-evaluation.md).
 The optional [legacy walkthrough](docs/showcase.md) has a separate launcher and world.
 
@@ -53,7 +59,8 @@ Keys (development and test controls):
 - `T` — switch between floor and tabletop modes.
 - `E` — simulated emergency stop.
 - `F` — toggle an invalid-range-sensor fault for the retry/stop check.
-- `C` — cycle the side-on test view, room overview, overhead, and robot-following views.
+- `C` — cycle portrait, side, overview, overhead and robot-follow cameras.
+- `V` — show or hide the interface without affecting the microphone.
 - `5` — start the next planned technical trial (requires the listed placement mode).
 - `6` / `7` — record the active trial as pass / fail after checking its stated outcome.
 
