@@ -1,152 +1,100 @@
 #VRML_SIM R2025a utf8
-PROTO TulparBody [
-] {
+PROTO TulparBody [] {
   Group {
     children [
-      Pose {
-        translation 0 0 0.17
-        children [
-          Shape {
-            appearance PBRAppearance { baseColor 0.87 0.90 0.88 roughness 0.32 metalness 0.12 }
-            geometry Mesh { url [ "tulpar-torso.obj" ] }
-          }
-        ]
-      }
-      Pose {
-        translation 0 0 0.282
-        children [
-          Shape {
-            appearance PBRAppearance { baseColor 0.07 0.10 0.13 roughness 0.38 metalness 0.4 }
-            geometry Mesh { url [ "tulpar-collar.obj" ] }
-          }
-        ]
-      }
-      Pose {
-        translation 0.015 0 0.302
-        children [
-          Shape {
-            appearance PBRAppearance { baseColor 0.10 0.14 0.16 roughness 0.38 metalness 0.5 }
-            geometry Cylinder { radius 0.065 height 0.046 subdivision 32 }
-          }
-        ]
-      }
-      Pose {
-        translation 0.035 0 0.393
-        children [
-          Shape {
-            appearance PBRAppearance { baseColor 0.88 0.91 0.89 roughness 0.29 metalness 0.12 }
-            geometry Mesh { url [ "tulpar-head.obj" ] }
-          }
-        ]
-      }
-      Pose {
-        translation 0.126 0 0.389
-        children [
-          Shape {
-            appearance PBRAppearance { baseColor 0.19 0.24 0.26 roughness 0.26 metalness 0.65 }
-            geometry Mesh { url [ "tulpar-visor-rim.obj" ] }
-          }
-        ]
-      }
-      Pose {
-        translation 0.132 0 0.389
-        children [
-          Shape {
-            appearance PBRAppearance { baseColor 0.018 0.034 0.045 roughness 0.16 metalness 0.28 }
-            geometry Mesh { url [ "tulpar-visor.obj" ] }
-          }
-        ]
-      }
-      Pose {
-        translation 0.122 0 0.493
-        children [
-          Shape {
-            appearance PBRAppearance { baseColor 0.075 0.10 0.12 roughness 0.35 metalness 0.4 }
-            geometry Mesh { url [ "tulpar-camera.obj" ] }
-          }
-        ]
-      }
-      Pose {
-        translation 0.146 0 0.493
-        rotation 0 1 0 1.570796
-        children [
-          Shape {
-            appearance PBRAppearance { baseColor 0.05 0.22 0.27 roughness 0.12 metalness 0.65 }
-            geometry Cylinder { radius 0.012 height 0.004 subdivision 32 }
-          }
-        ]
-      }
-      Pose {
-        translation 0.13 0 0.17
-        children [
-          Shape {
-            appearance PBRAppearance { baseColor 0.06 0.10 0.13 roughness 0.33 metalness 0.32 }
-            geometry Mesh { url [ "tulpar-chest.obj" ] }
-          }
-        ]
-      }
-      Pose {
-        translation 0.137 0 0.124
-        children [
-          Shape {
-            appearance PBRAppearance { baseColor 0.08 0.70 0.70 emissiveColor 0.01 0.12 0.12 roughness 0.32 }
-            geometry Box { size 0.003 0.115 0.004 }
-          }
-        ]
-      }
-      Pose {
-        translation 0.163 0 0.22
-        children [
-          Shape {
-            appearance PBRAppearance { baseColor 0.10 0.18 0.22 roughness 0.36 metalness 0.3 }
-            geometry Box { size 0.064 0.09 0.026 }
-          }
-        ]
-      }
-      # Two concentric transducer covers stop behind the sonar origin at x=0.205.
-      Pose {
-        translation 0.197 -0.025 0.22
-        rotation 0 1 0 1.570796
-        children [
-          DEF TRANSDUCER Group {
-            children [
-              Shape { appearance PBRAppearance { baseColor 0.55 0.65 0.7 metalness 0.5 } geometry Cylinder { radius 0.011 height 0.005 } }
-              Shape { appearance PBRAppearance { baseColor 0.025 0.04 0.06 metalness 0.2 } geometry Cylinder { radius 0.009 height 0.006 } }
-              Shape { appearance PBRAppearance { baseColor 0.16 0.76 0.79 emissiveColor 0.02 0.25 0.27 } geometry Cylinder { radius 0.005 height 0.007 } }
-            ]
-          }
-        ]
-      }
-      Pose { translation 0.197 0.025 0.22 rotation 0 1 0 1.570796 children [ USE TRANSDUCER ] }
-      # Recessed speaker details, mirrored about the centre plane.
-      DEF SIDE_TRIM Group {
-        children [
-          Pose {
-            translation 0.025 -0.122 0.397
-            rotation 1 0 0 1.570796
-            children [
-              Shape { appearance PBRAppearance { baseColor 0.25 0.32 0.37 metalness 0.48 } geometry Cylinder { radius 0.04 height 0.005 subdivision 48 } }
-              Shape { appearance PBRAppearance { baseColor 0.12 0.8 0.83 emissiveColor 0 0.38 0.42 } geometry Cylinder { radius 0.033 height 0.007 subdivision 48 } }
-              Shape { appearance PBRAppearance { baseColor 0.075 0.13 0.18 roughness 0.38 metalness 0.45 } geometry Cylinder { radius 0.029 height 0.009 subdivision 48 } }
-              Shape { appearance PBRAppearance { baseColor 0.38 0.47 0.51 roughness 0.5 } geometry Cylinder { radius 0.013 height 0.011 subdivision 6 } }
-            ]
-          }
-          Pose { translation 0 -0.100 0.205 children [ DEF VENT Shape { appearance PBRAppearance { baseColor 0.11 0.19 0.23 roughness 0.7 metalness 0 } geometry Box { size 0.094 0.002 0.005 } } ] }
-          Pose { translation 0 -0.100 0.193 children [ USE VENT ] }
-          Pose { translation 0 -0.100 0.181 children [ USE VENT ] }
-          Pose { translation 0 -0.100 0.169 children [ USE VENT ] }
-        ]
-      }
-      Pose { rotation 0 0 1 3.141593 translation 0.05 0 0 children [ USE SIDE_TRIM ] }
-      Pose {
-        translation 0.137 0 0.163
-        children [
-          Shape {
-            appearance PBRAppearance { baseColor 0.88 0.96 1 roughness 0.44 metalness 0 emissiveColor 0.12 0.18 0.2 }
-            geometry Mesh { url [ "tulpar-wordmark.obj" ] }
-          }
-        ]
-      }
+      Shape { appearance DEF PEARL PBRAppearance { baseColor 0.87 0.91 0.92 metalness 0.13 roughness 0.31 } geometry Mesh { url [ "tulpar-torso.obj" ] } }
+      Shape { appearance DEF GRAPHITE PBRAppearance { baseColor 0.075 0.115 0.15 metalness 0.42 roughness 0.32 } geometry Mesh { url [ "tulpar-collar.obj" ] } }
+      # Shoulder axle and neck bearing
+      Pose { translation 0 0 0.28 rotation 1 0 0 1.570796 children [
+        Shape { appearance USE GRAPHITE geometry Cylinder { radius 0.03 height 0.324 subdivision 48 } }
+      ] }
+      Pose { translation 0.015 0 0.284 children [
+        Shape { appearance DEF STEEL PBRAppearance { baseColor 0.45 0.55 0.6 metalness 0.74 roughness 0.26 } geometry Cylinder { radius 0.071 height 0.009 subdivision 48 } }
+      ] }
+      Pose { translation 0.015 0 0.304 children [
+        Shape { appearance DEF RUBBER PBRAppearance { baseColor 0.017 0.027 0.036 metalness 0 roughness 0.6 } geometry Cylinder { radius 0.063 height 0.035 subdivision 48 } }
+      ] }
+      Pose { translation 0.015 0 0.297 children [
+        Shape { appearance DEF AQUA PBRAppearance { baseColor 0.15 0.83 0.91 emissiveColor 0.03 0.55 0.65 metalness 0.33 roughness 0.24 } geometry Cylinder { radius 0.064 height 0.004 subdivision 48 } }
+      ] }
+      Pose { translation 0.015 0 0.308 children [
+        Shape { appearance USE STEEL geometry Cylinder { radius 0.065 height 0.007 subdivision 48 } }
+      ] }
+      Pose { translation 0 0 0.163 children [
+        Shape { appearance USE GRAPHITE geometry Mesh { url [ "tulpar-chest.obj" ] } }
+      ] }
+      Pose { translation 0.133 0 0.152 children [
+        Shape { appearance USE PEARL geometry Mesh { url [ "tulpar-wordmark.obj" ] } }
+      ] }
+      Pose { translation 0.132 0 0.125 children [
+        Shape { appearance USE RUBBER geometry Box { size 0.003 0.076 0.009 } }
+      ] }
+      Pose { translation 0.134 0 0.125 children [
+        Shape { appearance USE AQUA geometry Box { size 0.002 0.061 0.003 } }
+      ] }
+      Pose { translation 0 0 0.22 children [
+        Shape { appearance USE STEEL geometry Mesh { url [ "tulpar-range.obj" ] } }
+      ] }
+      Pose { translation 0.191 -0.025 0.22 rotation 0 1 0 1.570796 children [
+        Shape { appearance USE RUBBER geometry Cylinder { radius 0.017 height 0.006 subdivision 48 } }
+      ] }
+      Pose { translation 0.193 -0.025 0.22 rotation 0 1 0 1.570796 children [
+        Shape { appearance USE GRAPHITE geometry Cylinder { radius 0.014 height 0.006 subdivision 48 } }
+      ] }
+      Pose { translation 0.195 -0.025 0.22 rotation 0 1 0 1.570796 children [
+        Shape { appearance DEF LENS PBRAppearance { baseColor 0.018 0.067 0.10 metalness 0.48 roughness 0.12 } geometry Cylinder { radius 0.01 height 0.004 subdivision 48 } }
+      ] }
+      Pose { translation 0.197 -0.025 0.22 rotation 0 1 0 1.570796 children [
+        Shape { appearance USE AQUA geometry Cylinder { radius 0.003 height 0.002 subdivision 48 } }
+      ] }
+      Pose { translation 0.191 0.025 0.22 rotation 0 1 0 1.570796 children [
+        Shape { appearance USE RUBBER geometry Cylinder { radius 0.017 height 0.006 subdivision 48 } }
+      ] }
+      Pose { translation 0.193 0.025 0.22 rotation 0 1 0 1.570796 children [
+        Shape { appearance USE GRAPHITE geometry Cylinder { radius 0.014 height 0.006 subdivision 48 } }
+      ] }
+      Pose { translation 0.195 0.025 0.22 rotation 0 1 0 1.570796 children [
+        Shape { appearance USE LENS geometry Cylinder { radius 0.01 height 0.004 subdivision 48 } }
+      ] }
+      Pose { translation 0.197 0.025 0.22 rotation 0 1 0 1.570796 children [
+        Shape { appearance USE AQUA geometry Cylinder { radius 0.003 height 0.002 subdivision 48 } }
+      ] }
+      Pose { translation 0 0.106 0.179 rotation 0 0 1 1.570796 children [
+        Shape { appearance USE STEEL geometry Mesh { url [ "tulpar-cheek.obj" ] } }
+      ] }
+      Pose { translation 0 0.118 0.155 children [
+        Shape { appearance USE RUBBER geometry Box { size 0.041 0.003 0.005 } }
+      ] }
+      Pose { translation 0 0.118 0.167 children [
+        Shape { appearance USE RUBBER geometry Box { size 0.041 0.003 0.005 } }
+      ] }
+      Pose { translation 0 0.118 0.179 children [
+        Shape { appearance USE RUBBER geometry Box { size 0.041 0.003 0.005 } }
+      ] }
+      Pose { translation 0 0.118 0.191 children [
+        Shape { appearance USE RUBBER geometry Box { size 0.041 0.003 0.005 } }
+      ] }
+      Pose { translation 0 0.118 0.203 children [
+        Shape { appearance USE RUBBER geometry Box { size 0.041 0.003 0.005 } }
+      ] }
+      Pose { translation 0 -0.106 0.179 rotation 0 0 1 -1.570796 children [
+        Shape { appearance USE STEEL geometry Mesh { url [ "tulpar-cheek.obj" ] } }
+      ] }
+      Pose { translation 0 -0.118 0.155 children [
+        Shape { appearance USE RUBBER geometry Box { size 0.041 0.003 0.005 } }
+      ] }
+      Pose { translation 0 -0.118 0.167 children [
+        Shape { appearance USE RUBBER geometry Box { size 0.041 0.003 0.005 } }
+      ] }
+      Pose { translation 0 -0.118 0.179 children [
+        Shape { appearance USE RUBBER geometry Box { size 0.041 0.003 0.005 } }
+      ] }
+      Pose { translation 0 -0.118 0.191 children [
+        Shape { appearance USE RUBBER geometry Box { size 0.041 0.003 0.005 } }
+      ] }
+      Pose { translation 0 -0.118 0.203 children [
+        Shape { appearance USE RUBBER geometry Box { size 0.041 0.003 0.005 } }
+      ] }
     ]
   }
 }

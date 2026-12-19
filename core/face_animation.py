@@ -1,4 +1,4 @@
-"""Deterministic face animation timing for the phone display."""
+"""Deterministic face animation timing for the robot visor."""
 
 from dataclasses import dataclass
 import math

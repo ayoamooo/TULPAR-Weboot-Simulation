@@ -151,8 +151,8 @@ Pose { translation 3.389 2.17 1.76 children [ Shape { appearance PBRAppearance {
 Pose { translation 3.369 2.17 1.8 children [ Shape { appearance PBRAppearance { baseColor 0.56 0.70 0.74 roughness 0.36 } geometry Box { size 0.018 0.98 1.29 } } ] }
 Pose { translation 3.353 2.17 1.15 children [ Shape { appearance PBRAppearance { baseColor 0.72 0.83 0.84 roughness 0.65 } geometry Box { size 0.018 0.98 0.025 } } ] }
 Pose { translation 3.37 0 0.57 children [ Shape { appearance PBRAppearance { baseColor 0.56 0.37 0.21 roughness 0.65 } geometry Box { size 0.04 5.8 0.07 } } ] }
-Pose { translation -2.45 -2.079 0.47 children [ Shape { appearance PBRAppearance { baseColor 0.38 0.25 0.15 roughness 0.65 } geometry Box { size 1.33 0.009 0.04 } } ] }
-Pose { translation -1.775 -1.65 0.47 children [ Shape { appearance PBRAppearance { baseColor 0.38 0.25 0.15 roughness 0.65 } geometry Box { size 0.009 0.84 0.04 } } ] }
+Pose { translation -2.61 -2.079 0.47 children [ Shape { appearance PBRAppearance { baseColor 0.38 0.25 0.15 roughness 0.65 } geometry Box { size 1.33 0.009 0.04 } } ] }
+Pose { translation -1.935 -1.65 0.47 children [ Shape { appearance PBRAppearance { baseColor 0.38 0.25 0.15 roughness 0.65 } geometry Box { size 0.009 0.84 0.04 } } ] }
 Solid {
   translation -1.2 1.35 0.001
   children [
@@ -173,7 +173,7 @@ Solid {
   }
 }
 Solid {
-  translation -2.45 -1.65 0.47
+  translation -2.61 -1.65 0.47
   children [
     Shape {
       appearance PBRAppearance {
@@ -583,34 +583,7 @@ DEF SCENE_PLANT Solid {
   ]
 }
   TULPAR {
-  hidden position_0_0 -0.24999989353658447
-  hidden position_0_1 0.2500001064492691
-  hidden position_0_2 162.39933210289274
-  hidden position_0_3 162.39946169834704
-  hidden position_0_4 177.6271297539361
-  hidden position_0_5 177.62727842577235
-  hidden linearVelocity_0 -4.77999870077618e-15 1.5208209796150398e-16 1.6049906501875205e-16
-  hidden angularVelocity_0 2.6114814582085246e-15 -2.1389273000368076e-25 4.244694579049599e-16
-  hidden rotation_2 0 -1 0 0.24999989353658528
-  hidden linearVelocity_2 -1.9022110275823677e-15 -3.8083423447045793e-16 6.217248937900877e-16
-  hidden angularVelocity_2 3.0779126298984794e-15 5.2769221104338634e-15 4.731264833837794e-16
-  hidden rotation_3 0 1 0 0.2500001064492693
-  hidden linearVelocity_3 8.212397775708702e-16 -2.473012906825346e-16 2.664535259100376e-16
-  hidden angularVelocity_3 2.7701334019822726e-15 -9.312215480964562e-16 4.2414761015286323e-16
-  hidden rotation_4 0.80407604029077 -0.4203937659741178 0.4203936285916031 1.7871495431507545
-  hidden linearVelocity_4 3.989279615974017e-15 -1.693824249030466e-17 -2.841644295634717e-15
-  hidden angularVelocity_4 -8.44336877174552e-15 1.2318113810141694e-15 9.400083769857029e-17
-  hidden rotation_5 0.8041208916073375 -0.4203508696116473 0.4203507322431503 1.7870950648092105
-  hidden linearVelocity_5 -5.352126749571292e-15 2.6076076534431635e-15 1.895362091997132e-15
-  hidden angularVelocity_5 -2.846894779356679e-14 -2.816160890000359e-16 4.48932853623226e-16
-  hidden rotation_6 0.5284524963702193 0.6003075022909385 -0.6003073061135424 2.1692930470507807
-  hidden linearVelocity_6 5.867770476441755e-15 -8.642123814006033e-16 -3.1540032415073414e-16
-  hidden angularVelocity_6 -5.849379120063443e-15 1.0319982363603328e-15 4.4258242558002767e-16
-  hidden rotation_7 0.5283954102193014 0.6003326269712399 -0.6003324307856328 2.1693822977371804
-  hidden linearVelocity_7 -4.3623320307650346e-15 -3.109946852898469e-17 3.158842214086322e-16
-  hidden angularVelocity_7 2.7496829620786348e-14 -1.46147878390281e-16 -1.5565804028494347e-16
-  translation -2.449981793642655 -1.6500000001102084 0.5730936423199995
-  rotation 6.060546018009147e-06 0.999999999981634 4.4566273262260116e-08 0.00026009098415887303
+  translation -1.7 -1.1 0.07
 }
 Pose {
   translation -3 0 0.002

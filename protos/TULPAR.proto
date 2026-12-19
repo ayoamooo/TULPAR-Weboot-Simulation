@@ -1,12 +1,14 @@
 #VRML_SIM R2025a utf8
 
 EXTERNPROTO "TulparBody.proto"
+EXTERNPROTO "TulparHead.proto"
 EXTERNPROTO "TulparArm.proto"
+EXTERNPROTO "TulparHand.proto"
 EXTERNPROTO "TulparDrive.proto"
 EXTERNPROTO "TulparWheel.proto"
 
 PROTO TULPAR [
-  field SFVec3f    translation 0 0 0.055
+  field SFVec3f    translation 0 0 0.07
   field SFRotation rotation    0 0 1 0
   field SFString   name        "TULPAR"
   field SFString   controller  "tulpar_controller"
@@ -21,52 +23,69 @@ Robot {
   children [
     TulparDrive {}
     TulparBody {}
-    # Map display X/Y to the visor's horizontal/vertical axes.
-    Pose {
-      translation 0.142 0 0.389
-      rotation 1 1 1 2.094395
-      children [
-        Display {
-          name "face display"
-          width 384
-          height 252
-          children [
-            Shape {
-              appearance Appearance {
-                material Material { diffuseColor 0.7 0.7 0.7 emissiveColor 0.5 0.5 0.5 }
-                texture ImageTexture { url [ ] filtering 2 }
-              }
-              geometry Plane { size 0.222 0.146 }
-            }
-          ]
-        }
-      ]
-    }
     # Two shoulder joints and fixed expressive claws.
     HingeJoint {
-      jointParameters HingeJointParameters { axis 0 1 0 anchor 0 0.14 0.31 minStop -0.75 maxStop 0.75 }
+      jointParameters HingeJointParameters { axis 0 1 0 anchor 0 0.17 0.28 minStop -0.75 maxStop 0.75 }
       device [ RotationalMotor { name "left shoulder" maxTorque 2.5 maxVelocity 1.4 } PositionSensor { name "left shoulder sensor" } ]
       endPoint Solid {
         name "joint part 1"
-        translation 0 0.14 0.31
-        children [ TulparArm {} ]
-        boundingObject Group {
-          children [ Pose { translation 0.07 0 0 children [ Box { size 0.32 0.11 0.07 } ] } ]
-        }
-        physics Physics { density -1 mass 0.16 }
+        translation 0 0.17 0.28
+        children [
+          TulparArm {}
+          HingeJoint {
+            jointParameters HingeJointParameters {
+              anchor 0.123 0 0
+              axis 1 0 0
+              minStop -1.48
+              maxStop 1.48
+              dampingConstant 0.012
+            }
+            device [
+              RotationalMotor { name "left wrist" minPosition -1.45 maxPosition 1.45 maxVelocity 3.2 maxTorque 0.45 }
+              PositionSensor { name "left wrist sensor" }
+            ]
+            endPoint Solid {
+              name "left gripper"
+              children [ TulparHand {} ]
+              boundingObject Pose { translation 0.169 0 0 children [ Box { size 0.084 0.071 0.041 } ] }
+              physics Physics { density -1 mass 0.045 }
+            }
+          }
+        ]
+        boundingObject Pose { translation 0.047 0 0 children [ Box { size 0.16 0.064 0.065 } ] }
+        physics Physics { density -1 mass 0.115 }
       }
     }
     HingeJoint {
-      jointParameters HingeJointParameters { axis 0 1 0 anchor 0 -0.14 0.31 minStop -0.75 maxStop 0.75 }
+      jointParameters HingeJointParameters { axis 0 1 0 anchor 0 -0.17 0.28 minStop -0.75 maxStop 0.75 }
       device [ RotationalMotor { name "right shoulder" maxTorque 2.5 maxVelocity 1.4 } PositionSensor { name "right shoulder sensor" } ]
       endPoint Solid {
         name "joint part 2"
-        translation 0 -0.14 0.31
-        children [ TulparArm {} ]
-        boundingObject Group {
-          children [ Pose { translation 0.07 0 0 children [ Box { size 0.32 0.11 0.07 } ] } ]
-        }
-        physics Physics { density -1 mass 0.16 }
+        translation 0 -0.17 0.28
+        children [
+          TulparArm {}
+          HingeJoint {
+            jointParameters HingeJointParameters {
+              anchor 0.123 0 0
+              axis 1 0 0
+              minStop -1.48
+              maxStop 1.48
+              dampingConstant 0.012
+            }
+            device [
+              RotationalMotor { name "right wrist" minPosition -1.45 maxPosition 1.45 maxVelocity 3.2 maxTorque 0.45 }
+              PositionSensor { name "right wrist sensor" }
+            ]
+            endPoint Solid {
+              name "right gripper"
+              children [ TulparHand {} ]
+              boundingObject Pose { translation 0.169 0 0 children [ Box { size 0.084 0.071 0.041 } ] }
+              physics Physics { density -1 mass 0.045 }
+            }
+          }
+        ]
+        boundingObject Pose { translation 0.047 0 0 children [ Box { size 0.16 0.064 0.065 } ] }
+        physics Physics { density -1 mass 0.115 }
       }
     }
     # Four driven wheels sit inside the visual tracks. This keeps drive commands
@@ -123,9 +142,70 @@ Robot {
         physics Physics { density -1 mass 0.18 }
       }
     }
-    # Camera and distance-sensor forward axes are +X in Webots' ENU/FLU
-    # convention, so leave both aligned with the robot's forward direction.
-    Camera { translation 0.15 0 0.50 name "robot camera" width 640 height 480 fieldOfView 1.95 recognition Recognition { } }
+    # Both the face display and the recognition camera move with the neck.
+    HingeJoint {
+      jointParameters HingeJointParameters {
+        axis 0 0 1
+        anchor 0.024 0 0.30
+        minStop -0.52
+        maxStop 0.52
+      }
+      device [
+        RotationalMotor { name "neck yaw" minPosition -0.5 maxPosition 0.5 maxVelocity 1.2 maxTorque 2 }
+        PositionSensor { name "neck yaw sensor" }
+      ]
+      endPoint Solid {
+        name "neck turntable"
+        children [
+          HingeJoint {
+            jointParameters HingeJointParameters {
+              axis 0 1 0
+              anchor 0.024 0 0.410
+              minStop -0.21
+              maxStop 0.21
+            }
+            device [
+              RotationalMotor { name "neck pitch" minPosition -0.2 maxPosition 0.2 maxVelocity 0.9 maxTorque 2 }
+              PositionSensor { name "neck pitch sensor" }
+            ]
+            endPoint Solid {
+              name "pan tilt head"
+              translation 0.024 0 0.410
+              children [
+                TulparHead {}
+                # Map display X/Y to the visor's horizontal/vertical axes.
+                Pose {
+                  translation 0.122 0 -0.006
+                  rotation 1 1 1 2.094395
+                  children [
+                    Display {
+                      name "face display"
+                      width 384
+                      height 252
+                      children [
+                        Shape {
+                          appearance Appearance {
+                            material Material { diffuseColor 0.7 0.7 0.7 emissiveColor 0.5 0.5 0.5 }
+                            texture ImageTexture { url [ ] filtering 2 }
+                          }
+                          geometry Plane { size 0.214 0.134 }
+                        }
+                      ]
+                    }
+                  ]
+                }
+                Camera { translation 0.126 0 0.09 name "robot camera" width 640 height 480 fieldOfView 1.95 recognition Recognition { } }
+              ]
+              boundingObject Box { size 0.210 0.278 0.18 }
+              physics Physics { density -1 mass 0.32 }
+            }
+          }
+        ]
+        boundingObject Pose { translation 0.024 0 0.30 children [ Cylinder { radius 0.062 height 0.034 } ] }
+        physics Physics { density -1 mass 0.14 }
+      }
+    }
+    # The sonar stays on the chassis even when the head turns.
     DistanceSensor { translation 0.205 0 0.22 name "front range sensor" type "sonar" lookupTable [ 0 0 0, 1.5 1.5 0 ] aperture 0.28 }
     Speaker { name "speaker" }
     GPS { name "gps" }
@@ -134,9 +214,9 @@ Robot {
   boundingObject Group {
     children [
       Box { size 0.39 0.42 0.12 }
-      Pose { translation 0 0 0.25 children [ Box { size 0.25 0.20 0.29 } ] }
+      Pose { translation 0 0 0.19 children [ Box { size 0.25 0.215 0.245 } ] }
     ]
   }
-  physics Physics { density -1 mass 8.5 }
+  physics Physics { density -1 mass 8.04 }
 }
 }

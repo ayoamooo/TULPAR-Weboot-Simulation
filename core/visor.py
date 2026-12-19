@@ -5,7 +5,7 @@ import math
 from core.face_animation import eye_pose
 
 
-BACKGROUND = 0x06121B
+BACKGROUND = 0x010306
 ICE = 0x94FAFF
 TEAL = 0x26E3EE
 
@@ -42,22 +42,27 @@ def draw_visor(display, emotion, time_s, *, speaking=False, gaze=0.0):
     for side, openness in ((-1, pose.left_open), (1, pose.right_open)):
         x = 192 + side * 81 + offset
         if emotion == "happy" or (emotion == "wink" and side == -1):
-            _arc(display, x, y + 10, 31, round(-26 * openness), 10, ICE)
+            _arc(display, x, y + 10, 35, round(-29 * openness), 11, ICE)
         elif emotion == "love" and openness > 0.2:
             display.setColor(0xFF729C)
             display.fillOval(x - 14, y - 9, 19, 19)
             display.fillOval(x + 14, y - 9, 19, 19)
             display.fillPolygon([x - 31, x + 31, x], [y, y, y + 34])
         else:
-            radius = 31 if emotion == "surprised" else 24
-            height = max(4, round(47 * openness))
+            radius = 39 if emotion == "surprised" else 32
+            height = max(4, round(52 * openness))
             color = 0xFF9566 if emotion == "angry" else TEAL
             _pill(display, x, y, radius + 5, height + 5, 0x103646)
             _pill(display, x, y, radius, height, color)
             _pill(display, x, y - 2, radius - 4, max(2, height - 5), ICE)
-            if height > 25:
+            if height > 24:
+                pupil_y = y + round(6 * pose.pupil_y)
+                _pill(display, x, pupil_y, radius - 10, height - 12, 0x117B97)
+                _pill(display, x, pupil_y - 4, radius - 12, height - 16, 0x072A42)
                 display.setColor(0xFFFFFF)
-                display.fillOval(x - 6, y - height + 14, 7, 6)
+                display.fillOval(x - 9, pupil_y - height + 24, 9, 9)
+                display.setColor(ICE)
+                display.fillOval(x + 10, pupil_y + 9, 4, 4)
         if emotion in ("sad", "angry"):
             direction = 1 if emotion == "angry" else -1
             display.setColor(0xFF9566 if emotion == "angry" else ICE)

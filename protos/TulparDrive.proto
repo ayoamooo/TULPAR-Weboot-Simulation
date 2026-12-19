@@ -3,76 +3,34 @@
 PROTO TulparDrive [] {
   Group {
     children [
-      Pose {
-        translation 0 0 0
-        children [
-          Shape {
-            appearance PBRAppearance { baseColor 0.10 0.16 0.20 metalness 0.55 roughness 0.34 }
-            geometry Box { size 0.35 0.27 0.09 }
-          }
-        ]
+      Shape {
+        appearance PBRAppearance { baseColor 0.10 0.15 0.18 metalness 0.55 roughness 0.38 }
+        geometry Mesh { url [ "tulpar-drive-shell.obj" ] }
       }
-      Pose {
-        translation 0 0 0.063
-        children [
-          Shape {
-            appearance PBRAppearance { baseColor 0.76 0.82 0.84 metalness 0.24 roughness 0.34 }
-            geometry Box { size 0.30 0.24 0.035 }
-          }
-        ]
+      Shape {
+        appearance PBRAppearance { baseColor 0.78 0.83 0.84 metalness 0.27 roughness 0.32 }
+        geometry Mesh { url [ "tulpar-drive-deck.obj" ] }
       }
-      Pose {
-        translation 0 0 0.083
-        children [
-          Shape {
-            appearance PBRAppearance { baseColor 0.08 0.53 0.59 metalness 0.45 roughness 0.3 }
-            geometry Box { size 0.24 0.23 0.008 }
-          }
-        ]
-      }
-      Pose {
-        translation 0 0.17 0.060
-        children [
-          Shape {
-            appearance PBRAppearance { baseColor 0.045 0.06 0.07 roughness 0.9 }
-            geometry Box { size 0.26 0.055 0.025 }
-          }
-        ]
-      }
-      Pose {
-        translation 0 -0.17 0.060
-        children [
-          Shape {
-            appearance PBRAppearance { baseColor 0.045 0.06 0.07 roughness 0.9 }
-            geometry Box { size 0.26 0.055 0.025 }
-          }
-        ]
-      }
-      Pose {
-        translation 0 0.17 -0.055
-        children [
-          Shape {
-            appearance PBRAppearance { baseColor 0.045 0.06 0.07 roughness 0.9 }
-            geometry Box { size 0.26 0.055 0.025 }
-          }
-        ]
-      }
-      Pose {
-        translation 0 -0.17 -0.055
-        children [
-          Shape {
-            appearance PBRAppearance { baseColor 0.045 0.06 0.07 roughness 0.9 }
-            geometry Box { size 0.26 0.055 0.025 }
-          }
-        ]
-      }
-      # Recessed forward running lights and bumper.
-      Pose { translation 0.177 0 0 children [
-        Shape { appearance PBRAppearance { baseColor 0.042 0.065 0.081 metalness 0.35 } geometry Box { size 0.011 0.241 0.052 } }
-        Pose { translation 0.006 0.082 0.006 children [ DEF STRIP Shape { appearance PBRAppearance { baseColor 0.54 0.94 1 emissiveColor 0.17 0.8 0.95 } geometry Box { size 0.003 0.052 0.009 } } ] }
-        Pose { translation 0.006 -0.082 0.006 children [ USE STRIP ] }
-        Pose { translation 0.006 0 -0.016 children [ Shape { appearance PBRAppearance { baseColor 0.38 0.46 0.51 metalness 0.65 } geometry Box { size 0.004 0.217 0.005 } } ] }
+      Pose { translation 0 0 0.074 children [
+        Shape { appearance PBRAppearance { baseColor 0.05 0.53 0.59 metalness 0.4 roughness 0.3 } geometry Box { size 0.23 0.18 0.004 } }
       ] }
+      # Flush light bar recessed into a contoured dark fascia.
+      Pose { translation 0.173 0 -0.005 children [
+        Shape { appearance PBRAppearance { baseColor 0.035 0.055 0.068 metalness 0.3 roughness 0.3 } geometry Box { size 0.010 0.202 0.043 } }
+        Pose { translation 0.006 0.067 0.004 children [
+          DEF LIGHT_BAR Shape { appearance PBRAppearance { baseColor 0.38 0.84 0.88 emissiveColor 0.10 0.45 0.50 roughness 0.24 } geometry Box { size 0.003 0.048 0.009 } }
+        ] }
+        Pose { translation 0.006 -0.067 0.004 children [ USE LIGHT_BAR ] }
+        Pose { translation 0.006 0 -0.012 children [
+          Shape { appearance PBRAppearance { baseColor 0.32 0.41 0.45 metalness 0.7 roughness 0.34 } geometry Box { size 0.003 0.166 0.004 } }
+        ] }
+      ] }
+      Pose { translation 0 0.17 0.060 children [
+        DEF BELT_TOP Shape { appearance PBRAppearance { baseColor 0.035 0.047 0.055 roughness 0.92 } geometry Box { size 0.26 0.055 0.025 } }
+      ] }
+      Pose { translation 0 -0.17 0.060 children [ USE BELT_TOP ] }
+      Pose { translation 0 0.17 -0.055 children [ USE BELT_TOP ] }
+      Pose { translation 0 -0.17 -0.055 children [ USE BELT_TOP ] }
       # Identical ribs stay clear of the wheels' contact plane.
       DEF BELTS Group {
         children [

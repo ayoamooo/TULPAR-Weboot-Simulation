@@ -1,0 +1,34 @@
+#VRML_SIM R2025a utf8
+# Palm in the same forward coordinate frame as the forearm.
+PROTO TulparHand [] {
+  Group {
+    children [
+      Shape {
+        appearance PBRAppearance { baseColor 0.21 0.28 0.32 metalness 0.58 roughness 0.35 }
+        geometry Mesh { url [ "tulpar-arm-palm.obj" ] }
+      }
+      Shape {
+        appearance PBRAppearance { baseColor 0.21 0.28 0.32 metalness 0.58 roughness 0.35 }
+        geometry Mesh { url [ "tulpar-arm-finger-left.obj" ] }
+      }
+      Shape {
+        appearance PBRAppearance { baseColor 0.21 0.28 0.32 metalness 0.58 roughness 0.35 }
+        geometry Mesh { url [ "tulpar-arm-finger-right.obj" ] }
+      }
+      Pose {
+        translation 0.201 0.018 0
+        rotation 0 0 1 -0.3
+        children [
+          Shape { appearance PBRAppearance { baseColor 0.055 0.075 0.085 roughness 0.94 metalness 0 } geometry Box { size 0.014 0.009 0.018 } }
+        ]
+      }
+      Pose {
+        translation 0.201 -0.018 0
+        rotation 0 0 1 0.3
+        children [
+          Shape { appearance PBRAppearance { baseColor 0.055 0.075 0.085 roughness 0.94 metalness 0 } geometry Box { size 0.014 0.009 0.018 } }
+        ]
+      }
+    ]
+  }
+}
