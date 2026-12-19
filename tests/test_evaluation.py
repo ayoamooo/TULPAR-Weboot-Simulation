@@ -44,7 +44,31 @@ class EvaluationTests(unittest.TestCase):
         decoder.feed_frame(b"end")
         self.assertEqual(transcripts, ["stop"])
         self.assertEqual(decoder.recognizer.AcceptWaveform.call_count, 1)
+        decoder.recognizer.FinalResult.assert_called_once()
         decoder.recognizer.Reset.assert_called_once()
+
+    def test_endpoint_stop_discards_tail_but_accepts_next_complete_release(self):
+        transcripts = []
+        decoder = VoskMicrophone(".", transcripts.append, self.fail)
+        decoder.voice_gate = Mock()
+        decoder.voice_gate.process.side_effect = [
+            VoiceActivityUpdate((b"one", b"tail"), started=True),
+            VoiceActivityUpdate((b"silence",), ended=True),
+            VoiceActivityUpdate((b"next",), started=True, ended=True),
+        ]
+        decoder.recognizer = Mock()
+        decoder.recognizer.AcceptWaveform.side_effect = [True, False]
+        decoder.recognizer.PartialResult.return_value = '{"partial":""}'
+        decoder.recognizer.Result.side_effect = [
+            '{"text":"emergency stop"}',
+            '{"text":"clear emergency stop","result":[{"conf":1}]}',
+        ]
+        decoder.recognizer.FinalResult.return_value = '{"text":"move to the bench"}'
+        for frame in (b"start", b"end", b"release"):
+            decoder.feed_frame(frame)
+        self.assertEqual(transcripts, ["emergency stop", "clear emergency stop"])
+        decoder.recognizer.FinalResult.assert_called_once()
+        self.assertEqual(decoder.recognizer.AcceptWaveform.call_count, 2)
 
     def test_absent_results_stay_in_denominator(self):
         runs = [r for r in build_manifest() if r["case_id"] == "dialogue-1"]

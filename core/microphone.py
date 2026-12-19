@@ -126,6 +126,8 @@ class VoskMicrophone:
         if self.on_utterance_quality:
             self.on_utterance_quality(confidence, accepted)
         if accepted:
+            if parse_spoken_command(transcript).action in {"stop", "emergency_on"}:
+                self.safety_triggered = True
             self.on_transcript(transcript)
 
     def prepare_decoder(self, model):
@@ -155,6 +157,10 @@ class VoskMicrophone:
         if update.ended:
             if not self.safety_triggered:
                 self._handle_result(json.loads(self.recognizer.Result()))
+            if self.safety_triggered:
+                # Reset alone can carry the tail of an interrupted "stop" into
+                # the next turn. Flush it without dispatching another command.
+                self.recognizer.FinalResult()
             self.recognizer.Reset()
 
     def _listen(self):
