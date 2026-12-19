@@ -1,6 +1,7 @@
 #VRML_SIM R2025a utf8
 
 EXTERNPROTO "../protos/TULPAR.proto"
+EXTERNPROTO "../protos/TulparLab.proto"
 
 WorldInfo {
   title "TULPAR controlled university demonstration"
@@ -40,36 +41,35 @@ DEF SCENE_VIEW Viewpoint {
   position -1.3999817936267298 -3.000000000097822 1.6230936423199995
 }
 Background {
-  skyColor [
-    0.12 0.17 0.23
-  ]
+  skyColor [ 0.72 0.81 0.88 ]
 }
 DirectionalLight {
-  direction -0.2 -0.35 -1
-  intensity 3
+  direction -0.35 0.38 -1
+  color 1 0.96 0.89
+  intensity 1.6
+  ambientIntensity 0.38
   castShadows TRUE
 }
 PointLight {
   attenuation 0 0 1
-  color 0.83 0.91 1
-  intensity 5
-  location 0 0 3
-  radius 7
-  castShadows TRUE
+  color 0.78 0.89 1
+  intensity 2.8
+  location 1 -2 3.5
+  radius 8
 }
 PointLight {
   attenuation 0 0 1
-  color 1 0.82 0.58
-  intensity 3
-  location -2 1.4 2.3
-  radius 4
+  color 1 0.90 0.75
+  intensity 1.8
+  location -2 1.5 2.8
+  radius 5
 }
 Solid {
   translation 0 0 -0.06
   children [
     Shape {
       appearance PBRAppearance {
-        baseColor 0.62 0.67 0.71
+        baseColor 0.69 0.73 0.75
         roughness 0.86
       }
       geometry Box {
@@ -88,7 +88,7 @@ Solid {
   children [
     Shape {
       appearance PBRAppearance {
-        baseColor 0.3 0.38 0.45
+        baseColor 0.78 0.83 0.85
         roughness 0.8
       }
       geometry Box {
@@ -106,7 +106,7 @@ Solid {
   children [
     Shape {
       appearance PBRAppearance {
-        baseColor 0.25 0.32 0.4
+        baseColor 0.70 0.77 0.80
         roughness 0.8
       }
       geometry Box {
@@ -119,12 +119,46 @@ Solid {
     size 0.1 6 3
   }
 }
+TulparLab {}
+# Architectural finishes are visual only. Existing collision surfaces remain unchanged.
+Pose { translation -2.8 2.889 1.76 children [ Shape { appearance PBRAppearance { baseColor 0.83 0.87 0.88 roughness 0.65 } geometry Box { size 1.08 0.025 1.45 } } ] }
+Pose { translation -2.8 2.87 1.06 children [ Shape { appearance PBRAppearance { baseColor 0.26 0.48 0.51 roughness 0.65 } geometry Box { size 1.0 0.02 0.025 } } ] }
+Pose { translation -1.65 2.889 1.76 children [ Shape { appearance PBRAppearance { baseColor 0.83 0.87 0.88 roughness 0.65 } geometry Box { size 1.08 0.025 1.45 } } ] }
+Pose { translation -1.65 2.87 1.06 children [ Shape { appearance PBRAppearance { baseColor 0.26 0.48 0.51 roughness 0.65 } geometry Box { size 1.0 0.02 0.025 } } ] }
+Pose { translation -0.5 2.889 1.76 children [ Shape { appearance PBRAppearance { baseColor 0.83 0.87 0.88 roughness 0.65 } geometry Box { size 1.08 0.025 1.45 } } ] }
+Pose { translation -0.5 2.87 1.06 children [ Shape { appearance PBRAppearance { baseColor 0.26 0.48 0.51 roughness 0.65 } geometry Box { size 1.0 0.02 0.025 } } ] }
+Pose { translation 0.65 2.889 1.76 children [ Shape { appearance PBRAppearance { baseColor 0.83 0.87 0.88 roughness 0.65 } geometry Box { size 1.08 0.025 1.45 } } ] }
+Pose { translation 0.65 2.87 1.06 children [ Shape { appearance PBRAppearance { baseColor 0.26 0.48 0.51 roughness 0.65 } geometry Box { size 1.0 0.02 0.025 } } ] }
+Pose { translation 1.8 2.889 1.76 children [ Shape { appearance PBRAppearance { baseColor 0.83 0.87 0.88 roughness 0.65 } geometry Box { size 1.08 0.025 1.45 } } ] }
+Pose { translation 1.8 2.87 1.06 children [ Shape { appearance PBRAppearance { baseColor 0.26 0.48 0.51 roughness 0.65 } geometry Box { size 1.0 0.02 0.025 } } ] }
+Pose { translation 2.9 2.889 1.76 children [ Shape { appearance PBRAppearance { baseColor 0.83 0.87 0.88 roughness 0.65 } geometry Box { size 1.08 0.025 1.45 } } ] }
+Pose { translation 2.9 2.87 1.06 children [ Shape { appearance PBRAppearance { baseColor 0.26 0.48 0.51 roughness 0.65 } geometry Box { size 1.0 0.02 0.025 } } ] }
+Pose { translation 0 2.87 0.57 children [ Shape { appearance PBRAppearance { baseColor 0.56 0.37 0.21 roughness 0.65 } geometry Box { size 6.8 0.04 0.07 } } ] }
+Pose { translation 0 2.875 2.65 children [ Shape { appearance PBRAppearance { baseColor 0.58 0.83 0.85 roughness 0.65 emissiveColor 0.05 0.13 0.14 } geometry Box { size 6.8 0.03 0.035 } } ] }
+Pose { translation 3.389 -2.35 1.76 children [ Shape { appearance PBRAppearance { baseColor 0.24 0.35 0.41 roughness 0.65 } geometry Box { size 0.025 1.05 1.45 } } ] }
+Pose { translation 3.369 -2.35 1.8 children [ Shape { appearance PBRAppearance { baseColor 0.56 0.70 0.74 roughness 0.36 } geometry Box { size 0.018 0.98 1.29 } } ] }
+Pose { translation 3.353 -2.35 1.15 children [ Shape { appearance PBRAppearance { baseColor 0.72 0.83 0.84 roughness 0.65 } geometry Box { size 0.018 0.98 0.025 } } ] }
+Pose { translation 3.389 -1.22 1.76 children [ Shape { appearance PBRAppearance { baseColor 0.24 0.35 0.41 roughness 0.65 } geometry Box { size 0.025 1.05 1.45 } } ] }
+Pose { translation 3.369 -1.22 1.8 children [ Shape { appearance PBRAppearance { baseColor 0.56 0.70 0.74 roughness 0.36 } geometry Box { size 0.018 0.98 1.29 } } ] }
+Pose { translation 3.353 -1.22 1.15 children [ Shape { appearance PBRAppearance { baseColor 0.72 0.83 0.84 roughness 0.65 } geometry Box { size 0.018 0.98 0.025 } } ] }
+Pose { translation 3.389 -0.09 1.76 children [ Shape { appearance PBRAppearance { baseColor 0.24 0.35 0.41 roughness 0.65 } geometry Box { size 0.025 1.05 1.45 } } ] }
+Pose { translation 3.369 -0.09 1.8 children [ Shape { appearance PBRAppearance { baseColor 0.56 0.70 0.74 roughness 0.36 } geometry Box { size 0.018 0.98 1.29 } } ] }
+Pose { translation 3.353 -0.09 1.15 children [ Shape { appearance PBRAppearance { baseColor 0.72 0.83 0.84 roughness 0.65 } geometry Box { size 0.018 0.98 0.025 } } ] }
+Pose { translation 3.389 1.04 1.76 children [ Shape { appearance PBRAppearance { baseColor 0.24 0.35 0.41 roughness 0.65 } geometry Box { size 0.025 1.05 1.45 } } ] }
+Pose { translation 3.369 1.04 1.8 children [ Shape { appearance PBRAppearance { baseColor 0.56 0.70 0.74 roughness 0.36 } geometry Box { size 0.018 0.98 1.29 } } ] }
+Pose { translation 3.353 1.04 1.15 children [ Shape { appearance PBRAppearance { baseColor 0.72 0.83 0.84 roughness 0.65 } geometry Box { size 0.018 0.98 0.025 } } ] }
+Pose { translation 3.389 2.17 1.76 children [ Shape { appearance PBRAppearance { baseColor 0.24 0.35 0.41 roughness 0.65 } geometry Box { size 0.025 1.05 1.45 } } ] }
+Pose { translation 3.369 2.17 1.8 children [ Shape { appearance PBRAppearance { baseColor 0.56 0.70 0.74 roughness 0.36 } geometry Box { size 0.018 0.98 1.29 } } ] }
+Pose { translation 3.353 2.17 1.15 children [ Shape { appearance PBRAppearance { baseColor 0.72 0.83 0.84 roughness 0.65 } geometry Box { size 0.018 0.98 0.025 } } ] }
+Pose { translation 3.37 0 0.57 children [ Shape { appearance PBRAppearance { baseColor 0.56 0.37 0.21 roughness 0.65 } geometry Box { size 0.04 5.8 0.07 } } ] }
+Pose { translation -2.45 -2.079 0.47 children [ Shape { appearance PBRAppearance { baseColor 0.38 0.25 0.15 roughness 0.65 } geometry Box { size 1.33 0.009 0.04 } } ] }
+Pose { translation -1.775 -1.65 0.47 children [ Shape { appearance PBRAppearance { baseColor 0.38 0.25 0.15 roughness 0.65 } geometry Box { size 0.009 0.84 0.04 } } ] }
 Solid {
   translation -1.2 1.35 0.001
   children [
     Shape {
       appearance PBRAppearance {
-        baseColor 0.17 0.31 0.38
+        baseColor 0.26 0.39 0.43
         roughness 1
       }
       geometry Box {
@@ -151,7 +185,7 @@ Solid {
       }
     }
     Pose {
-      translation 0.52 0.3 -0.47
+      translation 0.52 0.3 -0.2525
       children [
         Shape {
           appearance PBRAppearance {
@@ -159,13 +193,13 @@ Solid {
             roughness 0.75
           }
           geometry Box {
-            size 0.06 0.06 0.92
+            size 0.06 0.06 0.435
           }
         }
       ]
     }
     Pose {
-      translation -0.52 0.3 -0.47
+      translation -0.52 0.3 -0.2525
       children [
         Shape {
           appearance PBRAppearance {
@@ -173,13 +207,13 @@ Solid {
             roughness 0.75
           }
           geometry Box {
-            size 0.06 0.06 0.92
+            size 0.06 0.06 0.435
           }
         }
       ]
     }
     Pose {
-      translation 0.52 -0.3 -0.47
+      translation 0.52 -0.3 -0.2525
       children [
         Shape {
           appearance PBRAppearance {
@@ -187,13 +221,13 @@ Solid {
             roughness 0.75
           }
           geometry Box {
-            size 0.06 0.06 0.92
+            size 0.06 0.06 0.435
           }
         }
       ]
     }
     Pose {
-      translation -0.52 -0.3 -0.47
+      translation -0.52 -0.3 -0.2525
       children [
         Shape {
           appearance PBRAppearance {
@@ -201,7 +235,7 @@ Solid {
             roughness 0.75
           }
           geometry Box {
-            size 0.06 0.06 0.92
+            size 0.06 0.06 0.435
           }
         }
       ]
@@ -494,65 +528,61 @@ DEF OPERATOR_FINGERTIP Solid {
 DEF SCENE_BENCH Solid {
   translation -2.5 1.75 0.34
   children [
-    Shape {
-      appearance PBRAppearance {
-        baseColor 0.32 0.42 0.47
-        roughness 0.72
-      }
-      geometry Box {
-        size 1.25 0.45 0.45
-      }
-    }
+    Pose { translation 0.00000 -0.17400 0.18500  children [ Shape { appearance PBRAppearance { baseColor 0.59 0.39 0.22 roughness 0.55 metalness 0 } geometry Box { size 1.25 0.078 0.08 } } ] }
+    Pose { translation 0.00000 -0.08700 0.18500  children [ Shape { appearance PBRAppearance { baseColor 0.64 0.44 0.26 roughness 0.55 metalness 0 } geometry Box { size 1.25 0.078 0.08 } } ] }
+    Pose { translation 0.00000 0.00000 0.18500  children [ Shape { appearance PBRAppearance { baseColor 0.59 0.39 0.22 roughness 0.55 metalness 0 } geometry Box { size 1.25 0.078 0.08 } } ] }
+    Pose { translation 0.00000 0.08700 0.18500  children [ Shape { appearance PBRAppearance { baseColor 0.64 0.44 0.26 roughness 0.55 metalness 0 } geometry Box { size 1.25 0.078 0.08 } } ] }
+    Pose { translation 0.00000 0.17400 0.18500  children [ Shape { appearance PBRAppearance { baseColor 0.59 0.39 0.22 roughness 0.55 metalness 0 } geometry Box { size 1.25 0.078 0.08 } } ] }
+    Pose { translation -0.48000 -0.15000 -0.08500  children [ Shape { appearance PBRAppearance { baseColor 0.16 0.23 0.28 roughness 0.55 metalness 0.55 } geometry Box { size 0.052 0.052 0.48 } } ] }
+    Pose { translation -0.48000 -0.15000 -0.32500  children [ Shape { appearance PBRAppearance { baseColor 0.09 0.13 0.16 roughness 0.55 metalness 0 } geometry Box { size 0.085 0.075 0.03 } } ] }
+    Pose { translation -0.48000 0.15000 -0.08500  children [ Shape { appearance PBRAppearance { baseColor 0.16 0.23 0.28 roughness 0.55 metalness 0.55 } geometry Box { size 0.052 0.052 0.48 } } ] }
+    Pose { translation -0.48000 0.15000 -0.32500  children [ Shape { appearance PBRAppearance { baseColor 0.09 0.13 0.16 roughness 0.55 metalness 0 } geometry Box { size 0.085 0.075 0.03 } } ] }
+    Pose { translation -0.48000 0.00000 0.09000  children [ Shape { appearance PBRAppearance { baseColor 0.20 0.28 0.32 roughness 0.55 metalness 0.4 } geometry Box { size 0.06 0.38 0.06 } } ] }
+    Pose { translation 0.48000 -0.15000 -0.08500  children [ Shape { appearance PBRAppearance { baseColor 0.16 0.23 0.28 roughness 0.55 metalness 0.55 } geometry Box { size 0.052 0.052 0.48 } } ] }
+    Pose { translation 0.48000 -0.15000 -0.32500  children [ Shape { appearance PBRAppearance { baseColor 0.09 0.13 0.16 roughness 0.55 metalness 0 } geometry Box { size 0.085 0.075 0.03 } } ] }
+    Pose { translation 0.48000 0.15000 -0.08500  children [ Shape { appearance PBRAppearance { baseColor 0.16 0.23 0.28 roughness 0.55 metalness 0.55 } geometry Box { size 0.052 0.052 0.48 } } ] }
+    Pose { translation 0.48000 0.15000 -0.32500  children [ Shape { appearance PBRAppearance { baseColor 0.09 0.13 0.16 roughness 0.55 metalness 0 } geometry Box { size 0.085 0.075 0.03 } } ] }
+    Pose { translation 0.48000 0.00000 0.09000  children [ Shape { appearance PBRAppearance { baseColor 0.20 0.28 0.32 roughness 0.55 metalness 0.4 } geometry Box { size 0.06 0.38 0.06 } } ] }
   ]
   name "bench"
   model "scene-bench"
-  boundingObject Box {
-    size 1.25 0.45 0.45
-  }
-  recognitionColors [
-    0.32 0.42 0.47
-  ]
+  boundingObject Box { size 1.25 0.45 0.45 }
+  recognitionColors [ 0.32 0.42 0.47 ]
 }
 DEF SCENE_PLANT Solid {
   translation 2.55 1.85 0.36
   children [
-    Shape {
-      appearance PBRAppearance {
-        baseColor 0.35 0.23 0.14
-        roughness 0.85
-      }
-      geometry Cylinder {
-        height 0.42
-        radius 0.23
-      }
-    }
-    Pose {
-      translation 0 0 0.48
-      children [
-        Shape {
-          appearance PBRAppearance {
-            baseColor 0.16 0.52 0.28
-            roughness 0.66
-          }
-          geometry Sphere {
-            radius 0.4
-          }
-        }
-      ]
-    }
+    Pose { translation 0.00000 0.00000 -0.33500  children [ Shape { appearance PBRAppearance { baseColor 0.17 0.23 0.25 roughness 0.65 metalness 0 } geometry Cylinder { radius 0.17 height 0.05 subdivision 24 } } ] }
+    Pose { translation 0.00000 0.00000 -0.08000  children [ Shape { appearance PBRAppearance { baseColor 0.66 0.53 0.39 roughness 0.65 metalness 0 } geometry Cylinder { radius 0.21 height 0.47 subdivision 24 } } ] }
+    Pose { translation 0.00000 0.00000 0.14500  children [ Shape { appearance PBRAppearance { baseColor 0.74 0.62 0.48 roughness 0.65 metalness 0 } geometry Cylinder { radius 0.23 height 0.045 subdivision 24 } } ] }
+    Pose { translation 0.00000 0.00000 0.17200  children [ Shape { appearance PBRAppearance { baseColor 0.16 0.12 0.08 roughness 0.65 metalness 0 } geometry Cylinder { radius 0.19 height 0.015 subdivision 24 } } ] }
+    Pose { translation 0.07300 0.00000 0.36276 rotation -0.00000 1.00000 0 0.38000 children [ Transform { scale 0.056 0.033 0.2400 children [ Shape { appearance PBRAppearance { baseColor 0.16 0.43 0.26 roughness 0.65 metalness 0 } geometry Sphere { radius 1 subdivision 2 } } ] } ] }
+    Pose { translation -0.08786 0.08048 0.38104 rotation -0.67549 -0.73737 0 0.53500 children [ Transform { scale 0.056 0.033 0.2850 children [ Shape { appearance PBRAppearance { baseColor 0.23 0.52 0.30 roughness 0.65 metalness 0 } geometry Sphere { radius 1 subdivision 2 } } ] } ] }
+    Pose { translation 0.01506 -0.17159 0.38870 rotation 0.99617 0.08742 0 0.69000 children [ Transform { scale 0.056 0.033 0.3300 children [ Shape { appearance PBRAppearance { baseColor 0.30 0.57 0.33 roughness 0.65 metalness 0 } geometry Sphere { radius 1 subdivision 2 } } ] } ] }
+    Pose { translation 0.08956 0.11682 0.31062 rotation -0.79359 0.60845 0 0.84500 children [ Transform { scale 0.056 0.033 0.2400 children [ Shape { appearance PBRAppearance { baseColor 0.16 0.43 0.26 roughness 0.65 metalness 0 } geometry Sphere { radius 1 subdivision 2 } } ] } ] }
+    Pose { translation -0.19365 -0.03425 0.30627 rotation 0.17417 -0.98472 0 1.00000 children [ Transform { scale 0.056 0.033 0.2850 children [ Shape { appearance PBRAppearance { baseColor 0.23 0.52 0.30 roughness 0.65 metalness 0 } geometry Sphere { radius 1 subdivision 2 } } ] } ] }
+    Pose { translation 0.08469 -0.05387 0.43130 rotation 0.53674 0.84375 0 0.38000 children [ Transform { scale 0.056 0.033 0.3300 children [ Shape { appearance PBRAppearance { baseColor 0.30 0.57 0.33 roughness 0.65 metalness 0 } geometry Sphere { radius 1 subdivision 2 } } ] } ] }
+    Pose { translation -0.02605 0.09690 0.34930 rotation -0.96572 -0.25959 0 0.53500 children [ Transform { scale 0.056 0.033 0.2400 children [ Shape { appearance PBRAppearance { baseColor 0.16 0.43 0.26 roughness 0.65 metalness 0 } geometry Sphere { radius 1 subdivision 2 } } ] } ] }
+    Pose { translation -0.06857 -0.13201 0.36024 rotation 0.88744 -0.46093 0 0.69000 children [ Transform { scale 0.056 0.033 0.2850 children [ Shape { appearance PBRAppearance { baseColor 0.23 0.52 0.30 roughness 0.65 metalness 0 } geometry Sphere { radius 1 subdivision 2 } } ] } ] }
+    Pose { translation 0.19012 0.06943 0.35961 rotation -0.34301 0.93933 0 0.84500 children [ Transform { scale 0.056 0.033 0.3300 children [ Shape { appearance PBRAppearance { baseColor 0.30 0.57 0.33 roughness 0.65 metalness 0 } geometry Sphere { radius 1 subdivision 2 } } ] } ] }
+    Pose { translation -0.15307 0.06319 0.28633 rotation -0.38158 -0.92433 0 1.00000 children [ Transform { scale 0.056 0.033 0.2400 children [ Shape { appearance PBRAppearance { baseColor 0.16 0.43 0.26 roughness 0.65 metalness 0 } geometry Sphere { radius 1 subdivision 2 } } ] } ] }
+    Pose { translation 0.03674 -0.07851 0.39703 rotation 0.90575 0.42382 0 0.38000 children [ Transform { scale 0.056 0.033 0.2850 children [ Shape { appearance PBRAppearance { baseColor 0.23 0.52 0.30 roughness 0.65 metalness 0 } geometry Sphere { radius 1 subdivision 2 } } ] } ] }
+    Pose { translation 0.04129 0.13164 0.41279 rotation -0.95415 0.29932 0 0.53500 children [ Transform { scale 0.056 0.033 0.3300 children [ Shape { appearance PBRAppearance { baseColor 0.30 0.57 0.33 roughness 0.65 metalness 0 } geometry Sphere { radius 1 subdivision 2 } } ] } ] }
+    Pose { translation -0.10839 -0.06281 0.33178 rotation 0.50137 -0.86523 0 0.69000 children [ Transform { scale 0.056 0.033 0.2400 children [ Shape { appearance PBRAppearance { baseColor 0.16 0.43 0.26 roughness 0.65 metalness 0 } geometry Sphere { radius 1 subdivision 2 } } ] } ] }
+    Pose { translation 0.08650 -0.01902 0.39627 rotation 0.21476 0.97667 0 0.38870 children [ Transform { scale 0.056 0.033 0.2850 children [ Shape { appearance PBRAppearance { baseColor 0.23 0.52 0.30 roughness 0.65 metalness 0 } geometry Sphere { radius 1 subdivision 2 } } ] } ] }
+    Pose { translation -0.06909 0.09828 0.42247 rotation -0.81809 -0.57509 0 0.46000 children [ Transform { scale 0.056 0.033 0.3300 children [ Shape { appearance PBRAppearance { baseColor 0.30 0.57 0.33 roughness 0.65 metalness 0 } geometry Sphere { radius 1 subdivision 2 } } ] } ] }
+    Pose { translation -0.00440 -0.03394 0.37380 rotation 0.99170 -0.12856 0 0.17480 children [ Transform { scale 0.056 0.033 0.2400 children [ Shape { appearance PBRAppearance { baseColor 0.16 0.43 0.26 roughness 0.65 metalness 0 } geometry Sphere { radius 1 subdivision 2 } } ] } ] }
+    Pose { translation 0.04354 0.03669 0.40666 rotation -0.64441 0.76468 0 0.24610 children [ Transform { scale 0.056 0.033 0.2850 children [ Shape { appearance PBRAppearance { baseColor 0.23 0.52 0.30 roughness 0.65 metalness 0 } geometry Sphere { radius 1 subdivision 2 } } ] } ] }
   ]
   name "potted plant"
   model "scene-plant"
-  boundingObject Cylinder {
-    height 0.42
-    radius 0.23
-  }
+  boundingObject Cylinder { height 0.42 radius 0.23 }
   recognitionColors [
     0.35 0.23 0.14
     0.16 0.52 0.28
   ]
 }
-TULPAR {
+  TULPAR {
   hidden position_0_0 -0.24999989353658447
   hidden position_0_1 0.2500001064492691
   hidden position_0_2 162.39933210289274
