@@ -261,9 +261,9 @@ class TulparController:
             request = self.dialogue_requests.get()
             if request is None:
                 return
-            epoch, transcript, history = request
+            epoch, transcript, history, scene_state = request
             try:
-                result = generate_local_interaction(transcript, history)
+                result = generate_local_interaction(transcript, history, scene_state=scene_state)
                 self.dialogue_results.put(("ok", epoch, transcript, result))
             except DialogueError as error:
                 self.dialogue_results.put(("error", epoch, transcript, str(error)))
@@ -1203,7 +1203,12 @@ class TulparController:
         self.set_emotion("thinking")
         try:
             epoch = self.dialogue_epoch
-            self.dialogue_requests.put_nowait((epoch, command_text, tuple(self.dialogue_history)))
+            # Query Webots only on its controller thread. The worker gets a text
+            # snapshot assembled from registered objects, never a camera frame.
+            scene_state = self.describe_scene("status") + " " + self.describe_scene("visible_objects")
+            self.dialogue_requests.put_nowait((
+                epoch, command_text, tuple(self.dialogue_history), scene_state,
+            ))
             self.log("local_dialogue", "requested")
             self.dialogue_pending_epoch = epoch
         except Full:
@@ -1213,7 +1218,7 @@ class TulparController:
     def describe_scene(self, query):
         """Answer from the current sensors and controller, without guessing via an LLM."""
         if query == "visible_objects":
-            if (self.last_recognition_time is None
+            if (getattr(self, "last_recognition_time", None) is None
                     or self.robot.getTime() - self.last_recognition_time > MAX_RECOGNITION_AGE):
                 return "I am waiting for a fresh camera frame."
             names = [item["spoken_name"] for item in SCENE_TARGETS.values()
@@ -1231,7 +1236,8 @@ class TulparController:
             target = self.pending_scene_target_search["result"].target_id
             return "I am looking for the " + SCENE_TARGETS[target]["spoken_name"] + "."
         if self.action == "approach":
-            name = SCENE_TARGETS.get(self.active_target_id, {}).get("spoken_name", self.active_target_id)
+            target = SCENE_TARGETS.get(self.active_target_id, {})
+            name = target.get("spoken_name", self.active_target_id)
             x, y, _ = self.gps.getValues()
             distance = math.dist((x, y), self.target)
             return f"I am approaching the {name}. Its centre is {distance:.1f} metres away."

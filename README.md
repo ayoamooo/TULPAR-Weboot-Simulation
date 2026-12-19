@@ -1,15 +1,17 @@
-# TULPAR virtual demonstration
+# TULPAR interactive robot in Webots
 
-For the interactive, voice-controlled simulation, run **START-TULPAR.cmd** or open
-**worlds/tulpar_demo.wbt**. To run the scripted visual showcase separately, use
-**START-TULPAR-SHOWCASE.cmd** or open **worlds/tulpar_showcase.wbt**; press **B** to
-replay and **C** to change its viewpoint. See [the walkthrough guide](docs/showcase.md).
+Open **START-TULPAR.cmd** on Windows for live English speech. The default world is
+[worlds/tulpar_demo.wbt](worlds/tulpar_demo.wbt). Follow the [voice setup](docs/voice-setup.md)
+for Vosk, WebRTC VAD, Webots R2025a and a local Ollama or llama.cpp server.
 
-The real-time run exported a silent MP4 and a Webots interactive 3D animation under `outputs/`. The current MP4 has a black interval and is not ready for presentation. Open `outputs/TULPAR-walkthrough-interactive.html` with its CSS, W3D, and JSON companion files kept beside it. The run evidence and export sizes are recorded in [the walkthrough run record](docs/showcase-run.md).
+Try asking `What can you see?` or `Where are you going?`. The controller reads
+camera recognition and navigation state directly. Say `Go to the marker` and wait for the
+clarification question. Reply `The purple one` within 15 simulated seconds. A short
+destination answer is valid for one turn only. Stop clears the pending question.
+The overlay shows the active destination and registered objects in view.
 
-This folder contains the new Webots simulation source for the TULPAR research prototype. It is separate from the report and its drawings.
-
-The current Webots functional checks and their limits are recorded in [runtime validation](docs/runtime-validation.md). The repeatable trial procedure is documented separately in [the simulation runbook](docs/simulation-runbook.md); those trial prompts are for evaluation, not required steps in ordinary interactive use.
+For the D1 test protocol, use [the synthetic evaluation guide](docs/d1-evaluation.md).
+The optional [legacy walkthrough](docs/showcase.md) has a separate launcher and world.
 
 The first scene represents a controlled university demonstration room. It includes a floor route, carpet test area, tabletop support, operator figure, two marked targets, and a 0.6 m tracked robot based on the assembly concept.
 
@@ -27,7 +29,7 @@ The controller supports keyboard development controls and a local voice path. It
 
 Natural-language requests to approach a named scene object use a deterministic local parser. For example, ask it to “move to the yellow marker”, “drive to the bench”, or “approach the potted plant.” The parser resolves only registered targets (`target-A`, `target-B`, `scene-bench`, or `scene-plant`); the controller separately checks that the target is freshly visible in the robot camera, floor mode is active, and the emergency stop is clear. Navigation coordinates come from the corresponding Webots scene node, never from the language model. A vague request such as “go to that object” or an ambiguous request naming multiple objects does not trigger motion. Open conversation still uses the local model, which never sends wheel or actuator values. Any spoken `stop` is handled immediately outside the model and invalidates pending model answers. Conversation context is kept in memory only; transcripts and replies are not written to the event log.
 
-## Planned launch
+## Interactive controls
 
 Open `worlds/tulpar_demo.wbt` in Webots and run the simulation in real-time mode. The scene needs Webots R2025a or a compatible later release.
 
@@ -35,7 +37,7 @@ Voice examples:
 
 - `TULPAR, go to the yellow marker.`
 - `Could you come to me?`
-- `Tulpar, what can you do?` (address TULPAR for open-ended conversation)
+- `Tulpar, what can you do?`
 - `Say hello.` / `Show me happy.`
 - `Switch to tabletop mode.` / `Switch to floor mode.`
 - `Stop.` / `Emergency stop.` / `Clear emergency stop.`
@@ -61,7 +63,7 @@ For Windows microphone setup, run `SETUP-TULPAR-VOICE.ps1` once from PowerShell;
 
 Approach to the operator requires a fresh camera recognition of the operator. The simulation then uses the operator's Webots world pose for navigation; that pose is simulator ground truth rather than a vision-model estimate. Marker selection uses Webots recognition labels and the image-space alignment between simulated shoulder and fingertip markers. Keys `3` and `4` move the virtual fingertip to create repeatable test poses; this is a simulation input, not real-world pointing detection or a learned vision model. If the operator, gesture markers, or targets are not visible, or alignment is ambiguous, the controller rejects the command instead of choosing a fixed target.
 
-## Trial plan
+## Legacy 40-trial recorder
 
 `scenarios/technical-trials.csv` lists each of the 40 planned trials separately. Regenerate it with `python -m core.trial_protocol` after changing the allocation. It contains inputs only; results and timestamps must come from actual simulation runs. The 10 greeting trials are split evenly between tabletop and floor placement.
 

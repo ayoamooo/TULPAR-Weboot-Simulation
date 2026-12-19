@@ -250,7 +250,7 @@ def enforce_spoken_navigation_intent(
     return result
 
 
-def generate_local_interaction(transcript: str, history=()) -> InteractionResponse:
+def generate_local_interaction(transcript: str, history=(), *, scene_state=None) -> InteractionResponse:
     """Interpret a live utterance while limiting movement proposals to named scene targets.
 
     The model returns an intent proposal only. The Webots controller must independently
@@ -268,6 +268,13 @@ def generate_local_interaction(transcript: str, history=()) -> InteractionRespon
 
     backend = os.environ.get("TULPAR_LLM_BACKEND", "ollama").strip().lower()
     system_prompt = INTERACTION_SYSTEM_PROMPT
+    if scene_state:
+        system_prompt += (
+            " Current simulator state at the time of the question: " + scene_state
+            + " Use only this snapshot for current visibility and movement. "
+            "Objects outside the camera may still be in the room. "
+            "If the snapshot lacks a fact, say so."
+        )
     messages = [{"role": "system", "content": system_prompt}]
     for role, content in tuple(history)[-8:]:
         if role in {"user", "assistant"} and isinstance(content, str):

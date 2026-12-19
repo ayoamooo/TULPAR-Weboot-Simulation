@@ -158,7 +158,7 @@ class DialogueValidationTests(unittest.TestCase):
                 "emotion": "happy",
             })}}).encode()
         )
-        result = generate_local_interaction("What can you do?")
+        result = generate_local_interaction("What can you do?", scene_state="I am on the tabletop.")
         self.assertEqual(result.action, "conversation")
         self.assertIsNone(result.target_id)
         self.assertIn("explore", result.response)
@@ -166,6 +166,7 @@ class DialogueValidationTests(unittest.TestCase):
         self.assertEqual(payload["format"]["required"], ["response", "emotion"])
         self.assertNotIn("target_id", payload["format"]["properties"])
         system_message = payload["messages"][0]["content"]
+        self.assertIn("I am on the tabletop.", system_message)
         self.assertIn("yellow marker", system_message)
         self.assertIn("potted plant", system_message)
         self.assertIn("Do not invent room objects or capabilities", system_message)

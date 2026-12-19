@@ -9,4 +9,16 @@ if not exist "%TULPAR_WEBOTS%" (
   pause
   exit /b 1
 )
+rem Keep evaluation and scripted playback out of the interactive launcher.
+set "TULPAR_EVALUATION="
+set "TULPAR_AUTO_DEMO=0"
+if not defined TULPAR_LLM_BACKEND set "TULPAR_LLM_BACKEND=ollama"
+if /I "%TULPAR_LLM_BACKEND%"=="ollama" if not defined TULPAR_OLLAMA_URL (
+  where ollama.exe >nul 2>&1
+  if not errorlevel 1 (
+    set "OLLAMA_HOST=127.0.0.1:11434"
+    set "OLLAMA_NO_CLOUD=1"
+    powershell.exe -NoProfile -WindowStyle Hidden -Command "try { Invoke-RestMethod 'http://127.0.0.1:11434/api/version' -TimeoutSec 2 -ErrorAction Stop | Out-Null } catch { Start-Process -FilePath 'ollama.exe' -ArgumentList 'serve' -WindowStyle Hidden }"
+  )
+)
 start "" /D "%WEBOTS_HOME%" "%TULPAR_WEBOTS%" --mode=realtime "%~dp0worlds\tulpar_demo.wbt"

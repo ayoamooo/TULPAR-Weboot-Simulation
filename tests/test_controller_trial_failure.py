@@ -201,6 +201,8 @@ class ControllerTrialFailureTests(unittest.TestCase):
         controller.dispatch_spoken_text("What can you do?")
 
         self.assertEqual(controller.requests[0][1], "What can you do?")
+        self.assertIn("stationary in floor mode", controller.requests[0][3])
+        self.assertIn("fresh camera frame", controller.requests[0][3])
         self.assertEqual(controller.emotions, ["thinking"])
 
     def test_stale_speaker_status_does_not_block_commands_forever(self):
