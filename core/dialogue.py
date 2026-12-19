@@ -5,7 +5,8 @@ import base64
 import json
 import os
 import re
-from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from core.command_policy import explicit_navigation_target, is_scene_navigation_request
 from core.scene_targets import SCENE_TARGETS
@@ -81,6 +82,20 @@ class InvalidTargetProposal(DialogueError):
     """Raised when the model proposes a target outside the registered scene."""
 
 
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise DialogueError("The local model endpoint tried to redirect the request.")
+
+
+def urlopen(request, *, timeout):
+    """Keep conversation and images on the local machine, even with system proxies."""
+    url = urlsplit(request.full_url)
+    if (url.scheme not in {"http", "https"} or url.username is not None
+            or url.hostname not in {"localhost", "127.0.0.1", "::1"}):
+        raise DialogueError("The model requires a loopback address.")
+    return build_opener(ProxyHandler({}), _NoRedirect()).open(request, timeout=timeout)
+
+
 def explicit_navigation_interaction(transcript: str) -> InteractionResponse | None:
     """Resolve a clear named-object movement command without asking an LLM."""
     target_id = explicit_navigation_target(transcript)
@@ -102,7 +117,7 @@ def scene_navigation_interaction(transcript: str) -> InteractionResponse | None:
     if navigation := explicit_navigation_interaction(transcript):
         return navigation
     return InteractionResponse(
-        "Which object do you mean? Please name a visible marker, the bench, or the potted plant.",
+        "Which object do you mean? Say its name.",
         "thinking",
         "conversation",
         None,

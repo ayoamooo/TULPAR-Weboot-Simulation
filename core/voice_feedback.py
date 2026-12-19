@@ -61,6 +61,8 @@ def should_suppress_during_robot_speech(
     decision = parse_spoken_command(transcript)
     if decision.action in SAFETY_ACTIONS_DURING_SPEECH:
         return False
+    if decision.action == "emergency_off" and not speaker_is_speaking:
+        return seconds_since_speech is not None and seconds_since_speech < quiet_window_s
     if (
         last_utterance
         and seconds_since_speech is not None

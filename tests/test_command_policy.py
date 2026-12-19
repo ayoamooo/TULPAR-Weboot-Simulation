@@ -39,6 +39,22 @@ class CommandPolicyTests(unittest.TestCase):
         self.assertEqual(stop, CommandDecision("stop"))
         self.assertTrue(allow_action(stop, "tabletop", True))
 
+    def test_emergency_release_is_reachable_after_announcement(self):
+        phrase = "clear emergency stop"
+        self.assertTrue(allow_action(parse_spoken_command(phrase), "floor", True))
+        self.assertFalse(should_suppress_during_robot_speech(
+            phrase, False, 5.0, last_utterance="Emergency stop active."
+        ))
+        self.assertFalse(should_suppress_during_robot_speech("Hey Tulpar, stop please", True, 0.1))
+        self.assertFalse(allow_action(parse_spoken_command("come to me"), "floor", True))
+
+    def test_compound_or_conditional_destinations_do_not_move(self):
+        for request in ("Go to the bench or the door", "Go to the plant if I say so",
+                        "Go to the yellow or purple marker", "Drive to the bench and stop"):
+            self.assertIsNone(explicit_navigation_target(request))
+        self.assertEqual(explicit_navigation_target("Could you move next to the bench please?"),
+                         "scene-bench")
+
     def test_tabletop_mode_blocks_movement(self):
         movement = parse_spoken_command("come here")
         self.assertFalse(allow_action(movement, "tabletop", False))

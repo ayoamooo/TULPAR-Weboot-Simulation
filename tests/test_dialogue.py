@@ -23,6 +23,11 @@ from core.scene_targets import SCENE_TARGETS
 
 
 class DialogueValidationTests(unittest.TestCase):
+    @patch.dict(os.environ, {"TULPAR_OLLAMA_URL": "http://127.0.0.1.example.com"})
+    def test_nonlocal_endpoint_is_rejected_before_connecting(self):
+        with self.assertRaisesRegex(DialogueError, "loopback"):
+            generate_local_dialogue("hello")
+
     def test_accepts_only_a_reply_and_supported_emotion(self):
         self.assertEqual(
             parse_dialogue_response('{"response":"Hello there.","emotion":"happy"}'),

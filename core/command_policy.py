@@ -36,6 +36,11 @@ def parse_spoken_command(text: str) -> CommandDecision:
     """Return an allowed action, or conversation when no declared command matches."""
     phrase = re.sub(r"[^a-z0-9\s'-]", " ", normalise(text))
     phrase = normalise(phrase)
+    if phrase not in {"hello tulpar", "hi tulpar"}:
+        addressed = strip_conversation_wake_word(phrase)
+        if addressed is not None:
+            phrase = addressed
+    phrase = phrase.removesuffix(" please")
     # Safety controls are deliberately matched before general conversation and
     # before the local model. Avoid treating incidental phrases such as
     # "don't stop" as a command.
@@ -67,7 +72,15 @@ def parse_spoken_command(text: str) -> CommandDecision:
         "tulpar say hi", "wave hello", "give me a wave", "greet me",
     }:
         return CommandDecision("greet", "happy")
-    emotion_match = re.fullmatch(r"(?:show|look|act|be) (?:me )?([a-z]+)(?: face)?", phrase)
+    if phrase in {"where are you going", "what are you doing", "what is your status",
+                  "what mode are you in", "are you moving"}:
+        return CommandDecision("status")
+    if phrase in {"what can you see", "what do you see", "which objects can you see"}:
+        return CommandDecision("visible_objects")
+    emotion_match = re.fullmatch(
+        r"(?:(?:can|could|would) you )?(?:please )?(?:show|look|act|be|make) "
+        r"(?:me )?(?:a |an |your )?([a-z]+)(?: face| expression)?", phrase
+    )
     if emotion_match and emotion_match.group(1) in EMOTIONS:
         return CommandDecision("emotion", emotion_match.group(1))
     return CommandDecision("conversation")
@@ -97,6 +110,7 @@ def _is_operator_approach_request(phrase: str) -> bool:
 
 
 def _is_mode_request(phrase: str, mode: str) -> bool:
+    phrase = phrase.replace("table top", "tabletop")
     mode_phrase = rf"{mode}(?: mode)?"
     patterns = (
         rf"(?:please )?(?:switch|change|set|select|enter|activate|use) to {mode_phrase}",
@@ -106,37 +120,39 @@ def _is_mode_request(phrase: str, mode: str) -> bool:
     return any(re.fullmatch(pattern, phrase) for pattern in patterns)
 
 
+_MOVEMENT = re.compile(
+    r"^(?:please )?(?:tulpar[, ]+)?"
+    r"(?:(?:can|could|would|will) you (?:please )?|i (?:want|would like) you to )?"
+    r"(?:(?:go|move|drive|walk|head|navigate)(?: over| up| closer)? "
+    r"(?:to|toward|towards|near|up to|next to|in front of)"
+    r"|approach|come(?: over)? to|get(?: closer)? to|take me(?: over)? to)\b"
+)
+
+
+def named_destination(text: str) -> str | None:
+    """Accept one complete destination, never a substring of a conditional request."""
+    phrase = normalise(text).strip(" ,.!?")
+    phrase = re.sub(r"^(?:i mean |i meant |please )?(?:the |that |a )?", "", phrase)
+    phrase = re.sub(r",? (?:please|now|instead|please now)$", "", phrase)
+    for target_id, aliases in TARGET_ALIASES.items():
+        if phrase in aliases:
+            return target_id
+    return None
+
+
 def explicit_navigation_target(text: str) -> str | None:
-    """Resolve a named scene target only when the utterance clearly requests motion."""
     phrase = normalise(text)
-    if not is_scene_navigation_request(phrase):
-        return None
-    matches = [
-        target_id for target_id, aliases in TARGET_ALIASES.items()
-        if any(re.search(rf"\b{re.escape(alias)}\b", phrase) for alias in aliases)
-    ]
-    return matches[0] if len(matches) == 1 else None
+    request = _MOVEMENT.match(phrase)
+    return named_destination(phrase[request.end():]) if request else None
 
 
 def is_scene_navigation_request(text: str) -> bool:
-    """Recognize direct movement requests even when the target is vague or unknown."""
-    phrase = normalise(text)
-    movement = (
-        r"(?:go|move|drive|walk|head|navigate)(?: over| up| closer)? "
-        r"(?:to|toward|towards|near|up to)"
-        r"|approach|come(?: over)? to|get(?: closer)? to|take me(?: over)? to"
-    )
-    prefixes = (
-        rf"(?:please )?(?:tulpar[, ]+)?{movement}",
-        rf"(?:can|could|would) you (?:please )?{movement}",
-        rf"i (?:want|would like) you to {movement}",
-    )
-    return any(re.match(rf"^{prefix}\b", phrase) for prefix in prefixes)
+    return _MOVEMENT.match(normalise(text)) is not None
 
 
 def allow_action(decision: CommandDecision, mode: str, emergency_stop: bool) -> bool:
     """Apply the safety gate before commands reach the simulated actuators."""
-    if decision.action == "stop":
+    if decision.action in {"stop", "emergency_on", "emergency_off", "status"}:
         return True
     if emergency_stop:
         return False

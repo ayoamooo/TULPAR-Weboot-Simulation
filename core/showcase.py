@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 from core.voice_feedback import format_recent_transcript
+from core.scene_targets import SCENE_TARGETS
 
 class Showcase:
     def __init__(self, controller):
@@ -219,25 +220,44 @@ class Showcase:
     def overlay(self):
         c = self.c
         now = c.robot.getTime()
-        run_mode = (
-            'OPTIONAL SHOWCASE  /  Scripted demonstration; no trial results generated'
-            if self.stage >= 0
-            else 'VOICE-LED INTERACTIVE MODE  /  B starts the optional scripted showcase'
+        if self.stage < 0:
+            state = c.action or "ready"
+            if c.emergency_stop:
+                state = "emergency stop"
+            elif c.clarify_until is not None and now <= c.clarify_until:
+                state = "waiting for a destination"
+            elif c.dialogue_pending_epoch is not None:
+                state = "thinking"
+            target_id = c.active_target_id
+            if c.pending_scene_target_search:
+                target_id = c.pending_scene_target_search["result"].target_id
+            destination = ""
+            if c.action in {"approach", "search_target"} and target_id:
+                name = SCENE_TARGETS.get(target_id, {}).get("spoken_name", target_id)
+                destination = "  /  " + name
+            visible = [item["spoken_name"] for item in SCENE_TARGETS.values()
+                       if item["model"] in c.latest_recognition]
+            detail = "In view: " + (", ".join(visible) or "no registered targets")
+            title = f"{c.mode.upper()}   /   {state.replace('_', ' ').upper()}{destination}"
+            if c.emergency_stop:
+                detail = 'Tracks locked. Say "clear emergency stop" to release.'
+            elif not c.voice_input_active:
+                detail = "Microphone unavailable. Check the local voice setup."
+        else:
+            title, detail = self.title, self.detail
+        heard = format_recent_transcript(
+            c.last_heard_text, c.last_heard_time, now, available=c.voice_input_active
         )
+        reply = getattr(c, "last_utterance", "")
+        if len(reply) > 96:
+            reply = reply[:93].rstrip() + "..."
         labels = [
-            (0, 'T U L P A R   /   MULTIMODAL ROBOT', .025, .025, .085, 0x80E6EF),
-            (1, self.title, .025, .095, .075, 0xFFFFFF),
-            (2, self.detail, .025, .145, .055, 0xBBD0DE),
-            (3, 'TULPAR: ' + getattr(c, 'last_utterance', ''), .025, .83, .07, 0xFFFFFF),
-            (4, f'{c.mode.upper()}  |  {c.emotion.upper()}  |  {c.action or "stationary"}  |  t = {now:.1f} s', .025, .895, .055, 0x80E6EF),
-            (5, 'B replay   R record   C view   1 approach   3 point A   2 target   S stop   G wave   T table/floor', .025, .95, .045, 0xBBD0DE),
-            (6, run_mode, .025, .195, .04, 0xE5BA79),
-            (7, format_recent_transcript(
-                getattr(c, 'last_heard_text', None),
-                getattr(c, 'last_heard_time', None),
-                now,
-                available=getattr(c, 'voice_input_active', False),
-            ), .025, .78, .05, 0xBBD0DE),
+            (0, "TULPAR", .025, .025, .070, 0x80E6EF),
+            (1, title, .025, .090, .065, 0xFFFFFF),
+            (2, detail, .025, .148, .050, 0xBBD0DE),
+            (3, reply, .025, .87, .053, 0xFFFFFF),
+            (4, heard, .025, .82, .046, 0x80E6EF),
+            (5, "S  Stop     C  Camera     T  Placement", .025, .95, .04, 0xBBD0DE),
         ]
         for args in labels:
             c.robot.setLabel(*args, 0.0, 'Arial')

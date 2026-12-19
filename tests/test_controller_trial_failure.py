@@ -48,6 +48,41 @@ class FakeRecorder:
 
 
 class ControllerTrialFailureTests(unittest.TestCase):
+    def test_clarification_is_single_use_and_requires_recent_request(self):
+        controller = TulparController.__new__(TulparController)
+        controller.mode = "floor"
+        controller.emergency_stop = False
+        controller.action = None
+        controller.last_robot_speech_time = None
+        controller.robot = types.SimpleNamespace(getTime=lambda: 7.0)
+        controller.speaker = types.SimpleNamespace(isSpeaking=lambda: False)
+        controller.log = controller.say = controller.set_emotion = lambda *a, **kw: None
+        targets = []
+        controller.handle_natural_object_request = lambda text, result: targets.append(result.target_id)
+        controller.dispatch_spoken_text("Could you move to the marker?")
+        self.assertEqual(targets, [])
+        controller.dispatch_spoken_text("The purple marker please.")
+        self.assertEqual(targets, ["target-B"])
+        self.assertIsNone(controller.clarify_until)
+        controller.dispatch_spoken_text("Go to that one.")
+        controller.robot.getTime = lambda: 31.0
+        controller.dialogue_history = []
+        controller.dialogue_requests = types.SimpleNamespace(put_nowait=lambda request: None)
+        controller.dispatch_spoken_text("The bench")
+        self.assertEqual(targets, ["target-B"])
+
+    def test_status_uses_current_pose_and_registered_target(self):
+        controller = TulparController.__new__(TulparController)
+        controller.mode = "floor"
+        controller.emergency_stop = False
+        controller.action = "approach"
+        controller.gps = types.SimpleNamespace(getValues=lambda: [1, 2, 0])
+        controller.target = (4, 6)
+        controller.active_target_id = "target-B"
+        status = controller.describe_scene("status")
+        self.assertIn("purple marker", status)
+        self.assertIn("5.0 metres", status)
+
     def test_overlapping_ambient_utterance_does_not_invalidate_pending_dialogue(self):
         controller = TulparController.__new__(TulparController)
         controller.mode = "floor"
