@@ -128,18 +128,42 @@ class VoskMicrophone:
         if accepted:
             self.on_transcript(transcript)
 
+    def prepare_decoder(self, model):
+        """Initialise the same streaming path for live input and synthetic PCM."""
+        import webrtcvad
+        from vosk import KaldiRecognizer
+
+        self.recognizer = configure_vosk_recognizer(KaldiRecognizer(model, SAMPLE_RATE))
+        self.voice_gate = VoiceActivityGate(webrtcvad.Vad(self.vad_aggressiveness))
+        self.safety_triggered = False
+
+    def feed_frame(self, frame):
+        update = self.voice_gate.process(frame)
+        if update.started:
+            self.safety_triggered = False
+        for audio in update.frames:
+            if self.safety_triggered:
+                break
+            if self.recognizer.AcceptWaveform(audio):
+                self._handle_result(json.loads(self.recognizer.Result()))
+                continue
+            partial = json.loads(self.recognizer.PartialResult()).get("partial", "").strip()
+            if partial and parse_spoken_command(partial).action in {"stop", "emergency_on"}:
+                # A second fragment of this utterance must not restart motion.
+                self.safety_triggered = True
+                self.on_transcript(partial)
+        if update.ended:
+            if not self.safety_triggered:
+                self._handle_result(json.loads(self.recognizer.Result()))
+            self.recognizer.Reset()
+
     def _listen(self):
         try:
             import sounddevice as sd
-            import webrtcvad
-            from vosk import KaldiRecognizer, Model, SetLogLevel
+            from vosk import Model, SetLogLevel
 
             SetLogLevel(-1)
-            model = Model(str(self.model_path))
-            recognizer = configure_vosk_recognizer(
-                KaldiRecognizer(model, SAMPLE_RATE)
-            )
-            voice_gate = VoiceActivityGate(webrtcvad.Vad(self.vad_aggressiveness))
+            self.prepare_decoder(Model(str(self.model_path)))
             with sd.RawInputStream(
                 samplerate=SAMPLE_RATE,
                 blocksize=FRAME_BYTES // 2,
@@ -154,23 +178,7 @@ class VoskMicrophone:
                     except Empty:
                         continue
                     for offset in range(0, len(block) - FRAME_BYTES + 1, FRAME_BYTES):
-                        update = voice_gate.process(block[offset:offset + FRAME_BYTES])
-                        for frame in update.frames:
-                            if recognizer.AcceptWaveform(frame):
-                                result = json.loads(recognizer.Result())
-                                self._handle_result(result)
-                            else:
-                                # Check partial speech for Stop without waiting
-                                # for the VAD release or Vosk endpoint boundary.
-                                partial = json.loads(recognizer.PartialResult()).get("partial", "").strip()
-                                decision = parse_spoken_command(partial) if partial else None
-                                if decision and decision.action in {"stop", "emergency_on"}:
-                                    self.on_transcript(partial)
-                                    recognizer.Reset()
-                        if update.ended:
-                            result = json.loads(recognizer.Result())
-                            self._handle_result(result)
-                            recognizer.Reset()
+                        self.feed_frame(block[offset:offset + FRAME_BYTES])
         except Exception as error:
             if not self._stop.is_set():
                 if not self._ready.is_set():

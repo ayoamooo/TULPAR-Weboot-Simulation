@@ -61,7 +61,7 @@ class ControllerTrialFailureTests(unittest.TestCase):
         controller.handle_natural_object_request = lambda text, result: targets.append(result.target_id)
         controller.dispatch_spoken_text("Could you move to the marker?")
         self.assertEqual(targets, [])
-        controller.dispatch_spoken_text("The purple marker please.")
+        controller.dispatch_spoken_text("The purple one please.")
         self.assertEqual(targets, ["target-B"])
         self.assertIsNone(controller.clarify_until)
         controller.dispatch_spoken_text("Go to that one.")
@@ -420,7 +420,7 @@ class ControllerTrialFailureTests(unittest.TestCase):
         controller.tracks = lambda left, right: controller.track_commands.append((left, right))
         controller.log = lambda *args, **kwargs: controller.events.append(args)
         controller.draw_face = controller.faces.append
-        controller.say = controller.spoken.append
+        controller.say = lambda message, **kwargs: controller.spoken.append(message)
 
         controller.stop()
 

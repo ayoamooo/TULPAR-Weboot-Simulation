@@ -13,6 +13,8 @@ _WAKE_WORD_PREFIX = re.compile(
     r"^(?:(?:hey|hi|hello|okay|ok|please)\s+)?tulpar\b[\s,.:;!?-]*",
     re.IGNORECASE,
 )
+
+
 @dataclass(frozen=True)
 class CommandDecision:
     action: str
@@ -129,11 +131,15 @@ _MOVEMENT = re.compile(
 )
 
 
-def named_destination(text: str) -> str | None:
+def named_destination(text: str, *, clarifying: bool = False) -> str | None:
     """Accept one complete destination, never a substring of a conditional request."""
     phrase = normalise(text).strip(" ,.!?")
     phrase = re.sub(r"^(?:i mean |i meant |please )?(?:the |that |a )?", "", phrase)
     phrase = re.sub(r",? (?:please|now|instead|please now)$", "", phrase)
+    if clarifying:
+        colour = re.fullmatch(r"(yellow|purple|violet|gold|orange)(?: one)?", phrase)
+        if colour:
+            phrase = colour.group(1) + " marker"
     for target_id, aliases in TARGET_ALIASES.items():
         if phrase in aliases:
             return target_id

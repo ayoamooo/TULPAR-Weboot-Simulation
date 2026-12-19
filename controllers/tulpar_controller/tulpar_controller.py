@@ -8,6 +8,8 @@ import json
 import math
 import os
 import sys
+import time
+from uuid import uuid4
 
 from controller import Supervisor, Keyboard
 
@@ -69,6 +71,9 @@ TABLETOP_START = [-2.45, -1.65, 0.575]
 class TulparController:
     def __init__(self):
         self.robot = Supervisor()
+        self.session_id = uuid4().hex
+        self.evaluation = None
+        self.evaluation_profile = os.environ.get("TULPAR_EVALUATION", "").strip()
         self.keyboard = Keyboard()
         self.keyboard.enable(TIME_STEP)
         self.last_keyboard_key = -1
@@ -179,7 +184,7 @@ class TulparController:
         self.trial_recorder = TrialRecorder(
             Path(__file__).resolve().parents[2] / "logs" / "technical-trial-results.csv"
         )
-        self.event_file.parent.mkdir(exist_ok=True)
+        self.event_file.parent.mkdir(exist_ok=True, parents=True)
         if os.name == "nt":
             try:
                 accepted = self.speaker.setEngine("microsoft")
@@ -204,7 +209,18 @@ class TulparController:
         model_path = resolve_vosk_model_path(
             os.environ.get("TULPAR_VOSK_MODEL"), PROJECT_ROOT
         )
-        if model_path:
+        if self.evaluation_profile:
+            from core.evaluation import SyntheticEvaluation
+
+            try:
+                if self.auto_demo or not model_path:
+                    raise ValueError("Evaluation requires an interactive world and Vosk.")
+                self.evaluation = SyntheticEvaluation(self, model_path, self.evaluation_profile, PROJECT_ROOT)
+            except Exception as error:
+                print(f"TULPAR evaluation setup failed: {error}", flush=True)
+                self.robot.simulationQuit(1)
+                raise
+        elif model_path:
             try:
                 self.voice_listener = VoskMicrophone(
                     model_path,
@@ -226,13 +242,14 @@ class TulparController:
             )
         self.draw_face("neutral")
         self.set_camera_view("side")
-        self.say(
-            "TULPAR is ready. Please speak."
-            if self.voice_input_active
-            else "Voice input could not start. Please check the local voice setup."
-            if model_path
-            else "Voice input is not configured. Please check the local voice setup."
-        )
+        if not self.evaluation:
+            self.say(
+                "TULPAR is ready. Please speak."
+                if self.voice_input_active
+                else "Voice input could not start. Please check the local voice setup."
+                if model_path
+                else "Voice input is not configured. Please check the local voice setup."
+            )
         self.log("startup", "ready")
         self.showcase = Showcase(self)
         if self.auto_demo:
@@ -327,7 +344,7 @@ class TulparController:
                 else:
                     self.set_emotion(result.emotion)
                     self.say(result.response)
-                self.log("local_dialogue", "spoken", action=result.action,
+                self.log("local_dialogue", "spoken", schema_valid=True, action=result.action,
                          response_char_count=len(result.response), emotion=result.emotion)
             else:
                 self.set_emotion("neutral")
@@ -351,6 +368,8 @@ class TulparController:
         trial = getattr(self, "trial_recorder", None)
         active_trial_id = trial.current.trial_id if trial and trial.current else None
         row = {
+            "monotonic_s": time.perf_counter(),
+            "session_id": self.session_id,
             "time_utc": datetime.now(timezone.utc).isoformat(),
             "simulated_time_s": round(self.robot.getTime(), 3),
             "command": command,
@@ -359,6 +378,8 @@ class TulparController:
             **({"trial_id": active_trial_id} if active_trial_id else {}),
             **extra,
         }
+        if self.evaluation:
+            self.evaluation.observe(row)
         with self.event_file.open("a", encoding="utf-8") as stream:
             stream.write(json.dumps(row) + "\n")
         print(format_status_event(row), flush=True)
@@ -407,10 +428,11 @@ class TulparController:
     def say(self, message, utterance_type="response"):
         self.last_utterance = message
         self.last_robot_speech_time = self.robot.getTime()
+        self.last_speaker_playback_state = None
         self.robot_speech_guard_duration_s = estimate_robot_speech_duration_s(message)
-        self.robot_speech_suppression_duration_s = (
-            self.robot_speech_guard_duration_s + 1.5
-        )
+        self.robot_speech_suppression_duration_s = self.robot_speech_guard_duration_s + 0.3
+        if utterance_type == "safety":
+            self.speaker.stop()
         self.speaker.speak(message, 1.0)
         self.log(
             "voice_output", "started", response_char_count=len(message),
@@ -520,7 +542,7 @@ class TulparController:
         self.draw_face("surprised")
         self.log("face_display", "emotion_started", emotion="surprised")
         if announce:
-            self.say("Stopped.")
+            self.say("Stopped.", utterance_type="safety")
 
     def update_stop_measurement(self):
         now = self.robot.getTime()
@@ -966,7 +988,8 @@ class TulparController:
             )
             self.stop("emergency_stop", announce=False)
             self.draw_face("angry" if self.emergency_stop else "neutral")
-            self.say("Emergency stop active." if self.emergency_stop else "Emergency stop cleared.")
+            self.say("Tracks locked." if self.emergency_stop else "Tracks unlocked. Waiting for a command.",
+                     utterance_type="safety")
             self.log("emergency_stop", "active" if self.emergency_stop else "cleared")
         elif value == "range_fault":
             self.range_fault_injected = not self.range_fault_injected
@@ -1097,7 +1120,7 @@ class TulparController:
                 self, "robot_speech_suppression_duration_s", 0.0
             )
         )
-        if should_suppress_during_robot_speech(
+        if not getattr(self, "evaluation", None) and should_suppress_during_robot_speech(
             text, speech_guard_active, seconds_since_speech,
             last_utterance=getattr(self, "last_utterance", None),
         ):
@@ -1114,7 +1137,7 @@ class TulparController:
         deadline = getattr(self, "clarify_until", None)
         self.clarify_until = None
         if deadline is not None and now <= deadline and decision.action == "conversation":
-            target_id = named_destination(command_text)
+            target_id = named_destination(command_text, clarifying=True)
             if target_id:
                 command_text = "approach the " + SCENE_TARGETS[target_id]["spoken_name"]
                 self.log("object_request", "clarified", target_id=target_id)
@@ -1181,6 +1204,7 @@ class TulparController:
         try:
             epoch = self.dialogue_epoch
             self.dialogue_requests.put_nowait((epoch, command_text, tuple(self.dialogue_history)))
+            self.log("local_dialogue", "requested")
             self.dialogue_pending_epoch = epoch
         except Full:
             self.say("Please wait while I finish my last answer.")
@@ -1200,7 +1224,7 @@ class TulparController:
                 return "I cannot see any registered objects right now."
             return "I can see the " + ", the ".join(names) + "."
         if self.emergency_stop:
-            return "The emergency stop is active."
+            return "The tracks are locked for safety."
         if self.mode == "tabletop":
             return "I am on the tabletop. My tracks are locked."
         if self.action == "search_target":
@@ -1262,9 +1286,14 @@ class TulparController:
                 self.refresh_recognition()
                 self.update_stop_measurement()
                 self.process_voice_io()
-                self.showcase.update()
-                self.showcase.overlay()
-                key = self.keyboard.getKey()
+                if self.evaluation:
+                    if not self.evaluation.step():
+                        break
+                    key = -1
+                else:
+                    self.showcase.update()
+                    self.showcase.overlay()
+                    key = self.keyboard.getKey()
                 if key != -1 and key != self.last_keyboard_key:
                     self.keyboard_command(key)
                 self.last_keyboard_key = key

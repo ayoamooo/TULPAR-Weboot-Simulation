@@ -11,6 +11,8 @@ build-backend = "setuptools.build_meta"
 [project.optional-dependencies]
 voice = ["vosk>=0.3.45", "sounddevice>=0.5.0", "webrtcvad-wheels>=2.0.14.post1"]
 
+evaluation = ["pywin32>=306; sys_platform == 'win32'"]
+
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["core*", "controllers*"]
