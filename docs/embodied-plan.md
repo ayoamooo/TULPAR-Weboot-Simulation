@@ -1,0 +1,26 @@
+# TULPAR · From voice request to observable action
+
+This plan extends the interactive Aktobe world. D1 section 3.6 defines the research question and acceptance criteria. The primary result remains a technical evaluation of speech, motion, expressions and gesture in Webots. The lab's 144 synthetic runs remain a separate, versioned experiment. A successful classroom demonstration cannot replace those runs.
+
+## Demonstration to aim for
+
+An operator can ask what the class is studying. TULPAR identifies a plausible source, asks permission before inferred travel, approaches the screen using the current room layout, waits for its head to settle and reads a fresh frame. It reports what it could read and can explain the topic on request. Moving a chair changes what the robot reports about the room and can change its route. Stop always interrupts. The operator chooses the requests and their order.
+
+## Implementation order and exit checks
+
+| Stage | Implementation | Evidence required before closing the stage |
+| --- | --- | --- |
+| 1. Spatial memory · FR2, FR3, NFR2 | Sample the 28 registered objects while idle and moving. Compare pose changes with a stable baseline, reject jitter and coalesce drag updates. Keep a bounded session history. Distinguish a map change from a lidar return or a camera observation. | Move a chair in Webots, ask what moved and where it used to be. Check displacement against simulated coordinates. Verify a stationary scene remains quiet and a route still replans. |
+| 2. Active inspection · FR1–4, FR6 | Let a free-form request select a registered source. Ask before driving when the destination is inferred. Turn, approach, settle, read the heading and carry the observation into the next dialogue turn. Never execute instructions in observed text. | Verify a readable slide, a changed title, unreadable input, a request without permission, an interruption and an expired inference. Verify that a follow-up explanation only speaks and makes an expressive gesture. |
+| 3. Instrument panel · FR3–5, NFR2–4 | Show the Webots floor map, actual heading, route, lidar, camera, measured joints, speech playback, task and recent changes. Keep the panel optional and read-only. Use a bounded update rate, separate rendering from control and close resources on shutdown. | Inspect an actual Webots run at idle, during navigation and during a wave. Verify stale data indications, no transcript in telemetry and Stop with the panel closed. |
+| 4. Expressive interaction · FR4 | Combine a gaze shift, face, arm pose and short response using a common interaction event. Align spontaneous nods to speech playback, suppress them when driving or inspecting, and bound joint velocities. Add recovery cues for uncertainty and failures. | Measure actual joint onset, display change and speaker playback separately from command dispatch. Test transitions, interruptions, neutral recovery and tabletop lock. |
+| 5. Speech robustness · FR1, FR2, FR6 | Compare the current Vosk pipeline against alternatives on the same synthetic utterances. Include similar words, paraphrases, corrections, negation and noisy inputs. Require clarification for ambiguous intent. Evaluate Speech Commands and RAVDESS offline before considering any integration. | Report recognition and task success separately, with false actions, rejection rate and local CPU/GPU cost. The dedicated Stop path must remain independent of language and emotion models. |
+| 6. Digital twin and evaluation · FR5, NFR4–5 | Extend the live map into an articulated view driven by joint readings. Compare intended and measured trajectories and add per-channel timing diagrams. Freeze a supplementary synthetic classroom manifest, record revision and model configuration, then run the unchanged D1 baseline separately. | Report valid counts, missing channels, response distributions, failure causes and paired conditions with the panel on and off. Publish reproducible commands. Keep classroom extensions separate from D1 results. |
+
+## Measurement and safety contract
+
+- D1 targets are 2 s response and 0.25 s onset spread. Record the first valid response separately from completion of navigation or model generation. Do not claim synchronisation from a sequence of Python calls. Record wall time and simulation time separately.
+- Local English speech and dialogue only. No recruited participants, hardware trials, stored live audio, transcripts or operator profiling. Keep live visual observations and dialogue context in memory for the session. Persist technical events and synthetic-only evaluation artefacts.
+- Supervisor coordinates are privileged simulator data. The camera is the virtual robot's camera. A synthetic tone label cannot establish a person's feelings. Navigation remains bounded to known places and actions, with sonar, lidar, emergency stop and tabletop interlocks.
+- Keep the controller thread responsible for all Webots calls. Model workers may only return validated plans or observations. Discard stale responses after cancellation. A sensor or model failure must never authorise new travel.
+- Each change gets unit tests, a Webots smoke check when applicable, a separate Git commit and CI verification. Report checks still outstanding. See [current controls](aktobe.md), [design sources](classroom-references.md) and [D1 protocol](d1-evaluation.md).
