@@ -70,6 +70,8 @@ def should_suppress_during_robot_speech(
         and _matches_recent_robot_utterance(transcript, last_utterance)
     ):
         return True
+    if transcript.strip().lower() in {"pause", "hold on", "wait", "pause the task"}:
+        return False
     return speaker_is_speaking or (
         seconds_since_speech is not None
         and 0 <= seconds_since_speech < quiet_window_s

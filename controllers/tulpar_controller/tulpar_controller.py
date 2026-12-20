@@ -25,6 +25,8 @@ from core.command_policy import (
     strip_conversation_wake_word,
 )
 from core.diagnostics import format_status_event
+from core.classroom import Classroom, Request as ClassroomRequest
+from core.classroom_map import LABELS
 from core.dialogue import (
     DialogueError,
     generate_local_interaction,
@@ -278,6 +280,9 @@ class TulparController:
         self.log("startup", "ready")
         self.showcase = Showcase(self)
         if self.aktobe:
+            self.room = Classroom(self)
+            from core.classroom_console import ClassroomConsole
+            self.console = ClassroomConsole(self)
             self.showcase.overlay_visible = False
         if self.auto_demo:
             self.showcase.start(record=True)
@@ -288,6 +293,13 @@ class TulparController:
             request = self.dialogue_requests.get()
             if request is None:
                 return
+            if isinstance(request, ClassroomRequest):
+                try:
+                    result = request.run()
+                except DialogueError:
+                    result = None
+                self.dialogue_results.put(("classroom", request.epoch, request, result))
+                continue
             epoch, transcript, history, scene_state = request
             try:
                 result = generate_local_interaction(
@@ -363,6 +375,9 @@ class TulparController:
                 continue
             if getattr(self, "dialogue_pending_epoch", None) == epoch:
                 self.dialogue_pending_epoch = None
+            if status == "classroom":
+                self.room.receive(transcript, result)
+                continue
             if status == "ok":
                 self.dialogue_history.extend((
                     ("user", transcript), ("assistant", result.response)
@@ -529,6 +544,9 @@ class TulparController:
             motor.setVelocity(right)
 
     def stop(self, reason="command", *, announce=True):
+        if self.aktobe:
+            self.room.reset()
+            self.room.saved = ()
         self.clarify_until = None
         self.cancel_pending_dialogue()
         if hasattr(self, "head_motion"):
@@ -958,6 +976,8 @@ class TulparController:
             self.log("greeting", "completed")
 
     def command(self, value):
+        if self.aktobe and value in {"greet","wave_left","wave_right"} and self.room.drive.key:
+            self.room.cancel(remember=True)
         if value == "operator":
             target = self.detected_operator_target()
             if target is not None:
@@ -1187,6 +1207,12 @@ class TulparController:
             self.log("spoken_text", "rejected_by_safety_gate", action=decision.action)
             self.say("That action is unavailable in the current mode.")
             return
+        if self.aktobe and decision.action not in {
+            "stop", "mode_floor", "mode_tabletop", "emergency_on", "emergency_off",
+            "status", "visible_objects", "approach_operator",
+        }:
+            self.room.handle("wave" if decision.action == "greet" else command_text)
+            return
         if decision.action.startswith("look_") or decision.action in {"nod", "shake"}:
             if self.action in {"approach", "search_target"}:
                 self.say("I need to keep watching my path.")
@@ -1202,7 +1228,8 @@ class TulparController:
             self.say(f"Looking {direction}.")
             return
         if decision.action in {"status", "visible_objects"}:
-            self.cancel_pending_dialogue()
+            if not self.aktobe or not self.room.waiting_image:
+                self.cancel_pending_dialogue()
             self.say(self.describe_scene(decision.action))
             self.log("scene_query", decision.action)
             return
@@ -1281,6 +1308,8 @@ class TulparController:
                 return "I am waiting for a fresh camera frame."
             names = [item["spoken_name"] for item in SCENE_TARGETS.values()
                      if item["model"] in self.latest_recognition]
+            if "scene-shelf" in self.latest_recognition:
+                names.append("red bookshelf")
             if "operator" in self.latest_recognition:
                 names.append("operator")
             if not names:
@@ -1294,6 +1323,13 @@ class TulparController:
             target = self.pending_scene_target_search["result"].target_id
             return "I am looking for the " + SCENE_TARGETS[target]["spoken_name"] + "."
         if self.action == "approach":
+            if self.aktobe and self.room.drive.key:
+                key = self.room.drive.key
+                place = self.room.drive.places[key]
+                if self.room.drive.face_only:
+                    return "I am turning towards the "+LABELS[key]+"."
+                distance = math.dist(self.gps.getValues()[:2], place.stand)
+                return f"I am going to the {LABELS[key]}, about {distance:.1f} metres away."
             target = SCENE_TARGETS.get(self.active_target_id, {})
             name = target.get("spoken_name", self.active_target_id)
             x, y, _ = self.gps.getValues()
@@ -1312,6 +1348,12 @@ class TulparController:
 
     def keyboard_command(self, key):
         if self.aktobe:
+            if key == ord("K"):
+                self.console.open()
+                return
+            if key == ord("G"):
+                self.dispatch_spoken_text("wave", keyboard=True)
+                return
             # The operator, marker trials and prerecorded showcase belong to the lab.
             if key in map(ord, "1234567BR"):
                 return
@@ -1371,7 +1413,10 @@ class TulparController:
                 if key != -1 and key != self.last_keyboard_key:
                     self.keyboard_command(key)
                 self.last_keyboard_key = key
-                if self.action == "approach":
+                if self.aktobe:
+                    self.console.update()
+                    self.room.update()
+                if self.action == "approach" and not self.aktobe:
                     self.update_approach()
                 elif self.action == "wave":
                     self.update_wave()
@@ -1379,6 +1424,8 @@ class TulparController:
                     self.update_scene_target_search()
                 self.update_body_motion()
         finally:
+            if self.aktobe:
+                self.console.close()
             if self.voice_listener:
                 self.voice_listener.stop()
             try:

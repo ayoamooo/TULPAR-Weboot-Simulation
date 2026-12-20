@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 from core.voice_feedback import format_recent_transcript
 from core.scene_targets import SCENE_TARGETS
+from core.classroom_map import LABELS
 
 class Showcase:
     def __init__(self, controller):
@@ -243,9 +244,13 @@ class Showcase:
             destination = ""
             if c.action in {"approach", "search_target"} and target_id:
                 name = SCENE_TARGETS.get(target_id, {}).get("spoken_name", target_id)
+                if getattr(c, "aktobe", False):
+                    name = LABELS.get(target_id.removeprefix("scene-"), name)
                 destination = "  /  " + name
             visible = [item["spoken_name"] for item in SCENE_TARGETS.values()
                        if item["model"] in c.latest_recognition]
+            if "scene-shelf" in c.latest_recognition:
+                visible.append("red bookshelf")
             detail = "In view: " + (", ".join(visible) or "no registered targets")
             title = f"{c.mode.upper()}   /   {state.replace('_', ' ').upper()}{destination}"
             if c.emergency_stop:
@@ -266,7 +271,8 @@ class Showcase:
             (2, detail, .023, .154, .051, 0xF1F6FA),
             (3, reply, .023, .875, .052, 0xFFFFFF),
             (4, heard, .023, .823, .047, 0x94FFFF),
-            (5, "S  Stop     C  Camera     T  Placement     V  Interface", .023, .945, .044, 0xFFFFFF),
+            (5, "S  Stop     C  Camera     T  Placement     V  Interface"
+             + ("     K  Type" if getattr(c, "aktobe", False) else ""), .023, .945, .044, 0xFFFFFF),
         ]
         for index, text, x, y, size, color in labels:
             c.robot.setLabel(index, text, x + .0008, y + .002, size, 0x061625, 0, "Arial")

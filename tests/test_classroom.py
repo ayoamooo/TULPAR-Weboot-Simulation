@@ -1,0 +1,287 @@
+"""Regression checks using the exported classroom layout, without a running simulator."""
+
+import json
+import math
+from pathlib import Path
+from queue import Queue
+import re
+import unittest
+from unittest.mock import MagicMock, patch
+
+from core.classroom import Classroom, Request, encode_camera, heading_from_lines
+from core.classroom_drive import scan_obstacles
+from core.classroom_map import (
+    FURNITURE,
+    LABELS,
+    START,
+    Grid,
+    Rect,
+    landmarks,
+    read_furniture,
+    steering,
+)
+from core.classroom_plan import Plan, destination, direct_plan, infer_plan, validated_proposal
+from core.command_policy import parse_spoken_command
+from core.dialogue import DialogueError
+from core.range_safety import RangeSafetyMonitor
+from core.voice_feedback import should_suppress_during_robot_speech
+
+
+def world_nodes():
+    world = (Path(__file__).resolve().parents[1] / "worlds" / "tulpar_aktobe.wbt").read_text(
+        encoding="utf8"
+    )
+    result = {}
+    for name, _, _ in FURNITURE.values():
+        fields = re.search(rf"DEF {name} [^{{]+{{([^}}]+)}}", world)[1]
+        x, y = map(float, re.search(r"translation (\S+) (\S+)", fields).groups())
+        yaw = float(fields.partition("rotation 0 0 1 ")[2] or 0)
+        co, si = math.cos(yaw), math.sin(yaw)
+        node = MagicMock()
+        node.getPosition.return_value = (x, y, 0)
+        node.getOrientation.return_value = (co, -si, 0, si, co, 0, 0, 0, 1)
+        result[name] = node
+    return result
+
+
+class NavigationTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        nodes = world_nodes()
+        cls.rects = read_furniture({key: nodes[name] for key, (name, _, _) in FURNITURE.items()})
+        cls.places = landmarks(cls.rects)
+        cls.grid = Grid(cls.rects.values())
+
+    def test_registered_destinations_connected(self):
+        self.assertEqual(set(self.places), set(LABELS))
+        self.assertEqual(len(self.places), 17)
+        for key, place in self.places.items():
+            with self.subTest(target=key):
+                route = self.grid.route(START, place.stand)
+                self.assertTrue(route)
+                self.assertEqual(route[-1], place.stand)
+                for a, b in zip([START] + route, route):
+                    self.assertTrue(self.grid.clear(a, b, 0.32))
+
+    def test_aisle_detour_and_sealed_route(self):
+        end = self.places["back"].stand
+        self.assertEqual(self.grid.route(START, end), [end])
+        obstacle = Rect(-1.28, -0.34, 0.175, 0.24)
+        grid = Grid([*self.rects.values(), obstacle])
+        route = grid.route(START, end)
+        self.assertGreater(len(route), 1)
+        for a, b in zip([START] + route, route):
+            self.assertTrue(grid.clear(a, b))
+        self.assertFalse(Grid([Rect(-1, 0, 0.2, 4)]).route(START, end))
+        self.assertFalse(grid.route(START, (math.nan, 0)))
+
+    def test_lidar_rejects_speckle_and_recognises_obstruction(self):
+        scan = [math.inf] * 181
+        scan[93] = 0.873
+        self.assertFalse(scan_obstacles(scan, (0, 0), 0, 2, []))
+        scan[89:92] = [1.0, 1.0, 1.0]
+        hits = scan_obstacles(scan, (0, 0), math.pi / 2, 2, [])
+        self.assertEqual(len(hits), 1)
+        self.assertAlmostEqual(hits[0].y, 1.2)
+        self.assertFalse(scan_obstacles(scan, (0, 0), math.pi / 2, 2, hits))
+
+    def test_turn_in_place_and_yaw_wrap(self):
+        l, r, e = steering((0, 0), 0, (-1, 0))
+        self.assertEqual(l + r, 0)
+        self.assertLess(abs(steering((0, 0), -math.pi + 0.01, (-1, 0.01))[2]), 0.03)
+
+
+def proposal(*steps):
+    return json.dumps({"steps": steps, "emotion": "happy", "response": "OK"})
+
+
+class PlanningTests(unittest.TestCase):
+    def test_order_and_context(self):
+        self.assertEqual(
+            direct_plan("Could you go to the second desk by the window and then nod?").steps,
+            ("go_2R", "nod"),
+        )
+        self.assertEqual(
+            direct_plan("go to the opposite desk and wave", "2R").steps, ("go_2L", "wave")
+        )
+        self.assertEqual(direct_plan("go to the next row", "2R").steps, ("go_3R",))
+        self.assertIsNone(destination("next row", "4R"))
+        self.assertEqual(
+            direct_plan("go to the screen and tell me what is on it").steps,
+            ("go_screen", "inspect"),
+        )
+        self.assertEqual(direct_plan("go to the door then face it").steps, ("go_door", "face_door"))
+
+    def test_rejects_ambiguous_or_unrelated_desks(self):
+        for phrase in (
+            "the second floor by the window",
+            "the first or second desk by the window",
+            "second door window",
+            "second desk",
+            "first fourth desk by the window",
+        ):
+            self.assertIsNone(destination(phrase))
+        self.assertIsNone(direct_plan("Go to the door and fly away"))
+        self.assertIsNone(direct_plan("Go to the door or the windows"))
+
+    def test_independent_authorisation(self):
+        for phrase in (
+            "Do not go to the door",
+            "How can I get to the door?",
+            "If you go to the door",
+            "Repeat go to the door",
+            "Is the door open?",
+            "Go to the door or board",
+        ):
+            self.assertFalse(validated_proposal(phrase, proposal("go_door")).steps)
+            self.assertIsNone(direct_plan(phrase))
+        for raw in (
+            "{}",
+            proposal("go_unknown"),
+            proposal(*["wave"] * 6),
+            proposal({}),
+            "not json",
+        ):
+            with self.assertRaises(DialogueError):
+                validated_proposal("Go to the exit", raw)
+
+    @patch("core.classroom_plan.request_structured", return_value=proposal("go_screen"))
+    def test_free_form_travel_requires_confirmation_and_preserves_gesture(self, model):
+        p = infer_plan("Take me to where the slides are shown and wave", [], "floor")
+        self.assertEqual(p.steps, ("go_screen", "wave"))
+        self.assertTrue(p.confirm)
+        self.assertEqual(model.call_count, 1)
+
+    def test_voice_interruptions(self):
+        for phrase in ("Stop and turn around", "No, stop there", "stop right now"):
+            self.assertEqual(parse_spoken_command(phrase).action, "stop")
+        self.assertFalse(
+            should_suppress_during_robot_speech(
+                "hold on", True, 0.2, last_utterance="Heading to the board."
+            )
+        )
+        self.assertTrue(
+            should_suppress_during_robot_speech(
+                "hold on", True, 0.2, last_utterance="Hold on please."
+            )
+        )
+
+    def test_camera_and_heading(self):
+        self.assertTrue(encode_camera(1, 1, bytes([40, 30, 20, 255])).startswith(b"\x89PNG"))
+        with self.assertRaises(DialogueError):
+            encode_camera(2, 2, b"bad")
+        self.assertEqual(
+            heading_from_lines("8 noise\n12 Oscillations\n11 Exercise"), "Oscillations"
+        )
+        self.assertIsNone(heading_from_lines("20 @@@@@@@\n6 tiny\n12 aaaaaaa"))
+
+    @patch("core.classroom.read_heading", return_value="Momentum")
+    @patch("core.classroom.generate_local_vision_summary")
+    def test_heading_from_frame_precedes_slow_model(self, vision, heading):
+        answer = Request(2, "Read the slide", (), "", (1, 1, bytes(4))).run()
+        self.assertIn("Momentum", answer.response)
+        vision.assert_not_called()
+
+
+class TaskTests(unittest.TestCase):
+    def setUp(self):
+        c = self.c = MagicMock()
+        c.robot.getFromDef.side_effect = world_nodes().__getitem__
+        c.robot.getTime.return_value = 1
+        c.mode, c.emergency_stop, c.action, c.camera_view = "floor", False, None, "robot"
+        c.dialogue_epoch, c.dialogue_history, c.dialogue_requests = 1, [], Queue()
+        c.gps.getValues.return_value = (*START, 0)
+        c.imu.getRollPitchYaw.return_value = (0, 0, 0)
+        c.range_safety = RangeSafetyMonitor()
+        c.range_fault_injected = False
+        c.range_sensor.getValue.return_value = 1.5
+        c.robot.getDevice.return_value.getRangeImage.return_value = [math.inf] * 181
+        self.room = Classroom(c)
+
+    def test_multiturn_clarification(self):
+        room = self.room
+        room.handle("Go to a table")
+        room.handle("The second one")
+        self.assertFalse(room.drive.key)
+        room.handle("Window side")
+        self.assertEqual(room.drive.key, "2R")
+        room.handle("Actually the other side")
+        self.assertEqual(room.drive.key, "2L")
+
+    def test_question_grounded_in_pose_then_go_there(self):
+        room = self.room
+        room.handle("Where is the red bookshelf?")
+        self.assertFalse(room.drive.key)
+        self.assertIn("behind and to my right", self.c.say.call_args.args[0])
+        room.handle("go there and wave")
+        self.assertEqual(room.drive.key, "shelf")
+        self.assertEqual(room.queue, ["wave"])
+
+    def test_rotating_the_robot_changes_the_answer(self):
+        self.room.handle("How far is the screen from you?")
+        self.assertIn("ahead", self.c.say.call_args.args[0])
+        self.c.imu.getRollPitchYaw.return_value = (0, 0, math.pi)
+        self.room.handle("Where is the screen?")
+        self.assertIn("behind", self.c.say.call_args.args[0])
+
+    def test_moved_chair_affects_path(self):
+        room = self.room
+        room.handle("go to the back of the room")
+        self.assertEqual(len(room.drive.route), 1)
+        room.drive.nodes["chair_1L_1"].getPosition.return_value = (-1.3, -0.39, 0)
+        self.c.robot.getTime.return_value = 1.5
+        room.update()
+        self.assertEqual(room.drive.replans, 1)
+        self.assertGreater(len(room.drive.route), 1)
+
+    def test_rear_goal_stays_outside_sonar_threshold(self):
+        back = self.room.drive.places["back"]
+        self.assertGreater(back.stand[0] - (-4.65) - 0.205, 0.50)
+
+    def test_pause_resume_and_cancel(self):
+        room = self.room
+        room.handle("Go to the board and wave")
+        room.handle("hold on")
+        self.assertFalse(room.drive.key)
+        self.assertEqual(room.saved, ("go_board", "wave"))
+        room.handle("resume")
+        self.assertEqual(room.drive.key, "board")
+        self.assertEqual(room.queue, ["wave"])
+        room.cancel()
+        room.handle("resume")
+        self.assertFalse(room.drive.key)
+
+    def test_proposed_motion_expires_or_requires_yes(self):
+        room = self.room
+        plan = Plan(("go_shelf",), confirm=True)
+        room.accept(plan, "take me to the books")
+        self.assertFalse(room.drive.key)
+        self.c.robot.getTime.return_value = 22
+        room.handle("yes")
+        self.assertFalse(room.drive.key)
+        room.accept(plan, "take me to the books")
+        room.handle("yes")
+        self.assertEqual(room.drive.key, "shelf")
+
+    def test_late_results_and_tabletop(self):
+        self.room.receive(Request(0, "go", (), ""), Plan(("go_screen",)))
+        self.assertFalse(self.room.drive.key)
+        self.c.mode = "tabletop"
+        self.room.handle("go to the windows")
+        self.assertFalse(self.room.drive.key)
+        self.c.emergency_stop = True
+        self.room.receive(Request(1, "go", (), ""), Plan(("wave",)))
+        self.c.command.assert_not_called()
+
+    def test_sensor_failures_and_stall(self):
+        self.room.handle("go to the screen")
+        drive = self.room.drive
+        self.c.range_fault_injected = True
+        self.assertEqual(drive.step(self.c), "running")
+        self.c.tracks.assert_called_with(0, 0)
+        self.assertEqual(drive.step(self.c), "sensor_fault")
+        self.c.range_fault_injected = False
+        drive.lidar.getRangeImage.return_value = []
+        self.assertEqual(drive.step(self.c), "sensor_fault")
+        self.c.robot.getTime.return_value = 15
+        self.assertEqual(drive.step(self.c), "timeout")

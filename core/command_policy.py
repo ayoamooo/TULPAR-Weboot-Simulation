@@ -56,6 +56,10 @@ def parse_spoken_command(text: str) -> CommandDecision:
         phrase,
     ):
         return CommandDecision("emergency_off")
+    # A leading stop cancels the entire utterance, including any trailing action.
+    if re.fullmatch(r"(?:(?:no|wait|okay|please|just) )*(?:stop|halt|freeze|cancel|abort) "
+                    r"(?:there|here|right there|right now|it|that|and .+|the task|the plan)", phrase):
+        return CommandDecision("stop")
     if _is_stop_request(phrase) or phrase in {
         "don't move", "do not move", "please don't move", "please do not move",
         "stay still", "stay there", "stay put", "please stay there", "please stay put",

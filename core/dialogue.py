@@ -265,7 +265,6 @@ def generate_local_interaction(transcript: str, history=(), *, scene_state=None,
     if navigation := scene_navigation_interaction(text):
         return navigation
 
-    backend = os.environ.get("TULPAR_LLM_BACKEND", "ollama").strip().lower()
     system_prompt = INTERACTION_SYSTEM_PROMPT
     system_prompt += (
         " You are in the Heriot-Watt Aktobe classroom. Registered destinations are the screen, "
@@ -286,6 +285,13 @@ def generate_local_interaction(transcript: str, history=(), *, scene_state=None,
         if role in {"user", "assistant"} and isinstance(content, str):
             messages.append({"role": role, "content": content[:600]})
     messages.append({"role": "user", "content": text})
+    reply = parse_dialogue_response(request_structured(messages, RESPONSE_SCHEMA))
+    return InteractionResponse(reply.response, reply.emotion, "conversation", None)
+
+
+def request_structured(messages, schema, *, limit=128):
+    """Constrain model output on either supported loopback backend."""
+    backend = os.environ.get("TULPAR_LLM_BACKEND", "ollama").strip().lower()
     if backend in {"llama.cpp", "llamacpp", "llama-server"}:
         endpoint = os.environ.get("TULPAR_LLAMACPP_URL", "http://127.0.0.1:8080").rstrip("/")
         model = os.environ.get("TULPAR_LLAMACPP_MODEL", "qwen3.5-2b-q4")
@@ -295,10 +301,10 @@ def generate_local_interaction(transcript: str, history=(), *, scene_state=None,
             "stream": False,
             "response_format": {
                 "type": "json_schema",
-                "json_schema": {"name": "tulpar_reply", "strict": True, "schema": RESPONSE_SCHEMA},
+                "json_schema": {"name": "tulpar_reply", "strict": True, "schema": schema},
             },
             "temperature": 0.2,
-            "max_tokens": 128,
+            "max_tokens": limit,
         }
         url = f"{endpoint}/v1/chat/completions"
     elif backend == "ollama":
@@ -308,10 +314,10 @@ def generate_local_interaction(transcript: str, history=(), *, scene_state=None,
             "model": model,
             "messages": messages,
             "stream": False,
-            "format": RESPONSE_SCHEMA,
+            "format": schema,
             "think": False,
             "keep_alive": "5m",
-            "options": {"temperature": 0.2, "num_ctx": 2048, "num_predict": 128},
+            "options": {"temperature": 0.1, "num_ctx": 2048, "num_predict": limit},
         }
         url = f"{endpoint}/api/chat"
     else:
@@ -330,8 +336,9 @@ def generate_local_interaction(transcript: str, history=(), *, scene_state=None,
             content = result["choices"][0]["message"]["content"]
         else:
             content = result["message"]["content"]
-        reply = parse_dialogue_response(content)
-        return InteractionResponse(reply.response, reply.emotion, "conversation", None)
+        if not isinstance(content, str):
+            raise DialogueError("The local model returned invalid content.")
+        return content
     except DialogueError:
         raise
     except Exception as error:
@@ -358,7 +365,7 @@ def generate_local_vision_summary(image_bytes: bytes, user_question: str = "") -
         }],
         "stream": False,
         "keep_alive": "0s",
-        "options": {"temperature": 0.1, "num_ctx": 1024, "num_predict": 64},
+        "options": {"temperature": 0.1, "num_ctx": 2048, "num_predict": 64},
     }
     request = Request(
         f"{endpoint}/api/chat",
@@ -370,8 +377,8 @@ def generate_local_vision_summary(image_bytes: bytes, user_question: str = "") -
         with urlopen(request, timeout=90) as response:
             result = json.loads(response.read().decode("utf-8"))
         summary = result.get("message", {}).get("content", "").strip()
-        if not summary:
-            raise DialogueError("The local vision model returned an empty description.")
+        if not any(ch.isalpha() for ch in summary) or re.search(r"(.)\1{7,}", summary):
+            raise DialogueError("The local vision model returned an unusable description.")
         return summary[:600]
     except DialogueError:
         raise

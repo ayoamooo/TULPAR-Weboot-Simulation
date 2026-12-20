@@ -18,6 +18,9 @@ where = ["."]
 include = ["core*", "controllers*"]
 namespaces = true
 
+[tool.setuptools.package-data]
+core = ["read_slide.ps1"]
+
 [tool.unittest]
 start-directory = "tests"
 
