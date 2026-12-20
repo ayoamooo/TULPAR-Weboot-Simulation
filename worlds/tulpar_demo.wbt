@@ -37,6 +37,8 @@ WorldInfo {
 }
 DEF SCENE_VIEW Viewpoint {
   fieldOfView 1.05
+  ambientOcclusionRadius 0.28
+  bloomThreshold 9
   orientation -0.20414431133842353 0.09984367669290939 0.9738358898565008 2.2525962836242948
   position -1.3999817936267298 -3.000000000097822 1.6230936423199995
 }
@@ -44,23 +46,23 @@ Background {
   skyColor [ 0.72 0.81 0.88 ]
 }
 DirectionalLight {
-  direction -0.35 0.38 -1
+  direction -0.58 0.48 -1
   color 1 0.96 0.89
-  intensity 1.6
-  ambientIntensity 0.38
+  intensity 1.24
+  ambientIntensity 0.30
   castShadows TRUE
 }
 PointLight {
   attenuation 0 0 1
   color 0.78 0.89 1
-  intensity 2.8
+  intensity 3.8
   location 1 -2 3.5
   radius 8
 }
 PointLight {
   attenuation 0 0 1
   color 1 0.90 0.75
-  intensity 1.8
+  intensity 3.4
   location -2 1.5 2.8
   radius 5
 }
