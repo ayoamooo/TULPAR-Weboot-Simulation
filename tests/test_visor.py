@@ -5,19 +5,31 @@ from unittest.mock import Mock
 
 from core.command_policy import EMOTIONS
 from core.showcase import Showcase
-from core.visor import draw_visor
+from core.visor import draw_visor, status_light, StatusLight
 
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class VisorTests(unittest.TestCase):
+    def test_chest_indicator_prioritises_lock_and_navigation(self):
+        for locked, action, pending, speaking, expected in (
+            (False, None, False, False, StatusLight.READY),
+            (False, "wave", False, True, StatusLight.SPEAKING),
+            (False, None, True, True, StatusLight.THINKING),
+            (False, "approach", False, True, StatusLight.DRIVING),
+            (False, "search_target", True, True, StatusLight.DRIVING),
+            (True, "approach", True, True, StatusLight.LOCKED),
+        ):
+            self.assertEqual(status_light(locked=locked, action=action, pending=pending,
+                                          speaking=speaking), expected)
+
     def test_all_expressions_draw_in_bounds_without_text(self):
         expressions = set()
         for emotion in EMOTIONS:
             for time_s, gaze, speaking in ((1, 0, False), (3.98, -1, True), (2.5, 1, False)):
                 display = Mock()
-                draw_visor(display, emotion, time_s, gaze=gaze, speaking=speaking)
+                draw_visor(display, emotion, time_s, gaze=gaze, elevation=-gaze, speaking=speaking)
                 if time_s == 1:
                     expressions.add(str(display.method_calls))
                 display.drawText.assert_not_called()

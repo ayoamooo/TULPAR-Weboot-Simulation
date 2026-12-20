@@ -32,7 +32,7 @@ from core.dialogue import (
 )
 from core.gestures import GestureMotion
 from core.head_motion import HeadMotion
-from core.visor import draw_visor
+from core.visor import draw_visor, status_light
 from core.microphone import VoskMicrophone, resolve_vosk_model_path
 from core.navigation import approach_command
 from core.pointing import (
@@ -109,6 +109,8 @@ class TulparController:
         self.range_sensor = self.robot.getDevice("front range sensor")
         self.speaker = self.robot.getDevice("speaker")
         self.face = self.robot.getDevice("face display")
+        self.chest_light = self.robot.getDevice("chest light")
+        self.last_light = None
         self.camera = self.robot.getDevice("robot camera")
         self.scene_target_nodes = {
             target_id: self.robot.getFromDef(target["def_name"])
@@ -462,17 +464,25 @@ class TulparController:
         self.emotion = emotion
         if time_s is None:
             time_s = self.robot.getTime()
-        # Only look at a registered target in a recent camera frame.
+        # A deliberate glance leads the neck. Navigation follows fresh camera pixels.
         pixel = self.latest_recognition.get(self.active_target_id)
-        gaze = 0.0
+        gaze, elevation = self.head_motion.eye_lead(time_s)
         if (pixel and self.action == "approach" and self.last_recognition_time is not None
                 and time_s - self.last_recognition_time <= MAX_RECOGNITION_AGE):
-            gaze = 2 * pixel[0] / self.camera.getWidth() - 1
+            # Camera right is the viewer's left on the outward-facing panel.
+            gaze = 1 - 2 * pixel[0] / self.camera.getWidth()
+            elevation = 2 * pixel[1] / self.camera.getHeight() - 1
         draw_visor(self.face, emotion, time_s,
-                   speaking=bool(self.last_speaker_playback_state), gaze=gaze)
+                   speaking=bool(self.last_speaker_playback_state), gaze=gaze, elevation=elevation)
         self.last_face_frame_time = time_s
 
     def update_face_animation(self):
+        light = status_light(locked=self.emergency_stop, action=self.action,
+                             pending=self.dialogue_pending_epoch is not None,
+                             speaking=bool(self.last_speaker_playback_state))
+        if light != self.last_light:
+            self.chest_light.set(int(light))
+            self.last_light = light
         now = self.robot.getTime()
         if now - self.last_face_frame_time >= 0.06:
             self.draw_face(self.emotion, now)

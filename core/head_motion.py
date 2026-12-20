@@ -26,6 +26,13 @@ class HeadMotion:
         self.gesture = None
         self.aim = (self.AIM[direction], now + 3.5)
 
+    def eye_lead(self, now):
+        """Aim the eyes first, then ease them back as the neck catches up."""
+        if self.aim is None or now >= self.aim[1]:
+            return 0., 0.
+        return tuple(max(-1., min(1., (goal - angle) / limit))
+                     for goal, angle, limit in zip(self.aim[0], self.angles, self.LIMITS))
+
     def sample(self, now, emotion, *, speaking=False, waving=False, locked=False,
                navigating=False, bearing=None, thinking=False):
         if not math.isfinite(now):

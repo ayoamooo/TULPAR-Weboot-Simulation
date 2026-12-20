@@ -6,6 +6,19 @@ from core.head_motion import HeadMotion
 
 
 class HeadMotionTests(unittest.TestCase):
+    def test_eyes_lead_the_neck_and_settle_without_a_jump(self):
+        for direction, axis, sign in (("left", 0, 1), ("right", 0, -1),
+                                      ("down", 1, 1), ("up", 1, -1)):
+            head = HeadMotion()
+            head.look(direction, 0)
+            self.assertGreater(head.eye_lead(0)[axis] * sign, .85)
+            for tick in range(55):
+                head.sample(tick * .032, "neutral")
+            self.assertLess(abs(head.eye_lead(1.76)[axis]), .005)
+            self.assertEqual(head.eye_lead(4.), (0., 0.))
+            head.sample(4.032, "neutral", locked=True)
+            self.assertEqual(head.eye_lead(4.032), (0., 0.))
+
     def test_explicit_actions_and_safety_gate(self):
         for phrase, expected in (
             ("wave with your left hand", "wave_left"), ("wave your right arm", "wave_right"),

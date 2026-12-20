@@ -12,9 +12,19 @@ The overlay shows the active destination and registered objects in view.
 
 The interactive world opens on a three-quarter portrait of TULPAR. Press `C` for
 a wider view of the room and `V` to hide or restore the interface. The visor
-shows nine expressions. Its gaze follows the active target when the camera has
-a fresh recognition. The animated speech indicator follows Webots playback status.
-It does not measure audio amplitude or phoneme timing.
+shows nine expressions. The eyes lead the head when it turns and follow the
+destination when the camera has a fresh recognition. The mouth moves during
+Webots speech playback without analysing audio amplitude or phoneme timing.
+
+The chest ring shows the current controller state. Red means the emergency stop
+is latched. Green indicates navigation or search, amber indicates a pending
+dialogue response, violet indicates speech playback and cyan is the idle colour.
+The ring gives priority to the emergency stop and navigation while the robot talks.
+
+To change the robot's appearance, edit the material palette and profiles in
+[`tools/build_shells.py`](tools/build_shells.py), then run `python tools/build_shells.py`.
+The generated visual parts are checked in. The physical links, sensors,
+status light and display remain in [`TULPAR.proto`](protos/TULPAR.proto).
 
 The head has a yaw joint and a pitch joint. The camera and display travel
 with it. Each hand can rotate at the wrist independently of its shoulder.
