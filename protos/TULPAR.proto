@@ -207,7 +207,7 @@ Robot {
                     }
                   ]
                 }
-                Camera { translation 0.126 0 0.09 name "robot camera" width 640 height 480 fieldOfView 1.95 recognition Recognition { } }
+                Camera { translation 0.126 0 0.09 name "robot camera" width 640 height 480 fieldOfView 1.95 zoom Zoom { minFieldOfView 1.2 maxFieldOfView 1.95 } recognition Recognition { } }
               ]
               boundingObject Box { size 0.210 0.278 0.18 }
               physics Physics { density -1 mass 0.32 }

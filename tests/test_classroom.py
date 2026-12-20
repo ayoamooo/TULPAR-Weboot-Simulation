@@ -2,10 +2,10 @@
 
 import json
 import math
-from pathlib import Path
-from queue import Queue
 import re
 import unittest
+from pathlib import Path
+from queue import Queue
 from unittest.mock import MagicMock, patch
 
 from core.classroom import Classroom, Request, encode_camera, heading_from_lines
@@ -20,7 +20,13 @@ from core.classroom_map import (
     read_furniture,
     steering,
 )
-from core.classroom_plan import Plan, destination, direct_plan, infer_plan, validated_proposal
+from core.classroom_plan import (
+    Plan,
+    destination,
+    direct_plan,
+    infer_plan,
+    validated_proposal,
+)
 from core.command_policy import parse_spoken_command
 from core.dialogue import DialogueError
 from core.range_safety import RangeSafetyMonitor
@@ -86,8 +92,8 @@ class NavigationTests(unittest.TestCase):
         self.assertFalse(scan_obstacles(scan, (0, 0), math.pi / 2, 2, hits))
 
     def test_turn_in_place_and_yaw_wrap(self):
-        l, r, e = steering((0, 0), 0, (-1, 0))
-        self.assertEqual(l + r, 0)
+        left, right, _ = steering((0, 0), 0, (-1, 0))
+        self.assertEqual(left + right, 0)
         self.assertLess(abs(steering((0, 0), -math.pi + 0.01, (-1, 0.01))[2]), 0.03)
 
 
@@ -250,6 +256,45 @@ class TaskTests(unittest.TestCase):
         room.cancel()
         room.handle("resume")
         self.assertFalse(room.drive.key)
+
+    def test_zoom_restored_on_cancel_and_camera_request(self):
+        c, room = self.c, self.room
+        c.camera.getFov.return_value = 1.95
+        c.camera.getWidth.return_value = c.camera.getHeight.return_value = 1
+        c.camera.getImage.return_value = bytes(4)
+        room.accept(Plan(("inspect_slide",)), "read the slide")
+        c.camera.setFov.assert_called_with(1.40)
+        room.cancel()
+        c.camera.setFov.assert_called_with(1.95)
+        room.accept(Plan(("inspect_slide",)), "read the slide")
+        c.robot.getTime.return_value = 2.5
+        c.latest_recognition = {"scene-screen": (320, 240)}
+        c.last_recognition_time = 2
+        room.update()
+        job = c.dialogue_requests.get_nowait()
+        self.assertTrue(job.slide)
+        c.camera.setFov.assert_called_with(1.95)
+        room.receive(job, Plan(response="Read it", heading="Vibrations"))
+        room.handle("yes please")
+        self.assertEqual(c.dialogue_requests.get_nowait().explain, "Vibrations")
+        self.assertFalse(room.drive.key)
+        self.assertEqual(c.dialogue_history, [])
+
+    def test_unseen_screen_cannot_report_a_title(self):
+        self.room.accept(Plan(("inspect_slide",)), "read the slide")
+        self.c.robot.getTime.return_value = 3.0
+        self.c.latest_recognition = {}
+        self.room.update()
+        self.c.stop.assert_called_once_with("classroom_screen", announce=False)
+        self.assertTrue(self.c.dialogue_requests.empty())
+
+    def test_no_drive_without_permission_and_no_late_yes(self):
+        self.room.handle("What are we studying today?")
+        self.assertFalse(self.room.drive.key)
+        self.assertEqual(self.room.proposed, ("go_screen", "inspect_slide"))
+        self.c.robot.getTime.return_value = 60.0
+        self.room.handle("yes")
+        self.assertFalse(self.room.drive.key)
 
     def test_resume_preserves_inspection_question(self):
         question = "Go to the screen and tell me what is on it"
