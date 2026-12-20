@@ -117,7 +117,7 @@ class Classroom:
         self.c = c
         self.drive = ClassroomDrive(c.robot)
         self.last_place = None
-        self.saved = ()
+        self.saved = None
         self.reset()
 
     def reset(self):
@@ -134,10 +134,11 @@ class Classroom:
 
     def cancel(self, *, remember=False):
         c = self.c
-        if remember and self.current:
-            self.saved = (self.current, *self.queue)
+        if remember and (self.current or self.queue):
+            steps = (self.current, *self.queue) if self.current else tuple(self.queue)
+            self.saved = (Plan(steps), self.question)
         elif not remember:
-            self.saved = ()
+            self.saved = None
         self.reset()
         c.tracks(0, 0)
         c.action = c.target = c.active_target_id = None
@@ -301,6 +302,10 @@ class Classroom:
                 )
                 return
         self.clarify = ""
+        if re.search(r"\b(?:and|then) (?:not|don't|do not)$", phrase):
+            self.cancel(remember=True)
+            c.say("I heard an unfinished instruction. Can you repeat the whole request?")
+            return
         if phrase in (
             "pause",
             "hold on",
@@ -322,9 +327,9 @@ class Classroom:
             "carry on",
         ):
             if self.saved:
-                plan = Plan(self.saved)
-                self.saved = ()
-                self.accept(plan, text)
+                plan, original = self.saved
+                self.saved = None
+                self.accept(plan, original)
             else:
                 c.say("I don't have a suspended task.")
             return
@@ -459,6 +464,7 @@ class Classroom:
                 "classroom_route", "arrived", target_id=self.last_place, replans=self.drive.replans
             )
             self.drive.cancel()
+            self.current = None
             self.wait_until = now + 0.32
         if c.action or now < self.wait_until:
             return

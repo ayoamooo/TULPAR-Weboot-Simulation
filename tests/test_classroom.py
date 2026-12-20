@@ -243,13 +243,27 @@ class TaskTests(unittest.TestCase):
         room.handle("Go to the board and wave")
         room.handle("hold on")
         self.assertFalse(room.drive.key)
-        self.assertEqual(room.saved, ("go_board", "wave"))
+        self.assertEqual(room.saved[0].steps, ("go_board", "wave"))
         room.handle("resume")
         self.assertEqual(room.drive.key, "board")
         self.assertEqual(room.queue, ["wave"])
         room.cancel()
         room.handle("resume")
         self.assertFalse(room.drive.key)
+
+    def test_resume_preserves_inspection_question(self):
+        question = "Go to the screen and tell me what is on it"
+        self.room.handle(question)
+        self.room.handle("hold on")
+        self.room.handle("resume")
+        self.assertEqual(self.room.question, question)
+        self.assertEqual(self.room.queue, ["inspect"])
+
+    def test_unfinished_negation_never_becomes_a_gesture(self):
+        self.room.handle("Go to the first desk by the window and not")
+        self.assertFalse(self.room.drive.key)
+        self.assertTrue(self.c.dialogue_requests.empty())
+        self.assertIn("repeat", self.c.say.call_args.args[0])
 
     def test_proposed_motion_expires_or_requires_yes(self):
         room = self.room

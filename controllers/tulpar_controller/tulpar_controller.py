@@ -546,7 +546,7 @@ class TulparController:
     def stop(self, reason="command", *, announce=True):
         if self.aktobe:
             self.room.reset()
-            self.room.saved = ()
+            self.room.saved = None
         self.clarify_until = None
         self.cancel_pending_dialogue()
         if hasattr(self, "head_motion"):
