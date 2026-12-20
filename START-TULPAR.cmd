@@ -21,4 +21,6 @@ if /I "%TULPAR_LLM_BACKEND%"=="ollama" if not defined TULPAR_OLLAMA_URL (
     powershell.exe -NoProfile -WindowStyle Hidden -Command "try { Invoke-RestMethod 'http://127.0.0.1:11434/api/version' -TimeoutSec 2 -ErrorAction Stop | Out-Null } catch { Start-Process -FilePath 'ollama.exe' -ArgumentList 'serve' -WindowStyle Hidden }"
   )
 )
-start "" /D "%WEBOTS_HOME%" "%TULPAR_WEBOTS%" --mode=realtime "%~dp0worlds\tulpar_demo.wbt"
+set "TULPAR_WORLD=tulpar_demo.wbt"
+if /I "%~1"=="aktobe" set "TULPAR_WORLD=tulpar_aktobe.wbt"
+start "" /D "%WEBOTS_HOME%" "%TULPAR_WEBOTS%" --mode=realtime "%~dp0worlds\%TULPAR_WORLD%"

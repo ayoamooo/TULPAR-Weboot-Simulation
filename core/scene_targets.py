@@ -42,6 +42,23 @@ SCENE_TARGETS = {
 }
 
 
+LAB_TARGETS = frozenset(SCENE_TARGETS)
+SCENE_TARGETS.update({
+    "scene-screen": {
+        "def_name": "CLASS_SCREEN", "model": "scene-screen", "spoken_name": "screen",
+        "aliases": ("screen", "display", "lecture screen", "interactive screen"),
+    },
+    "scene-board": {
+        "def_name": "CLASS_BOARD", "model": "scene-board", "spoken_name": "board",
+        "aliases": ("board", "whiteboard", "blackboard", "white board", "teaching board"),
+    },
+    "scene-desk": {
+        "def_name": "CLASS_DESK", "model": "scene-desk", "spoken_name": "teacher's desk",
+        "aliases": ("desk", "teacher desk", "teachers desk", "teacher's desk", "lectern"),
+    },
+})
+CLASSROOM_TARGETS = frozenset(SCENE_TARGETS) - LAB_TARGETS
+
 TARGET_ALIASES = {
     target_id: target["aliases"] for target_id, target in SCENE_TARGETS.items()
 }
@@ -58,6 +75,9 @@ APPROACH_HALF_EXTENTS_XY = {
     "target-B": (0.15, 0.15),
     "scene-bench": (0.625, 0.225),
     "scene-plant": (0.23, 0.23),
+    "scene-screen": (.33, 1.16),
+    "scene-board": (.25, .67),
+    "scene-desk": (.45, .92),
     "operator": (0.20, 0.20),
     "marker": (0.15, 0.15),
 }

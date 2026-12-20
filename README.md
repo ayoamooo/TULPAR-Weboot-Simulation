@@ -1,5 +1,10 @@
 # TULPAR interactive robot in Webots
 
+**[START-AKTOBE.cmd](START-AKTOBE.cmd)** opens the interactive [Heriot-Watt Aktobe classroom](docs/aktobe.md).
+Try “Go to the screen”, “Go to the board” or “Go to the desk”. Keys **8 / 9 / 0**
+issue the same requests. Press **C** for cameras, **V** for voice feedback and **T** for tabletop placement.
+The original lab, its trials and the optional showcase are still available separately.
+
 Open **START-TULPAR.cmd** on Windows for live English speech. The default world is
 [worlds/tulpar_demo.wbt](worlds/tulpar_demo.wbt). Follow the [voice setup](docs/voice-setup.md)
 for Vosk, WebRTC VAD, Webots R2025a and a local Ollama or llama.cpp server.

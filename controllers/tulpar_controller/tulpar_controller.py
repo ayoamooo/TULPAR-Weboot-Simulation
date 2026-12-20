@@ -57,7 +57,7 @@ from core.voice_feedback import (
     format_recent_transcript,
     should_suppress_during_robot_speech,
 )
-from core.viewpoint import look_at_orientation, portrait_view
+from core.viewpoint import AKTOBE_VIEWS, classroom_follow, look_at_orientation, portrait_view
 
 
 TIME_STEP = 32
@@ -71,11 +71,19 @@ TABLETOP_START = [-2.45, -1.65, 0.575]
 
 
 class TulparController:
+    aktobe = False
+    floor_start = FLOOR_START
+    tabletop_start = TABLETOP_START
+
     def __init__(self):
         self.robot = Supervisor()
+        self.aktobe = self.robot.getFromDef("AKTOBE_CLASSROOM") is not None
+        if self.aktobe:
+            self.floor_start = [1.21, 0.0, 0.07]
+            self.tabletop_start = [2.65, -2.33, 0.85]
         self.session_id = uuid4().hex
         self.evaluation = None
-        self.evaluation_profile = os.environ.get("TULPAR_EVALUATION", "").strip()
+        self.evaluation_profile = "" if self.aktobe else os.environ.get("TULPAR_EVALUATION", "").strip()
         self.keyboard = Keyboard()
         self.keyboard.enable(TIME_STEP)
         self.last_keyboard_key = -1
@@ -154,7 +162,7 @@ class TulparController:
         # The controller starts in floor mode, so its first pose must be the
         # floor pose too. The saved world model is laid out for the tabletop
         # demonstration; synchronise the physical state before enabling motion.
-        self.translation_field.setSFVec3f(FLOOR_START)
+        self.translation_field.setSFVec3f(self.floor_start)
         self.rotation_field.setSFRotation([0.0, 0.0, 1.0, 0.0])
         self.self_node.resetPhysics()
         self.emergency_stop = False
@@ -190,7 +198,9 @@ class TulparController:
         self.capture_dir = Path(os.environ["TULPAR_CAPTURE_DIR"]) if os.environ.get("TULPAR_CAPTURE_DIR") else None
         if self.capture_dir:
             self.capture_dir.mkdir(parents=True, exist_ok=True)
-        self.auto_demo = os.environ.get("TULPAR_AUTO_DEMO") == "1" or self.robot.getWorldPath().endswith("tulpar_showcase.wbt")
+        self.auto_demo = not self.aktobe and (
+            os.environ.get("TULPAR_AUTO_DEMO") == "1" or self.robot.getWorldPath().endswith("tulpar_showcase.wbt")
+        )
         if self.auto_demo and self.capture_dir is None:
             self.capture_dir = PROJECT_ROOT / "logs" / "showcase"
             self.capture_dir.mkdir(parents=True, exist_ok=True)
@@ -256,7 +266,7 @@ class TulparController:
                 reason="No Vosk model path is configured and the project-local model is unavailable",
             )
         self.draw_face("neutral")
-        self.set_camera_view("side" if self.auto_demo or self.evaluation else "portrait")
+        self.set_camera_view("side" if self.auto_demo or self.evaluation or self.aktobe else "portrait")
         if not self.evaluation:
             self.say(
                 "TULPAR is ready. Please speak."
@@ -267,6 +277,8 @@ class TulparController:
             )
         self.log("startup", "ready")
         self.showcase = Showcase(self)
+        if self.aktobe:
+            self.showcase.overlay_visible = False
         if self.auto_demo:
             self.showcase.start(record=True)
 
@@ -278,7 +290,9 @@ class TulparController:
                 return
             epoch, transcript, history, scene_state = request
             try:
-                result = generate_local_interaction(transcript, history, scene_state=scene_state)
+                result = generate_local_interaction(
+                    transcript, history, scene_state=scene_state, classroom=self.aktobe
+                )
                 self.dialogue_results.put(("ok", epoch, transcript, result))
             except DialogueError as error:
                 self.dialogue_results.put(("error", epoch, transcript, str(error)))
@@ -408,7 +422,11 @@ class TulparController:
             raise ValueError(f"unknown camera view: {view}")
         self.camera_view = view
         self.viewpoint_fov.setSFFloat(0.9 if view == "portrait" else self.room_fov)
-        if view == "side":
+        if self.aktobe and view in AKTOBE_VIEWS:
+            position, target, up, fov = AKTOBE_VIEWS[view]
+            self.viewpoint_fov.setSFFloat(fov)
+            self._apply_viewpoint(position, target, up)
+        elif view == "side":
             # Side-on to the X-axis route: robot, operator, floor markers, and
             # the separate tabletop setup remain visible in one composition.
             position, target, up = (2.8, -5.2, 3.0), (-0.35, -0.1, 0.55), (0.0, 0.0, 1.0)
@@ -435,6 +453,9 @@ class TulparController:
         x, y, z = self.gps.getValues()
         yaw = self.imu.getRollPitchYaw()[2]
         if not all(math.isfinite(value) for value in (x, y, z, yaw)):
+            return
+        if self.aktobe:
+            self._apply_viewpoint(*classroom_follow((x, y, z), yaw, self.camera_view == "portrait"))
             return
         if self.camera_view == "portrait":
             self._apply_viewpoint(*portrait_view((x, y, z), yaw))
@@ -607,6 +628,9 @@ class TulparController:
             else None
         )
         self.action = "approach"
+        if self.aktobe and self.camera_view == "side":
+            # The front camera looks away from the screen and desk.
+            self.set_camera_view("robot")
         self.approach_started_at = self.robot.getTime()
         self.approach_motion_started = False
         self.pending_movement_response_start = (
@@ -644,7 +668,7 @@ class TulparController:
             self.log("object_request", "rejected_missing_scene_node", target_id=result.target_id)
             return
         if rejection in {"intent_not_explicit", "intent_target_mismatch"}:
-            self.say("Which object do you mean? Please name the marker, bench, or potted plant.")
+            self.say("Which object do you mean? Please name a visible target.")
             self.log("object_request", rejection, target_id=result.target_id)
             return
         if rejection in {"rejected_tabletop", "rejected_emergency_stop"}:
@@ -756,6 +780,9 @@ class TulparController:
 
     def detected_operator_target(self):
         """Use camera visibility as a gate before reading the simulated pose."""
+        if self.operator_node is None:
+            self.say("There is no simulated operator in this room.")
+            return None
         now = self.robot.getTime()
         if (
             self.last_recognition_time is None
@@ -984,13 +1011,15 @@ class TulparController:
                 return
             self.stop("mode_change", announce=False)
             if requested_mode == "tabletop":
-                self.translation_field.setSFVec3f(TABLETOP_START)
+                self.translation_field.setSFVec3f(self.tabletop_start)
                 self.mode = "tabletop"
             else:
-                self.translation_field.setSFVec3f(FLOOR_START)
+                self.translation_field.setSFVec3f(self.floor_start)
                 self.mode = "floor"
             self.rotation_field.setSFRotation([0.0, 0.0, 1.0, 0.0])
             self.self_node.resetPhysics()
+            if self.aktobe:
+                self.set_camera_view("portrait" if self.mode == "tabletop" else "side")
             self.set_emotion("neutral")
             self.say(f"{self.mode} mode selected.")
             self.log("mode", "changed")
@@ -1111,7 +1140,7 @@ class TulparController:
             duration_s=float(row["duration_s"]),
         )
 
-    def dispatch_spoken_text(self, text):
+    def dispatch_spoken_text(self, text, *, keyboard=False):
         """Handle Stop directly; route other speech through policy and local intent."""
         addressed_text = strip_conversation_wake_word(text)
         command_text = addressed_text if addressed_text is not None else text
@@ -1133,7 +1162,7 @@ class TulparController:
                 self, "robot_speech_suppression_duration_s", 0.0
             )
         )
-        if not getattr(self, "evaluation", None) and should_suppress_during_robot_speech(
+        if not keyboard and not getattr(self, "evaluation", None) and should_suppress_during_robot_speech(
             text, speech_guard_active, seconds_since_speech,
             last_utterance=getattr(self, "last_utterance", None),
         ):
@@ -1282,6 +1311,14 @@ class TulparController:
             self.log("object_search", "cancelled", reason="new_voice_command")
 
     def keyboard_command(self, key):
+        if self.aktobe:
+            # The operator, marker trials and prerecorded showcase belong to the lab.
+            if key in map(ord, "1234567BR"):
+                return
+            destinations = {ord("8"): "screen", ord("9"): "board", ord("0"): "desk"}
+            if key in destinations:
+                self.dispatch_spoken_text("go to the " + destinations[key], keyboard=True)
+                return
         mapping = {
             ord("1"): "operator", ord("2"): "marker", ord("S"): "stop", ord("G"): "greet",
             ord("T"): "mode", ord("E"): "emergency", ord("H"): "happy", ord("A"): "angry",

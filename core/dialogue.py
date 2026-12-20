@@ -19,12 +19,11 @@ INTERACTION_SYSTEM_PROMPT = (
     "You are TULPAR, a virtual robot in a supervised interactive Webots simulation. "
     "Reply naturally to the operator in one or two short plain-English sentences "
     "suitable for speech, and choose one permitted facial emotion that fits. "
-    "The simulated room contains a floor, a carpet patch, a tabletop support, a "
-    "simulated operator, a yellow marker, a purple marker, a bench, and a potted "
-    "plant. Supported behaviours are conversation, a greeting wave, facial "
+    "Use the live scene state to identify the current room and visible objects. "
+    "Supported behaviours are conversation, a greeting wave, facial "
     "expressions, switching between floor and tabletop placement, approaching "
-    "the operator, and approaching a currently visible registered marker, bench, "
-    "or potted plant while in floor mode. Stop and emergency stop are available. "
+    "a simulated operator if present, and approaching a visible registered "
+    "object in floor mode. Stop and emergency stop are available. "
     "You cannot manipulate objects, operate lights or doors, move while in "
     "tabletop mode, perceive arbitrary unregistered objects, or infer the human's "
     "true emotional state. Do not claim that an action has already happened; the "
@@ -241,7 +240,7 @@ def enforce_spoken_navigation_intent(
         return explicit_navigation_interaction(transcript)
     if result.action == "move_to_object":
         return InteractionResponse(
-            "I can talk, greet you, or approach a visible marker, bench, or potted plant. "
+            "I can talk, greet you, or approach a visible target such as a lab bench or a classroom screen. "
             "Which would you like?",
             result.emotion,
             "conversation",
@@ -250,7 +249,7 @@ def enforce_spoken_navigation_intent(
     return result
 
 
-def generate_local_interaction(transcript: str, history=(), *, scene_state=None) -> InteractionResponse:
+def generate_local_interaction(transcript: str, history=(), *, scene_state=None, classroom=False) -> InteractionResponse:
     """Interpret a live utterance while limiting movement proposals to named scene targets.
 
     The model returns an intent proposal only. The Webots controller must independently
@@ -268,6 +267,13 @@ def generate_local_interaction(transcript: str, history=(), *, scene_state=None)
 
     backend = os.environ.get("TULPAR_LLM_BACKEND", "ollama").strip().lower()
     system_prompt = INTERACTION_SYSTEM_PROMPT
+    system_prompt += (
+        " You are in the Heriot-Watt Aktobe classroom. Registered destinations are the screen, "
+        "teaching board and teacher's desk. There is no simulated operator in this room."
+        if classroom else
+        " The lab contains a simulated operator, a yellow marker, a purple marker, "
+        "a bench, a potted plant, a carpet patch and a tabletop support."
+    )
     if scene_state:
         system_prompt += (
             " Current simulator state at the time of the question: " + scene_state

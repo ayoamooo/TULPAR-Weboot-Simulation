@@ -2,7 +2,7 @@ from pathlib import Path
 import re
 import unittest
 
-from core.scene_targets import SCENE_TARGETS
+from core.scene_targets import LAB_TARGETS, SCENE_TARGETS
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,7 +12,8 @@ class WorldPhysicsTests(unittest.TestCase):
     def test_registered_navigation_targets_exist_in_the_world(self):
         world = (ROOT / "worlds" / "tulpar_demo.wbt").read_text(encoding="utf-8")
 
-        for target_id, target in SCENE_TARGETS.items():
+        for target_id in LAB_TARGETS:
+            target = SCENE_TARGETS[target_id]
             with self.subTest(target_id=target_id):
                 self.assertRegex(world, rf"\bDEF\s+{re.escape(target['def_name'])}\s+Solid\s*\{{")
                 target_block = re.search(

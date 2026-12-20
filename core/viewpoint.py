@@ -8,6 +8,27 @@ import math
 Vector3 = tuple[float, float, float]
 Rotation = tuple[float, float, float, float]
 
+# Position, aim, up vector and horizontal field of view, all inside the room.
+AKTOBE_VIEWS = {
+    "side": ((3.68, 1.06, 1.37), (-1.66, -.88, .99), (0, 0, 1), 1.69),
+    "overview": ((-4.39, -.46, 1.63), (3.42, .04, 1.34), (0, 0, 1), 1.49),
+    "overhead": ((1.69, 0, 2.86), (1.69, 0, 0), (1, 0, 0), 1.87),
+}
+
+
+def classroom_follow(position: Vector3, yaw: float, close: bool) -> tuple[Vector3, Vector3]:
+    """Keep the camera inside the walls and above the furniture."""
+    x, y, z = position
+    angle = yaw - .32 if close else yaw + 2.87
+    arm = 1.74 if close else 2.04
+    cx = min(3.81, max(-3.88, x + arm * math.cos(angle)))
+    cy = min(3.14, max(-3.21, y + arm * math.sin(angle)))
+    height = max(1.04, z + .76) if close else z + 1.59
+    aim_z = z + (.20 if close else .34)
+    horizontal = math.hypot(cx - x, cy - y)
+    height = max(height, aim_z + math.sqrt(max(0, 1.81**2 - horizontal**2)))
+    return (cx, cy, height), (x, y, aim_z)
+
 
 def portrait_view(position: Vector3, yaw: float) -> tuple[Vector3, Vector3]:
     """Keep the three-quarter view inside the room as the chassis turns.
