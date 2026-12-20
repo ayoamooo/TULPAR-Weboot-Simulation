@@ -220,6 +220,17 @@ Robot {
     }
     # The sonar stays on the chassis even when the head turns.
     DistanceSensor { translation 0.205 0 0.22 name "front range sensor" type "sonar" lookupTable [ 0 0 0, 1.5 1.5 0 ] aperture 0.28 }
+    Lidar {
+      translation 0.215 0 0.115
+      name "aisle lidar"
+      horizontalResolution 181
+      fieldOfView 3.14159
+      verticalFieldOfView 0.01
+      numberOfLayers 1
+      near 0.01
+      minRange 0.025
+      maxRange 4
+    }
     Speaker { name "speaker" }
     GPS { name "gps" }
     InertialUnit { name "imu" }

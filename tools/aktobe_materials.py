@@ -69,8 +69,11 @@ def finishes():
     # Bake soft contact shade under the stationary banks of furniture.
     shade = Image.new("L", (w, h))
     d = ImageDraw.Draw(shade)
-    for x in (.65, -.64, -1.93, -3.22):
-        for y in (-1.72, 1.72):
+    from sys import path
+    path.insert(0, str(OUT.parents[1]))
+    from core.classroom_map import ROWS, BANKS
+    for x in ROWS:
+        for y in BANKS:
             u, v = (x+4.7)*w/9.4, (3.65-y)*h/7.3
             d.rectangle((u-114, v-150, u+50, v+150), 43)
     d.rectangle((1120, 833, 1280, 1116), 45)

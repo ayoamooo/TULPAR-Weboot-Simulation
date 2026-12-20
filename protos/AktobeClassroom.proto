@@ -199,12 +199,12 @@ PROTO AktobeClassroom [
       Pose { translation 3.836 3.46 0.45 children [ Shape { castShadows FALSE appearance USE MAT_dee5e9 geometry Box { size 0.048 0.045 0.565 } } ] }
       Pose { translation 3.899 3.46 0.45 children [ Shape { castShadows FALSE appearance USE MAT_dee5e9 geometry Box { size 0.048 0.045 0.565 } } ] }
       Pose { translation 3.962 3.46 0.45 children [ Shape { castShadows FALSE appearance USE MAT_dee5e9 geometry Box { size 0.048 0.045 0.565 } } ] }
-      Pose { translation 3.12 -3.59 1.185 children [ Shape { appearance USE MAT_17232f geometry Box { size 1.26 0.12 2.37 } } ] }
-      Pose { translation 3.12 -3.51 1.145 children [ Shape { appearance DEF MAT_9b7758 PBRAppearance { baseColor 0.607843 0.466667 0.345098 metalness 0 roughness .64 } geometry Box { size 1.13 0.05 2.29 } } ] }
-      Pose { translation 3.12 -3.481 1.145 rotation 0 0.707107 0.707107 3.141593 children [ Shape { castShadows FALSE appearance PBRAppearance { baseColorMap ImageTexture { url [ "aktobe/oak.jpg" ] filtering 4 } roughness .85 metalness 0  } geometry Plane { size 1.13 2.29 } } ] }
-      Pose { translation 3.43 -3.47 1.54 children [ Shape { appearance USE MAT_17232f geometry Box { size 0.316 0.035 1.07 } } ] }
-      Pose { translation 3.43 -3.446 1.54 children [ Shape { appearance DEF MAT_86a7b7 PBRAppearance { baseColor 0.52549 0.654902 0.717647 metalness 0 roughness .64 } geometry Box { size 0.25 0.023 1.006 } } ] }
-      Pose { translation 2.78 -3.426 1.04 children [ Shape { appearance DEF MAT_a4b1bb PBRAppearance { baseColor 0.643137 0.694118 0.733333 metalness 0.45 roughness .64 } geometry Box { size 0.215 0.084 0.034 } } ] }
+      Pose { translation 1.6 -3.59 1.185 children [ Shape { appearance USE MAT_17232f geometry Box { size 1.26 0.12 2.37 } } ] }
+      Pose { translation 1.6 -3.51 1.145 children [ Shape { appearance DEF MAT_9b7758 PBRAppearance { baseColor 0.607843 0.466667 0.345098 metalness 0 roughness .64 } geometry Box { size 1.13 0.05 2.29 } } ] }
+      Pose { translation 1.6 -3.481 1.145 rotation 0 0.707107 0.707107 3.141593 children [ Shape { castShadows FALSE appearance PBRAppearance { baseColorMap ImageTexture { url [ "aktobe/oak.jpg" ] filtering 4 } roughness .85 metalness 0  } geometry Plane { size 1.13 2.29 } } ] }
+      Pose { translation 1.91 -3.47 1.54 children [ Shape { appearance USE MAT_17232f geometry Box { size 0.316 0.035 1.07 } } ] }
+      Pose { translation 1.91 -3.446 1.54 children [ Shape { appearance DEF MAT_86a7b7 PBRAppearance { baseColor 0.52549 0.654902 0.717647 metalness 0 roughness .64 } geometry Box { size 0.25 0.023 1.006 } } ] }
+      Pose { translation 1.26 -3.426 1.04 children [ Shape { appearance DEF MAT_a4b1bb PBRAppearance { baseColor 0.643137 0.694118 0.733333 metalness 0.45 roughness .64 } geometry Box { size 0.215 0.084 0.034 } } ] }
       Pose { translation -3.95 -3.614 3.073 children [ Shape { appearance DEF MAT_6b8a9b PBRAppearance { baseColor 0.419608 0.541176 0.607843 metalness 0 roughness .64 } geometry Box { size 0.68 0.05 0.277 } } ] }
       Pose { translation -3.95 -3.577 2.968 children [ Shape { castShadows FALSE appearance DEF MAT_b5ccda PBRAppearance { baseColor 0.709804 0.8 0.854902 metalness 0 roughness .64 } geometry Box { size 0.656 0.032 0.013 } } ] }
       Pose { translation -3.95 -3.577 2.994 children [ Shape { castShadows FALSE appearance USE MAT_b5ccda geometry Box { size 0.656 0.032 0.013 } } ] }
@@ -249,7 +249,7 @@ PROTO AktobeClassroom [
       Pose { translation 0 3.54 0.45 children [ Box { size 1.89 0.14 0.575 } ] }
       Pose { translation 3.08 3.455 0.878 children [ Box { size 2.83 0.3 0.06 } ] }
       Pose { translation 3.08 3.54 0.45 children [ Box { size 1.89 0.14 0.575 } ] }
-      Pose { translation 3.12 -3.59 1.185 children [ Box { size 1.26 0.12 2.37 } ] }
+      Pose { translation 1.6 -3.59 1.185 children [ Box { size 1.26 0.12 2.37 } ] }
       Pose { translation 4.647 0 1.665 children [ Box { size 0.095 3.05 3.33 } ] }
     ] }
   }

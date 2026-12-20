@@ -188,12 +188,12 @@ def room():
             box((x+k*.063,3.46,.45),(.048,.045,.565),"dee5e9",shadow=False)
 
     # The entrance is inferred on the side opposite the windows.
-    box((3.12,-3.59,1.185),(1.26,.12,2.37),INK,solid=True)
-    box((3.12,-3.51,1.145),(1.13,.05,2.29),"9b7758")
-    panel((3.12,-3.481,1.145),(1.13,2.29),"oak.jpg","0 0.707107 0.707107 3.141593")
-    box((3.43,-3.47,1.54),(.316,.035,1.07),INK)
-    box((3.43,-3.446,1.54),(.25,.023,1.006),"86a7b7")
-    box((2.78,-3.426,1.04),(.215,.084,.034),SILVER)
+    box((1.6,-3.59,1.185),(1.26,.12,2.37),INK,solid=True)
+    box((1.6,-3.51,1.145),(1.13,.05,2.29),"9b7758")
+    panel((1.6,-3.481,1.145),(1.13,2.29),"oak.jpg","0 0.707107 0.707107 3.141593")
+    box((1.91,-3.47,1.54),(.316,.035,1.07),INK)
+    box((1.91,-3.446,1.54),(.25,.023,1.006),"86a7b7")
+    box((1.26,-3.426,1.04),(.215,.084,.034),SILVER)
     for x in (-3.95,1.96):
         box((x,-3.614,3.073),(.68,.05,.277),"6b8a9b")
         for k in range(9):
@@ -285,12 +285,13 @@ def library():
     for z, w in ((.06,1.18),(2.157,1.26),(2.213,1.17),(2.262,.98),(2.304,.72)):
         box((.065,0,z),(.692,w,.065),RED)
     collision((.32,0,1.14),(.175,1.16,2.28))
-    save("AktobeLibrary")
+    target("Library","shelf","0.68 0.05 0.11")
 
 
 def world():
     from sys import path
     path.insert(0, str(ROOT))
+    from core.classroom_map import ROWS, BANKS
     from core.viewpoint import look_at_orientation, AKTOBE_VIEWS
     pos, aim, up, fov = AKTOBE_VIEWS["side"]
     imports = ['EXTERNPROTO "../protos/TULPAR.proto"']
@@ -326,16 +327,16 @@ DEF AKTOBE_CLASSROOM AktobeClassroom {{}}
 DEF CLASS_SCREEN AktobeScreen {{ translation 4.12 0 0 }}
 DEF CLASS_BOARD AktobeBoard {{ translation 4.055 2.14 0 }}
 DEF CLASS_DESK AktobeLectern {{ translation 2.65 -2.33 0 }}
-AktobeLibrary {{ translation -4.42 -2.922 0 }}
+DEF CLASS_LIBRARY AktobeLibrary {{ translation -4.42 -2.922 0 }}
 """]
-    for row, x in enumerate((.65,-.64,-1.93,-3.22)):
-        for side, y in enumerate((-1.72,1.72)):
+    for row, x in enumerate(ROWS):
+        for side, y in enumerate(BANKS):
             name = f"{row+1}{'LR'[side]}"
-            lines.append(f'AktobeDesk {{ name "Desk {name}" translation {fmt((x,y,0))} }}')
+            lines.append(f'DEF DESK_{name} AktobeDesk {{ name "Desk {name}" translation {fmt((x,y,0))} }}')
             for i, dy in enumerate((-.439,.439)):
                 offset = ((row*5+side*2+i*3)%7-3)
                 xyz = (x-.52+.018*offset,y+dy,0)
-                lines.append(f'AktobeChair {{ name "Chair {name}-{i+1}" translation {fmt(xyz)} rotation 0 0 1 {offset*.041:.3f} }}')
+                lines.append(f'DEF CHAIR_{name}_{i+1} AktobeChair {{ name "Chair {name}-{i+1}" translation {fmt(xyz)} rotation 0 0 1 {offset*.041:.3f} }}')
             if row != side+1:
                 # Unoccupied workstations, with a few books and pens left on the desks.
                 box((x-.022,y+.41,.769),(.289,.213,.024),BLUE if row%2 else "a95838","0 0 1 .1")

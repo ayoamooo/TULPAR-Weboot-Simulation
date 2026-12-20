@@ -38,47 +38,47 @@ DEF AKTOBE_CLASSROOM AktobeClassroom {}
 DEF CLASS_SCREEN AktobeScreen { translation 4.12 0 0 }
 DEF CLASS_BOARD AktobeBoard { translation 4.055 2.14 0 }
 DEF CLASS_DESK AktobeLectern { translation 2.65 -2.33 0 }
-AktobeLibrary { translation -4.42 -2.922 0 }
-AktobeDesk { name "Desk 1L" translation 0.65 -1.72 0 }
-AktobeChair { name "Chair 1L-1" translation 0.076 -2.159 0 rotation 0 0 1 -0.123 }
-AktobeChair { name "Chair 1L-2" translation 0.13 -1.281 0 rotation 0 0 1 0.000 }
-AktobeDesk { name "Desk 1R" translation 0.65 1.72 0 }
-AktobeChair { name "Chair 1R-1" translation 0.112 1.281 0 rotation 0 0 1 -0.041 }
-AktobeChair { name "Chair 1R-2" translation 0.166 2.159 0 rotation 0 0 1 0.082 }
-AktobeDesk { name "Desk 2L" translation -0.64 -1.72 0 }
-AktobeChair { name "Chair 2L-1" translation -1.124 -2.159 0 rotation 0 0 1 0.082 }
-AktobeChair { name "Chair 2L-2" translation -1.196 -1.281 0 rotation 0 0 1 -0.082 }
-AktobeDesk { name "Desk 2R" translation -0.64 1.72 0 }
-AktobeChair { name "Chair 2R-1" translation -1.214 1.281 0 rotation 0 0 1 -0.123 }
-AktobeChair { name "Chair 2R-2" translation -1.16 2.159 0 rotation 0 0 1 0.000 }
-AktobeDesk { name "Desk 3L" translation -1.93 -1.72 0 }
-AktobeChair { name "Chair 3L-1" translation -2.45 -2.159 0 rotation 0 0 1 0.000 }
-AktobeChair { name "Chair 3L-2" translation -2.396 -1.281 0 rotation 0 0 1 0.123 }
-AktobeDesk { name "Desk 3R" translation -1.93 1.72 0 }
-AktobeChair { name "Chair 3R-1" translation -2.414 1.281 0 rotation 0 0 1 0.082 }
-AktobeChair { name "Chair 3R-2" translation -2.486 2.159 0 rotation 0 0 1 -0.082 }
-AktobeDesk { name "Desk 4L" translation -3.22 -1.72 0 }
-AktobeChair { name "Chair 4L-1" translation -3.776 -2.159 0 rotation 0 0 1 -0.082 }
-AktobeChair { name "Chair 4L-2" translation -3.722 -1.281 0 rotation 0 0 1 0.041 }
-AktobeDesk { name "Desk 4R" translation -3.22 1.72 0 }
-AktobeChair { name "Chair 4R-1" translation -3.74 1.281 0 rotation 0 0 1 0.000 }
-AktobeChair { name "Chair 4R-2" translation -3.686 2.159 0 rotation 0 0 1 0.123 }
+DEF CLASS_LIBRARY AktobeLibrary { translation -4.42 -2.922 0 }
+DEF DESK_1L AktobeDesk { name "Desk 1L" translation 0.65 -1.72 0 }
+DEF CHAIR_1L_1 AktobeChair { name "Chair 1L-1" translation 0.076 -2.159 0 rotation 0 0 1 -0.123 }
+DEF CHAIR_1L_2 AktobeChair { name "Chair 1L-2" translation 0.13 -1.281 0 rotation 0 0 1 0.000 }
+DEF DESK_1R AktobeDesk { name "Desk 1R" translation 0.65 1.72 0 }
+DEF CHAIR_1R_1 AktobeChair { name "Chair 1R-1" translation 0.112 1.281 0 rotation 0 0 1 -0.041 }
+DEF CHAIR_1R_2 AktobeChair { name "Chair 1R-2" translation 0.166 2.159 0 rotation 0 0 1 0.082 }
+DEF DESK_2L AktobeDesk { name "Desk 2L" translation -0.52 -1.72 0 }
+DEF CHAIR_2L_1 AktobeChair { name "Chair 2L-1" translation -1.004 -2.159 0 rotation 0 0 1 0.082 }
+DEF CHAIR_2L_2 AktobeChair { name "Chair 2L-2" translation -1.076 -1.281 0 rotation 0 0 1 -0.082 }
+DEF DESK_2R AktobeDesk { name "Desk 2R" translation -0.52 1.72 0 }
+DEF CHAIR_2R_1 AktobeChair { name "Chair 2R-1" translation -1.094 1.281 0 rotation 0 0 1 -0.123 }
+DEF CHAIR_2R_2 AktobeChair { name "Chair 2R-2" translation -1.04 2.159 0 rotation 0 0 1 0.000 }
+DEF DESK_3L AktobeDesk { name "Desk 3L" translation -1.69 -1.72 0 }
+DEF CHAIR_3L_1 AktobeChair { name "Chair 3L-1" translation -2.21 -2.159 0 rotation 0 0 1 0.000 }
+DEF CHAIR_3L_2 AktobeChair { name "Chair 3L-2" translation -2.156 -1.281 0 rotation 0 0 1 0.123 }
+DEF DESK_3R AktobeDesk { name "Desk 3R" translation -1.69 1.72 0 }
+DEF CHAIR_3R_1 AktobeChair { name "Chair 3R-1" translation -2.174 1.281 0 rotation 0 0 1 0.082 }
+DEF CHAIR_3R_2 AktobeChair { name "Chair 3R-2" translation -2.246 2.159 0 rotation 0 0 1 -0.082 }
+DEF DESK_4L AktobeDesk { name "Desk 4L" translation -2.86 -1.72 0 }
+DEF CHAIR_4L_1 AktobeChair { name "Chair 4L-1" translation -3.416 -2.159 0 rotation 0 0 1 -0.082 }
+DEF CHAIR_4L_2 AktobeChair { name "Chair 4L-2" translation -3.362 -1.281 0 rotation 0 0 1 0.041 }
+DEF DESK_4R AktobeDesk { name "Desk 4R" translation -2.86 1.72 0 }
+DEF CHAIR_4R_1 AktobeChair { name "Chair 4R-1" translation -3.38 1.281 0 rotation 0 0 1 0.000 }
+DEF CHAIR_4R_2 AktobeChair { name "Chair 4R-2" translation -3.326 2.159 0 rotation 0 0 1 0.123 }
 Pose { translation 0.628 -1.31 0.769 rotation 0 0 1 .1 children [ Shape { appearance DEF MAT_a95838 PBRAppearance { baseColor 0.662745 0.345098 0.219608 metalness 0 roughness .64 } geometry Box { size 0.289 0.213 0.024 } } ] }
 Pose { translation 0.628 -1.31 0.783 rotation 0 0 1 .1 children [ Shape { appearance DEF MAT_f3ebd9 PBRAppearance { baseColor 0.952941 0.921569 0.85098 metalness 0 roughness .64 } geometry Box { size 0.274 0.196 0.005 } } ] }
 Pose { translation 0.625 -1.481 0.763 rotation 0 1 0 1.570796 children [ Shape { appearance DEF MAT_17232f PBRAppearance { baseColor 0.0901961 0.137255 0.184314 metalness 0 roughness .64 } geometry Cylinder { radius 0.006 height 0.158 subdivision 16 } } ] }
 Pose { translation 0.628 2.13 0.769 rotation 0 0 1 .1 children [ Shape { appearance USE MAT_a95838 geometry Box { size 0.289 0.213 0.024 } } ] }
 Pose { translation 0.628 2.13 0.783 rotation 0 0 1 .1 children [ Shape { appearance USE MAT_f3ebd9 geometry Box { size 0.274 0.196 0.005 } } ] }
 Pose { translation 0.625 1.959 0.763 rotation 0 1 0 1.570796 children [ Shape { appearance USE MAT_17232f geometry Cylinder { radius 0.006 height 0.158 subdivision 16 } } ] }
-Pose { translation -0.662 2.13 0.769 rotation 0 0 1 .1 children [ Shape { appearance DEF MAT_183655 PBRAppearance { baseColor 0.0941176 0.211765 0.333333 metalness 0 roughness .64 } geometry Box { size 0.289 0.213 0.024 } } ] }
-Pose { translation -0.662 2.13 0.783 rotation 0 0 1 .1 children [ Shape { appearance USE MAT_f3ebd9 geometry Box { size 0.274 0.196 0.005 } } ] }
-Pose { translation -0.665 1.959 0.763 rotation 0 1 0 1.570796 children [ Shape { appearance USE MAT_17232f geometry Cylinder { radius 0.006 height 0.158 subdivision 16 } } ] }
-Pose { translation -1.952 -1.31 0.769 rotation 0 0 1 .1 children [ Shape { appearance USE MAT_a95838 geometry Box { size 0.289 0.213 0.024 } } ] }
-Pose { translation -1.952 -1.31 0.783 rotation 0 0 1 .1 children [ Shape { appearance USE MAT_f3ebd9 geometry Box { size 0.274 0.196 0.005 } } ] }
-Pose { translation -1.955 -1.481 0.763 rotation 0 1 0 1.570796 children [ Shape { appearance USE MAT_17232f geometry Cylinder { radius 0.006 height 0.158 subdivision 16 } } ] }
-Pose { translation -3.242 -1.31 0.769 rotation 0 0 1 .1 children [ Shape { appearance USE MAT_183655 geometry Box { size 0.289 0.213 0.024 } } ] }
-Pose { translation -3.242 -1.31 0.783 rotation 0 0 1 .1 children [ Shape { appearance USE MAT_f3ebd9 geometry Box { size 0.274 0.196 0.005 } } ] }
-Pose { translation -3.245 -1.481 0.763 rotation 0 1 0 1.570796 children [ Shape { appearance USE MAT_17232f geometry Cylinder { radius 0.006 height 0.158 subdivision 16 } } ] }
-Pose { translation -3.242 2.13 0.769 rotation 0 0 1 .1 children [ Shape { appearance USE MAT_183655 geometry Box { size 0.289 0.213 0.024 } } ] }
-Pose { translation -3.242 2.13 0.783 rotation 0 0 1 .1 children [ Shape { appearance USE MAT_f3ebd9 geometry Box { size 0.274 0.196 0.005 } } ] }
-Pose { translation -3.245 1.959 0.763 rotation 0 1 0 1.570796 children [ Shape { appearance USE MAT_17232f geometry Cylinder { radius 0.006 height 0.158 subdivision 16 } } ] }
+Pose { translation -0.542 2.13 0.769 rotation 0 0 1 .1 children [ Shape { appearance DEF MAT_183655 PBRAppearance { baseColor 0.0941176 0.211765 0.333333 metalness 0 roughness .64 } geometry Box { size 0.289 0.213 0.024 } } ] }
+Pose { translation -0.542 2.13 0.783 rotation 0 0 1 .1 children [ Shape { appearance USE MAT_f3ebd9 geometry Box { size 0.274 0.196 0.005 } } ] }
+Pose { translation -0.545 1.959 0.763 rotation 0 1 0 1.570796 children [ Shape { appearance USE MAT_17232f geometry Cylinder { radius 0.006 height 0.158 subdivision 16 } } ] }
+Pose { translation -1.712 -1.31 0.769 rotation 0 0 1 .1 children [ Shape { appearance USE MAT_a95838 geometry Box { size 0.289 0.213 0.024 } } ] }
+Pose { translation -1.712 -1.31 0.783 rotation 0 0 1 .1 children [ Shape { appearance USE MAT_f3ebd9 geometry Box { size 0.274 0.196 0.005 } } ] }
+Pose { translation -1.715 -1.481 0.763 rotation 0 1 0 1.570796 children [ Shape { appearance USE MAT_17232f geometry Cylinder { radius 0.006 height 0.158 subdivision 16 } } ] }
+Pose { translation -2.882 -1.31 0.769 rotation 0 0 1 .1 children [ Shape { appearance USE MAT_183655 geometry Box { size 0.289 0.213 0.024 } } ] }
+Pose { translation -2.882 -1.31 0.783 rotation 0 0 1 .1 children [ Shape { appearance USE MAT_f3ebd9 geometry Box { size 0.274 0.196 0.005 } } ] }
+Pose { translation -2.885 -1.481 0.763 rotation 0 1 0 1.570796 children [ Shape { appearance USE MAT_17232f geometry Cylinder { radius 0.006 height 0.158 subdivision 16 } } ] }
+Pose { translation -2.882 2.13 0.769 rotation 0 0 1 .1 children [ Shape { appearance USE MAT_183655 geometry Box { size 0.289 0.213 0.024 } } ] }
+Pose { translation -2.882 2.13 0.783 rotation 0 0 1 .1 children [ Shape { appearance USE MAT_f3ebd9 geometry Box { size 0.274 0.196 0.005 } } ] }
+Pose { translation -2.885 1.959 0.763 rotation 0 1 0 1.570796 children [ Shape { appearance USE MAT_17232f geometry Cylinder { radius 0.006 height 0.158 subdivision 16 } } ] }
 TULPAR { translation 1.21 0 .07 }

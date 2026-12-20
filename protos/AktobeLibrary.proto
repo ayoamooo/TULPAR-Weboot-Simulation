@@ -7,6 +7,7 @@ PROTO AktobeLibrary [
   Solid {
     translation IS translation
     name IS name
+    model "scene-shelf" recognitionColors [ 0.68 0.05 0.11 ]
     children [
       Pose { translation 0 0 1.055 children [ Shape { appearance DEF MAT_ba1429 PBRAppearance { baseColor 0.729412 0.0784314 0.160784 metalness 0 roughness .64 } geometry Box { size 0.5 1.12 2.11 } } ] }
       Pose { translation 0.256 0 1.032 children [ Shape { appearance DEF MAT_4c2f36 PBRAppearance { baseColor 0.298039 0.184314 0.211765 metalness 0 roughness .64 } geometry Box { size 0.017 0.95 1.786 } } ] }
