@@ -6,6 +6,10 @@ followed by “Go there and wave”, or “Go to the second desk by the window a
 The controller uses a live furniture map, lidar and sonar. Say “Hold on” and “Resume”
 to suspend and continue a task. **S** cancels it. Press **C** for cameras, **V** for
 voice feedback and **T** for tabletop placement. See the [design sources](docs/classroom-references.md).
+Press **J** for the live, read-only instruments. Ask “What are we studying today?”,
+confirm the proposed trip and ask “Can you explain that?” after TULPAR reads the slide.
+Move a chair in Webots, wait a second and ask “What changed in the room?”.
+The [development plan](docs/embodied-plan.md) links each feature to D1.
 The original lab, its trials and the optional showcase are still available separately.
 
 Open **START-TULPAR.cmd** on Windows for live English speech. The default world is

@@ -24,3 +24,23 @@ An operator can ask what the class is studying. TULPAR identifies a plausible so
 - Supervisor coordinates are privileged simulator data. The camera is the virtual robot's camera. A synthetic tone label cannot establish a person's feelings. Navigation remains bounded to known places and actions, with sonar, lidar, emergency stop and tabletop interlocks.
 - Keep the controller thread responsible for all Webots calls. Model workers may only return validated plans or observations. Discard stale responses after cancellation. A sensor or model failure must never authorise new travel.
 - Each change gets unit tests, a Webots smoke check when applicable, a separate Git commit and CI verification. Report checks still outstanding. See [current controls](aktobe.md), [design sources](classroom-references.md) and [D1 protocol](d1-evaluation.md).
+
+## First integration checkpoint
+
+Stages 1–3 have a working implementation. Stage 4 has a playback-triggered nod. The body twin, broader speech comparison and formal evaluation remain open.
+
+In a disposable Webots copy we moved CHAIR_1L_1 from (0.076, −2.159) to (−1.30, −0.39) metres. The instrument panel measured 2.24 m. TULPAR rounded this to 2.2 m in speech, identified the centre aisle and recalled the prior desk. The first wide-angle OCR attempt misread the title. A second run using camera zoom read “Gravitation” and restored the original field of view. An explanation followed a separate question.
+
+In a subsequent smoke check, Windows SAPI generated seven phrases in memory. The VAD and Vosk decoder delivered all seven expected transcripts after normalising case and punctuation. The test fed completed recognition results to the controller between utterances. It checked the live read-only endpoint, the 181 lidar samples, six joints and camera image. Stop interrupted the final approach before the queued wave. Confirmation followed the controller stop command by 0.096 simulated seconds in that single case. This excludes speech recognition latency and cannot establish a general response-time result.
+
+To repeat the checks, use the following inputs in order after moving the chair. Wait until speech finishes between turns. Send Stop during motion.
+
+1. What changed in the room?
+2. Where was it before?
+3. What are we studying today?
+4. Yes please.
+5. Can you explain that?
+6. Go to the back of the room and wave.
+7. Stop.
+
+The standalone interactive replay uses a separate text-driven synthetic run in which the robot completed the wave. The replay contains numerical samples and simulated camera images, with no speech track. It is not the seven-phrase Stop run.

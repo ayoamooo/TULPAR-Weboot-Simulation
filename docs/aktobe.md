@@ -16,6 +16,46 @@ with no scripted actions and the text overlay hidden.
 | Switch to tabletop mode | T | Toggle between the desk and the starting point in the aisle |
 | Change the external view | C | Cycle through the front, rear, overhead, follow and portrait views |
 | Show voice feedback | V | Toggle speech, status and recognised targets |
+| Open text console | K | Send an English request locally |
+| Toggle instruments | J | Start a read-only browser view or shut down its local server |
+
+## Exploring a lesson
+
+Ask “What are we studying today?” and wait for the question before answering
+“Yes please”. TULPAR approaches the screen, checks for a recent screen recognition,
+zooms the simulated camera from 1.95 to 1.40 radians, captures a frame and restores
+the field of view. Windows English OCR reads the heading. If it cannot read one,
+this task reports uncertainty. Reading errors are still possible.
+
+After a successful reading, try “Can you explain that?”. The local language model
+receives the heading as data and produces an explanation. It cannot issue a movement
+from this call. The first detected speech playback can trigger a nod. The offer to
+explain expires after 25 simulated seconds. A direct follow-up can refer to the
+reading for 120 simulated seconds. Stop cancels pending work and restores the camera.
+
+## Spatial memory and instruments
+
+Drag a chair partway into the aisle in Webots. Wait about one simulated second,
+then ask “What moved?”, “Where was it before?” and “How far did it move?”.
+TULPAR compares the mapped furniture coordinates with stable earlier positions.
+It records a displacement of at least 12 cm once the object settles for 0.5 s.
+The last 12 changes stay in memory for this session. The distance is the straight
+line between positions. Rotations alone and objects outside the registry are not tracked.
+
+Press **J** inside Webots to open the instruments in the default browser.
+Drag the map to rotate it, select **Plan** for a top view and toggle **Lidar**
+to separate registered geometry from current range samples. The orange line marks
+the latest displacement. Joint angles are sensor readings. The map uses box
+envelopes and schematic heights. A pale beam endpoint is a lidar measurement.
+The sonar saturates at 1.5 m. The route length follows the current waypoints.
+
+The controller serves an unguessable, session-specific path on 127.0.0.1.
+The page receives a downsampled virtual camera feed, numerical readings and
+fixed labels, never audio, utterances or OCR output. It cannot send commands.
+Updates are capped at 8 Hz for instruments and approximately 3 Hz for frames.
+The last sample remains visible if the simulation pauses. Closing a browser tab
+does not stop the feed. Press **J** again in Webots to stop it or exit Webots.
+The separate D1 lab never starts this server.
 
 ## Conversation and control
 
