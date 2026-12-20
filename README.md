@@ -1,8 +1,11 @@
 # TULPAR interactive robot in Webots
 
 **[START-AKTOBE.cmd](START-AKTOBE.cmd)** opens the interactive [Heriot-Watt Aktobe classroom](docs/aktobe.md).
-Try “Go to the screen”, “Go to the board” or “Go to the desk”. Keys **8 / 9 / 0**
-issue the same requests. Press **C** for cameras, **V** for voice feedback and **T** for tabletop placement.
+Speak in English or press **K** inside the 3D view to type. Try “Where is the red bookshelf?”
+followed by “Go there and wave”, or “Go to the second desk by the window and nod”.
+The controller uses a live furniture map, lidar and sonar. Say “Hold on” and “Resume”
+to suspend and continue a task. **S** cancels it. Press **C** for cameras, **V** for
+voice feedback and **T** for tabletop placement. See the [design sources](docs/classroom-references.md).
 The original lab, its trials and the optional showcase are still available separately.
 
 Open **START-TULPAR.cmd** on Windows for live English speech. The default world is

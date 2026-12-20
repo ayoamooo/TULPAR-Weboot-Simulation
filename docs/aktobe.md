@@ -17,13 +17,55 @@ with no scripted actions and the text overlay hidden.
 | Change the external view | C | Cycle through the front, rear, overhead, follow and portrait views |
 | Show voice feedback | V | Toggle speech, status and recognised targets |
 
-The camera checks for a registered Webots recognition object before the controller
-reads its simulated position. A missing target triggers a bounded turn to search.
-The controller steers directly and keeps a stopping margin based on the object's
-footprint. It can stop for an obstruction but does not plan detours between desks.
-Use the floor start for a clear path to each destination. Driving is disabled
-on the tabletop. The simulated pointing operator, marker trials and scripted
-showcase remain in the [lab](../worlds/tulpar_demo.wbt).
+## Conversation and control
+
+Press **K** to open the optional text window (Python with Tk support). Enter sends a
+request through the same dispatcher as recognised speech. Escape stops the task
+in the text window. The microphone remains available. Keep Webots running while typing.
+
+Try these as separate turns. Each movement starts from the current pose.
+
+| English request | Expected behaviour |
+| --- | --- |
+| Where is the red bookshelf? | Report direction relative to the chassis and straight-line distance on the map. |
+| Go there and wave | Navigate to the object just discussed, then wave. |
+| Go to a table | Ask for a row and side. Try "The second one", then "Window side". |
+| Go to the opposite desk and nod | Use the previous desk to resolve the opposite side. |
+| Take me to where the slides are shown and wave | The local model can propose the screen. Confirm the spoken plan with "yes" or decline with "no". |
+| Hold on | Halt the current task and retain its remaining steps. |
+| Resume | Plan again from the current position and continue. |
+| Stop | Clear pending motion, confirmation and suspended work. Use emergency stop to latch the lock. |
+| Go to the screen and tell me what is on it | Approach, face the screen and inspect a new camera frame. |
+
+Use English. "Hold on" is preferable to a single short "Pause" with the small Vosk
+model. Wait for the robot to finish speaking before replying. Stop and emergency stop
+are prioritised during playback. Confirmation and clarification expire after 20 seconds
+of simulation time. Avoid fast-forward when speaking.
+
+Explicit instructions can compose up to five known actions without a model.
+Unresolved language goes to local Ollama or llama.cpp. The model can suggest
+skills, never wheel speeds. Inferred chassis movement needs verbal confirmation.
+A missing model limits free-form conversation. Familiar movements still work.
+The heading reader uses English Windows OCR on a PNG held in memory. If no
+heading is legible, the optional Ollama vision model can attempt a description.
+OCR and model outputs can be wrong. Neither output is treated as a command.
+
+## Navigation
+
+The room has 17 named destinations. Rows 1 to 4 run from the screen towards
+the back. Desks on the door side have L identifiers and those on the window
+side have R identifiers. These names stay fixed when the robot turns.
+The controller samples the simulated positions and orientations of 28 furniture
+nodes, GPS and IMU. This is privileged simulator information. Camera recognition
+provides the separate answer to "What can you see?".
+
+A* uses a 10 cm grid and padded furniture footprints. During travel the controller
+checks for changed furniture, projects unexpected lidar returns into temporary
+obstacles and stops for near sonar returns. The route has a retry limit and a
+progress timeout. A blocked destination may require a fresh request. A single
+scan plane can miss objects above or below it. Tracks stay locked in tabletop mode.
+The [lab](../worlds/tulpar_demo.wbt) retains its separate D1 trials and showcase.
+See [design references](classroom-references.md) for technical sources.
 
 ## Visual basis
 
@@ -49,10 +91,10 @@ The classroom uses static collision geometry and the existing TULPAR model.
 
 ## Verification
 
-Run `python -m unittest discover -s tests -q`. To repeat the interactive
-check, wait until the camera has recognised the targets, issue one navigation
-request, wait for the arrival response and press T twice before the next run.
-From the aisle start, the three synthetic English requests above passed the
-local Windows SAPI → VAD → Vosk → Webots check with Microsoft Zira and
-vosk-model-small-en-us-0.15. Each reached its stopping distance separately.
-This check does not measure microphone accuracy or general navigation success.
+Run `python -m unittest discover -s tests -q` from the project root.
+The classroom tests load the exported world and check routes to all registered
+destinations, interruptions, invalid proposals, sensor faults, map updates and
+camera handling. For a live routing check, order a trip to the back and drag a
+chair partway into the aisle in Webots. Expect a new route or a controlled stop.
+Try "Hold on", then "Resume". Verify that "Stop" also clears the saved task.
+The unit tests use simulated inputs and do not measure live microphone accuracy.
