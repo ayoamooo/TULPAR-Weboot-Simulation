@@ -272,7 +272,7 @@ class Showcase:
             (3, reply, .023, .875, .052, 0xFFFFFF),
             (4, heard, .023, .823, .047, 0x94FFFF),
             (5, "S  Stop     C  Camera     T  Placement     V  Interface"
-             + ("     K  Type" if getattr(c, "aktobe", False) else ""), .023, .945, .044, 0xFFFFFF),
+             + ("     K  Type     J  Instruments" if getattr(c, "aktobe", False) else ""), .023, .945, .044, 0xFFFFFF),
         ]
         for index, text, x, y, size, color in labels:
             c.robot.setLabel(index, text, x + .0008, y + .002, size, 0x061625, 0, "Arial")

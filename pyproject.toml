@@ -19,7 +19,7 @@ include = ["core*", "controllers*"]
 namespaces = true
 
 [tool.setuptools.package-data]
-core = ["read_slide.ps1"]
+core = ["read_slide.ps1", "instruments.html"]
 
 [tool.unittest]
 start-directory = "tests"

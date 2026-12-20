@@ -283,6 +283,8 @@ class TulparController:
             self.room = Classroom(self)
             from core.classroom_console import ClassroomConsole
             self.console = ClassroomConsole(self)
+            from core.telemetry import Instruments
+            self.instruments = Instruments()
             self.showcase.overlay_visible = False
         if self.auto_demo:
             self.showcase.start(record=True)
@@ -1348,6 +1350,16 @@ class TulparController:
 
     def keyboard_command(self, key):
         if self.aktobe:
+            if key == ord("J"):
+                try:
+                    if self.instruments.server:
+                        self.instruments.close()
+                    else:
+                        self.instruments.open(self)
+                except (OSError, RuntimeError, ValueError):
+                    self.instruments.close()
+                    self.log("instruments","unavailable")
+                return
             if key == ord("K"):
                 self.console.open()
                 return
@@ -1423,8 +1435,15 @@ class TulparController:
                 elif self.action == "search_target":
                     self.update_scene_target_search()
                 self.update_body_motion()
+                if self.aktobe and self.instruments.server:
+                    try:
+                        self.instruments.update(self)
+                    except (ValueError, TypeError, RuntimeError, DialogueError):
+                        self.instruments.close()
+                        self.log("instruments","disabled")
         finally:
             if self.aktobe:
+                self.instruments.close()
                 self.console.close()
             if self.voice_listener:
                 self.voice_listener.stop()

@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TULPAR · Classroom instruments</title>
+<style>
+:root{color-scheme:dark;--a:#67eed5;--b:#94aec6;--ink:#ebf4ff;--line:#27394c;--panel:#101c29;--orange:#ffac60}
+*{box-sizing:border-box}body{margin:0;background:#09121e;color:var(--ink);font:15px/1.4 'Segoe UI',Arial,sans-serif}
+main{max-width:1560px;margin:auto;padding:0 3vw 20px}header,.row,.controls,footer{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{height:86px;border-bottom:1px solid var(--line);margin-bottom:22px}.logo{display:flex;align-items:center;gap:12px;font-weight:700;font-size:21px;letter-spacing:4px}
+svg{width:39px;fill:var(--a)}small,.tag,button,footer,.metric,output{font:12px/1.5 Consolas,monospace;letter-spacing:.07em;text-transform:uppercase}
+small,.tag,footer{color:var(--b)}.logo small{border-left:1px solid var(--line);padding-left:20px;margin-left:8px}
+#status{color:var(--a)}#status.off{color:var(--orange)}.dot{width:7px;height:7px;border-radius:50%;display:inline-block;background:currentColor;margin-right:7px}
+.grid{display:grid;grid-template-columns:minmax(0,2.25fr) minmax(300px,1fr);gap:16px}
+.panel{border:1px solid var(--line);background:var(--panel);border-radius:13px;overflow:hidden}.pad{padding:18px 21px}
+h1,h2,p{margin:0}h1{font-weight:500;font-size:clamp(20px,2vw,30px);letter-spacing:-.04em}h2{font-weight:550;font-size:16px;letter-spacing:.01em}
+button{background:#142638;color:var(--b);padding:7px 12px;cursor:pointer;border-radius:6px;border:1px solid #344960}
+button:hover,button[aria-pressed=true]{color:var(--a);background:#143535;border-color:#36736e}
+.map{display:flex;flex-direction:column;background:radial-gradient(ellipse at 49% 45%,#142c3c,#0f1c2a 77%)}
+#map{width:100%;display:block;height:100%;position:absolute;inset:0;cursor:grab;touch-action:none}#map:active{cursor:grabbing}
+.viewport{position:relative;min-height:365px;flex:1;overflow:hidden}.keys{display:flex;gap:19px;align-items:center;flex-wrap:wrap;padding:10px 21px;color:var(--b);font-size:12px}
+.keys b{display:inline-block;margin-right:6px;vertical-align:middle;width:14px;height:2px;background:var(--a)}
+.keys b.points{height:4px;background:radial-gradient(circle,#a6d9ff 1px,transparent 2px) 0/5px 4px}
+.keys b.change{background:var(--orange)}.keys span:last-child{margin-left:auto}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);background:#101d2d}
+.stats div{padding:15px 20px}.stats div+div{border-left:1px solid var(--line)}.metric{display:block;font-size:19px;letter-spacing:0;text-transform:none}
+.stack{display:flex;flex-direction:column;gap:16px}.feed{position:relative;background:#09131f;aspect-ratio:4/3;margin:0 18px;overflow:hidden;border-radius:5px;display:grid;place-items:center}
+#photo{width:100%;display:block;position:absolute}.feed:after{content:"";width:18px;height:18px;position:absolute;background:linear-gradient(transparent 48%,#ffffffb0 48% 55%,transparent 55%),linear-gradient(90deg,transparent 48%,#ffffffb0 48% 55%,transparent 55%)}
+#detected{padding:11px 19px 15px;color:var(--b);font-size:13px}
+.joints{flex:1}#axes{display:grid;grid-template-columns:1fr 1fr;gap:13px 22px;margin-top:16px}.axis{display:grid;grid-template-columns:1fr auto;font-size:13px;gap:6px;color:#bfd1de}
+.axis output{letter-spacing:0;color:var(--a)}.bar{height:4px;background:#263849;grid-column:1/3;position:relative;border-radius:3px}
+.bar:before{content:"";width:1px;height:8px;position:absolute;left:50%;top:-2px;background:#65869c}.bar i{position:absolute;background:var(--a);height:4px}
+.bottom{display:grid;grid-template-columns:1.35fr 1fr 1fr;margin-top:16px}.bottom>section+section{border-left:1px solid var(--line)}
+.bottom p{margin-top:6px;font-size:15px;overflow-wrap:anywhere}.accent{color:var(--a)}#change{color:var(--orange)}
+footer{margin-top:18px;font-size:11px}.controls{margin:0 0 16px}input{flex:1;accent-color:var(--a);min-width:30px}[hidden]{display:none!important}
+@media(max-width:900px){main{padding:0 12px 16px}.grid{grid-template-columns:1fr}.stack{display:grid;grid-template-columns:1fr 1fr}.logo small,footer span+span{display:none}.bottom{grid-template-columns:1fr}.bottom>section+section{border:0;border-top:1px solid var(--line)}}
+@media(max-width:600px){.stack{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}.metric{font-size:16px}.viewport{min-height:300px}header{height:68px}.pad{padding:14px}.logo{letter-spacing:1px;font-size:17px}.keys{gap:8px}.keys span:last-child{display:none}button{padding:6px 8px}.row{gap:6px}}
+</style></head><body>
+<main><header><div class="logo"><svg viewBox="0 0 44 34" aria-hidden="true"><path d="M0 2h44l-6 7H26l-4 23-4-23H6zM6 13h9l1 6h-5zm23 0h9l-5 6h-5z"/></svg>TULPAR<small>Aktobe &nbsp; / &nbsp; Webots</small></div>
+<div class="row"><span class="tag" id="status" role="status">Connecting</span><output id="clock">—</output></div></header>
+<div class="controls" hidden id="playbar"><button id="play">Play</button><input type="range" id="scrub" aria-label="Simulation time" min="0" step="1"><output id="duration"></output></div>
+<div class="grid">
+<section class="panel map"><div class="row pad"><div><small>01 &nbsp; Spatial map</small><h1 id="task">Classroom</h1></div>
+<div class="row"><button id="tilt" aria-pressed="true">3D</button><button id="flat" aria-pressed="false">Plan</button><button id="scan" aria-pressed="true">Lidar</button></div></div>
+<div class="viewport"><canvas id="map" aria-label="Robot, simulated furniture, route and lidar returns"></canvas></div>
+<div class="keys"><span><b></b>Route</span><span><b class="points"></b>Lidar</span><span><b class="change"></b>Last change</span><span>Drag to rotate · Double-click to reset</span></div>
+<div class="stats"><div><small>Position · m</small><output class="metric" id="xy">—</output></div><div><small>Heading</small><output class="metric" id="yaw">—</output></div><div><small>Sonar</small><output class="metric" id="range">—</output></div><div><small>Route left</small><output class="metric" id="left">—</output></div></div></section>
+<aside class="stack">
+<section class="panel"><div class="row pad"><h2>Head camera</h2><small>Webots RGB</small></div><div class="feed"><small id="missing">No frame</small><img id="photo" hidden alt="Simulated camera"></div><div id="detected">Waiting for recognition</div></section>
+<section class="panel pad joints"><div class="row"><h2>Joint angles</h2><small>Measured</small></div><div id="axes"></div></section>
+</aside></div>
+<div class="panel bottom"><section class="pad"><small>02 &nbsp; Task queue</small><p class="accent" id="steps">—</p></section>
+<section class="pad"><small>03 &nbsp; Expression · speech</small><p id="face">—</p></section><section class="pad"><small>04 &nbsp; Spatial memory</small><p id="change">—</p></section></div>
+<footer><span>Simulation only &nbsp; / &nbsp; Supervisor map + robot sensors</span><span id="foot">Read only &nbsp; · &nbsp; J closes the feed in Webots</span></footer></main>
+<script>
+'use strict';
+const replay = null; // Embedded only in a synthetic QA export.
+const el=id=>document.getElementById(id), txt=(id,t)=>el(id).textContent=t;
+const canvas=el("map"), g=canvas.getContext("2d"), TAU=2*Math.PI;
+let angle=-.36, flat=false, scan=true, sample, dragging, last=0, image='';
+const names=['Neck yaw','Neck pitch','Left arm','Right arm','Left wrist','Right wrist'];
+names.forEach((name,i)=>el('axes').insertAdjacentHTML('beforeend','<div class="axis">'+name+'<output id="a'+i+'"></output><div class="bar"><i id="b'+i+'"></i></div></div>'));
+function draw(){
+ if(!sample)return;
+ const w=canvas.clientWidth,h=canvas.clientHeight,ratio=Math.min(devicePixelRatio||1,2);
+ canvas.width=w*ratio;canvas.height=h*ratio;g.scale(ratio,ratio);
+ const cos=Math.cos(angle),sin=Math.sin(angle),slope=flat?1:.64,up=flat?0:.78;
+ const scale=Math.min((w-34)/(9.5*Math.abs(cos)+7.5*Math.abs(sin)),(h-26)/((7.5*Math.abs(cos)+9.5*Math.abs(sin))*slope+up*1.25));
+ const project=([x,y,z=0])=>[w/2+scale*(x*cos-y*sin),h/2+scale*(up*.42-slope*(x*sin+y*cos)-up*z)];
+ function line(coords,color,width=1,fill=null){
+  g.beginPath();coords.map(project).forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));
+  if(fill){g.closePath();g.fillStyle=fill;g.fill()}if(color){g.strokeStyle=color;g.lineWidth=width;g.stroke()}
+ }
+ function disc(p,r,c){g.beginPath();g.arc(...project(p),r,0,TAU);g.fillStyle=c;g.fill()}
+ function label(p,t,c){const [x,y]=project(p);g.font='bold '+(w<510?10:12)+'px Segoe UI, sans-serif';g.textAlign='center';g.lineWidth=3;g.strokeStyle='#102031';g.strokeText(t,x,y);g.fillStyle=c;g.fillText(t,x,y)}
+ const rect=(x,y,a,b,z)=>[[x-a,y-b,z],[x+a,y-b,z],[x+a,y+b,z],[x-a,y+b,z]];
+ function box(x,y,a,b,base,z,top,side,edge){
+  const t=rect(x,y,a,b,z),d=rect(x,y,a,b,base);
+  if(!flat)for(let i=0;i<4;i++){let j=(i+1)%4;if(project(t[i])[0]<project(t[j])[0])line([t[i],t[j],d[j],d[i]],edge,.65,side)}
+  line(t,edge,.95,top)
+ }
+ line(rect(0,0,4.7,3.65,0),'#516d85',1.5,'#102535');
+ for(let i=-9;i<=9;i++)line([[i/2,-3.65],[i/2,3.65]],i%2?'#193346':'#224154',.8);
+ for(let i=-7;i<=7;i++)line([[-4.7,i/2],[4.7,i/2]],i%2?'#193346':'#224154',.8);
+ const data=sample,[x,y,yaw]=data.pose,valid=data.pose.every(Number.isFinite);
+ const arc=(dist,a)=>[x+.215*Math.cos(yaw)+dist*Math.cos(a),y+.215*Math.sin(yaw)+dist*Math.sin(a),.05];
+ if(valid){
+  if(scan)line([[x,y],...data.lidar.map((d,i)=>arc(d??4,yaw+Math.PI/2-i*Math.PI/180))],null,1,'#4dddb00e');
+  if(data.route.length){const route=[[x,y],...data.route];line(route,'#40eac631',8);line(route,'#62f0d4',2.4);data.route.forEach(p=>{disc(p,5,'#64f4d8');disc(p,2.6,'#11324a')})}
+ }
+ const moved=data.changes.at(-1);
+ if(moved){g.setLineDash([5,4]);line([moved.from,moved.to],'#ffac60',1.8);g.setLineDash([]);disc(moved.from,3,'#ffac60')}
+ const items=Object.entries(data.furniture).sort((a,b)=>project(a[1].slice(0,2))[1]-project(b[1].slice(0,2))[1]);
+ for(const [key,[cx,cy,a,b]] of items){
+  const chair=key.startsWith('chair'),desk=/^\d/.test(key)||key==='desk',changed=moved&&Math.hypot(cx-moved.to[0],cy-moved.to[1])<.02;
+  const z=chair?.43:desk?.73:key==='shelf'?1.55:1.15,top=changed?'#e79350':chair?'#38526b':desk?'#42617b':key==='shelf'?'#a75c5b':'#4d8194';
+  const edge=changed?'#ffc889':chair?'#63859d':'#8daec3';
+  if((desk||chair)&&!flat)for(let ax of [-1,1])for(let by of [-1,1])line([[cx+a*ax*.83,cy+b*by*.85,0],[cx+a*ax*.83,cy+b*by*.85,z]],'#54758e',1.6);
+  box(cx,cy,a,b,desk||chair?z-.09:0,z,top,changed?'#925024':'#243f56',edge);
+  if(chair&&!flat)box(cx-a*.86,cy,.033,b,.43,.79,top,'#263f54',edge);
+  if(!chair&&(!/^\d/.test(key)||w>500))label([cx,cy,z+.04],({screen:'Screen',desk:'Lectern',shelf:'Shelf',board:'Board'})[key]||key,'#def0ff')
+ }
+ if(valid){
+  if(scan)data.lidar.forEach((d,i)=>{if(d!=null)disc(arc(d,yaw+Math.PI/2-i*Math.PI/180),1.55,'#a1d9ff')});
+  const p=[x,y,.12],pos=project(p);
+  g.beginPath();g.ellipse(...pos,scale*.42,scale*.42*slope,0,0,TAU);g.strokeStyle='#54f3d7';g.lineWidth=1.5;g.stroke();
+  disc(p,Math.max(8,scale*.22),'#60efd5');
+  const local=(a,b)=>[x+a*Math.cos(yaw)-b*Math.sin(yaw),y+a*Math.sin(yaw)+b*Math.cos(yaw),.15];
+  line([local(.18,0),local(-.10,.13),local(-.04,0),local(-.10,-.13)],null,1,'#0b2939');
+  line([local(.28,0),local(.56,0)],'#73ffe1',2);
+ }
+}
+function render(d){
+ sample=d;last=performance.now();
+ const [x,y,yaw]=d.pose;
+ txt('task',d.state+(d.target?' · '+d.target:''));
+ txt('clock',d.time.toFixed(1)+' s');txt('xy',x==null||y==null?'—':x.toFixed(2)+' / '+y.toFixed(2));
+ txt('yaw',yaw==null?'—':Math.round(yaw*180/Math.PI)+'°');txt('range',d.range==null?'—':(d.range===1.5?'≥ ':'')+d.range.toFixed(2)+' m');
+ let path=0,prev=[x,y];for(const pt of d.route){path+=Math.hypot(pt[0]-prev[0],pt[1]-prev[1]);prev=pt}
+ txt('left',d.route.length?path.toFixed(2)+' m':'—');
+ txt('detected',d.view.length?'In view · '+d.view.join(', '):'No registered object in view');
+ if(d.image!==image){image=d.image;el('photo').hidden=!image;el('missing').hidden=!!image;if(image)el('photo').src='data:image/png;base64,'+image}
+ d.joints.forEach((v,i)=>{txt('a'+i,v==null?'—':v.toFixed(1)+'°');const bar=el('b'+i).style;const n=Math.min(50,50*Math.abs(v)/[29,12,95,95,90,90][i]);bar.left=(v<0?50-n:50)+'%';bar.width=n+'%'});
+ txt('steps',d.steps.join('  →  ')||(d.state==='Ready'?'Waiting for a request':d.state));
+ txt('face',d.mood[0].toUpperCase()+d.mood.slice(1)+'  ·  '+(d.speaking?'Playing speech':'Silent'));
+ const e=d.changes.at(-1);txt('change',e?e.name[0].toUpperCase()+e.name.slice(1)+' · '+e.distance.toFixed(2)+' m':'No furniture changes');
+ draw()
+}
+function view(plan){flat=plan;angle=plan?0:-.36;el('flat').setAttribute('aria-pressed',plan);el('tilt').setAttribute('aria-pressed',!plan);draw()}
+el('flat').onclick=()=>view(true);el('tilt').onclick=()=>view(false);el('scan').onclick=()=>{scan=!scan;el('scan').setAttribute('aria-pressed',scan);draw()};
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);dragging=[angle,e.clientX]};
+canvas.onpointermove=e=>{if(dragging){angle=dragging[0]+(e.clientX-dragging[1])*.008;draw()}};
+canvas.onlostpointercapture=()=>dragging=null;canvas.ondblclick=()=>view(flat);new ResizeObserver(draw).observe(canvas);
+if(replay){
+ txt('status','Synthetic replay');txt('foot','Recorded telemetry · No live microphone');el('playbar').hidden=false;
+ let idx=0,playing=false,stamp=0;const slider=el('scrub');slider.max=replay.length-1;
+ txt('duration',replay.at(-1).time.toFixed(1)+' s');
+ function seek(i){idx=i;slider.value=i;let j=i;while(j>0&&!replay[j].image)j--;render({...replay[i],image:replay[j].image})}
+ function toggle(){playing=!playing;txt('play',playing?'Pause':'Play');if(playing){if(idx===replay.length-1)seek(0);stamp=performance.now()-replay[idx].time*1000}}
+ slider.oninput=()=>{if(playing)toggle();seek(+slider.value)};el('play').onclick=toggle;
+ setInterval(()=>{if(!playing)return;let i=idx;while(i<replay.length-1&&replay[i+1].time*1000<=performance.now()-stamp)i++;if(i!==idx)seek(i);if(idx===replay.length-1)toggle()},40);
+ seek(Math.max(0,replay.findIndex(d=>d.route.length>1&&d.pose[0]<.65)))
+}else{
+ async function poll(){try{const r=await fetch('state',{cache:'no-store',signal:AbortSignal.timeout(1800)});if(r.ok){const data=await r.json();if(data.time!==sample?.time)render(data)}}catch{}finally{const stale=!last||performance.now()-last>2000;txt('status',stale?'Paused or offline':'● Live');el('status').classList.toggle('off',stale);setTimeout(poll,stale?950:125)}}poll()
+}
+</script></body></html>
