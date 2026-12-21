@@ -1,0 +1,279 @@
+"""Stage 4: common interaction events, measured onsets and recovery cues."""
+
+import importlib.util
+from pathlib import Path
+from queue import Queue
+import sys
+import types
+import unittest
+from unittest.mock import MagicMock, patch
+
+from core.gestures import GestureMotion
+from core.head_motion import HeadMotion
+from core.interaction import InteractionRecorder
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CONTROLLER_PATH = ROOT / "controllers" / "tulpar_controller" / "tulpar_controller.py"
+
+
+def load_controller_module():
+    webots_api = types.ModuleType("controller")
+    webots_api.Supervisor = object
+    webots_api.Keyboard = object
+    name = "_tulpar_controller_interaction_test"
+    spec = importlib.util.spec_from_file_location(name, CONTROLLER_PATH)
+    module = importlib.util.module_from_spec(spec)
+    with patch.dict(sys.modules, {"controller": webots_api}):
+        spec.loader.exec_module(module)
+    return module
+
+
+controller_module = load_controller_module()
+TulparController = controller_module.TulparController
+
+
+class RecorderTests(unittest.TestCase):
+    def test_dispatch_and_measured_onsets_stay_separate(self):
+        r = InteractionRecorder()
+        rest = (0.0, 0.0, 0.54, 0.54, 0.0, 0.0)
+        record = r.start("response", 2.0, 100.0, joints=rest, face_signature="neutral")
+        self.assertEqual(record["id"], 1)
+        r.dispatch("face", 2.0, 100.0, signature="neutral")
+        r.dispatch("gaze", 2.0, 100.0, joints=rest)
+        r.dispatch("arm", 2.0, 100.0, joints=rest)
+        r.dispatch("speech", 2.0, 100.0)
+        r.dispatch("movement", 2.0, 100.0)
+        # Writing the same frame again is not an onset.
+        self.assertIsNone(r.observe_face("neutral", 2.02, 100.02))
+        face = r.observe_face("happy|2.10", 2.10, 100.10)
+        self.assertEqual(face["channel"], "face")
+        self.assertAlmostEqual(face["latency_s"], 0.10)
+        self.assertAlmostEqual(face["wall_latency_s"], 0.10)
+        # Sub-threshold sensor noise is not movement.
+        quiet = (0.01, 0.0, 0.55, 0.54, 0.0, 0.0)
+        self.assertEqual(r.observe_joints(quiet, 2.12, 100.12), [])
+        moved = (0.06, 0.01, 0.60, 0.54, 0.05, 0.0)
+        events = r.observe_joints(moved, 2.14, 100.14)
+        self.assertEqual({event["channel"] for event in events}, {"gaze", "arm"})
+        self.assertEqual(events[0]["signal"], "joint_sensor")
+        self.assertIn("neck_yaw", {event.get("joint") for event in events})
+        self.assertIsNone(r.observe_speaker(False, 2.16, 100.16))
+        speech = r.observe_speaker(True, 2.20, 100.20)
+        self.assertEqual(speech["signal"], "speaker_playback")
+        self.assertIsNone(r.observe_motion(0.02, 2.22, 100.22))
+        motion = r.observe_motion(0.40, 2.30, 100.30)
+        self.assertEqual(motion["signal"], "wheel_sensor")
+        summary = r.finish(2.5, 100.5)
+        self.assertEqual(summary["kind"], "response")
+        self.assertAlmostEqual(summary["response_time_s"], 0.10)
+        self.assertAlmostEqual(summary["onset_spread_s"], 0.20)
+        self.assertTrue(summary["within_response_2s"])
+        self.assertTrue(summary["within_spread_0_25s"])
+        for channel in ("face", "gaze", "arm", "speech", "movement"):
+            self.assertTrue(summary["channels"][channel]["onset"])
+        self.assertIsNone(r.active)
+
+    def test_late_onset_after_expiry_and_history_bound(self):
+        r = InteractionRecorder(expire_s=1.0, max_recent=2)
+        r.start("response", 0.0, 10.0)
+        r.dispatch("speech", 0.0, 10.0)
+        self.assertIsNone(r.tick(0.5))
+        expired = r.tick(1.0)
+        self.assertEqual(expired["reason"], "expired")
+        self.assertIsNone(r.observe_speaker(True, 1.2, 10.2))
+        fresh = r.dispatch("speech", 1.1, 10.1)
+        self.assertEqual(fresh["id"], 2)
+        r.finish(1.5, 10.5)
+        for i in range(4):
+            r.start("response", 2.0 + i, 20.0 + i)
+            r.finish(3.0 + i, 21.0 + i)
+        self.assertEqual(len(r.recent), 2)
+        self.assertEqual(r.recent[-1]["interaction_id"], 6)
+
+    def test_dispatch_validation_and_snapshot_are_bounded(self):
+        r = InteractionRecorder()
+        with self.assertRaises(ValueError):
+            r.dispatch("unknown", 1.0, 1.0)
+        with self.assertRaises(ValueError):
+            InteractionRecorder(joint_onset_rad=0)
+        r.start("response", 1.0, 5.0)
+        r.dispatch("speech", 1.0, 5.0)
+        snap = r.snapshot()
+        self.assertEqual(snap["active"]["dispatch"], ["speech"])
+        self.assertEqual(snap["recent"], [])
+        self.assertEqual(set(snap), {"active", "recent"})
+
+
+def fake_controller():
+    c = TulparController.__new__(TulparController)
+    c.robot = types.SimpleNamespace(getTime=lambda: 10.0)
+    c.events = []
+    c.log = lambda *args, **kwargs: c.events.append((args, kwargs))
+    c.interaction = InteractionRecorder()
+    c.measured_joints = (0.0, 0.0, 0.54, 0.54, 0.0, 0.0)
+    c.display_signature = "neutral|9.90|0.00|0.00|0"
+    c.speaker = MagicMock()
+    c.speaker.isSpeaking.return_value = False
+    c.head_motion = HeadMotion()
+    c.gestures = GestureMotion()
+    c.action = None
+    c.emergency_stop = False
+    c.mode = "floor"
+    c.latest_recognition = {}
+    c.active_target_id = None
+    c.last_recognition_time = None
+    c.camera = MagicMock()
+    c.camera.getWidth.return_value = 640
+    c.camera.getHeight.return_value = 480
+    c.face = MagicMock()
+    c.last_face_frame_time = -1.0
+    c.last_utterance = None
+    c.last_robot_speech_time = None
+    c.last_speaker_playback_state = False
+    c.emotion = "neutral"
+    c.aktobe = False
+    return c
+
+
+class ControllerInteractionTests(unittest.TestCase):
+    @patch.object(controller_module, "draw_visor", lambda *args, **kwargs: None)
+    def test_response_shares_one_event_and_separates_dispatch_from_onset(self):
+        c = fake_controller()
+        c.say("Hello there.")
+        record = c.interaction.active
+        self.assertIsNotNone(record)
+        self.assertEqual(
+            set(record["dispatch"]), {"face", "arm", "gaze", "speech"}
+        )
+        self.assertEqual(record["onset"], {})
+        started = [kw for args, kw in c.events if args == ("interaction", "started")]
+        self.assertEqual(len(started), 1)
+        dispatched = [
+            kw for args, kw in c.events
+            if args == ("interaction_channel", "dispatched")
+        ]
+        self.assertEqual(
+            {kw["channel"] for kw in dispatched}, {"face", "arm", "gaze", "speech"}
+        )
+        # Later measured signals carry separate latencies.
+        c.robot.getTime = lambda: 10.12
+        c.draw_face("happy", 10.12)
+        c.robot.getTime = lambda: 10.14
+        c._observe_interaction(
+            "observe_joints", (0.08, 0.0, 0.62, 0.54, 0.0, 0.0), 10.14
+        )
+        c.robot.getTime = lambda: 10.20
+        c._observe_interaction("observe_speaker", True, 10.20)
+        onsets = [
+            kw for args, kw in c.events
+            if args == ("interaction_channel", "onset")
+        ]
+        by_channel = {kw["channel"]: kw for kw in onsets}
+        self.assertEqual(set(by_channel), {"face", "gaze", "arm", "speech"})
+        self.assertAlmostEqual(by_channel["face"]["latency_s"], 0.12)
+        self.assertAlmostEqual(by_channel["speech"]["latency_s"], 0.20)
+        summary = c.interaction.tick(10.5)
+        self.assertIsNone(summary)
+        summary = c.interaction.tick(16.1)
+        self.assertEqual(summary["reason"], "expired")
+        self.assertTrue(summary["within_response_2s"])
+        self.assertAlmostEqual(summary["onset_spread_s"], 0.08)
+
+    def test_new_emotion_supersedes_previous_interaction(self):
+        c = fake_controller()
+        c._interaction_dispatch("face", signature=c.display_signature)
+        first = c.interaction.active
+        c.robot.getTime = lambda: 10.4
+        c._interaction_dispatch("face", signature=c.display_signature)
+        second = c.interaction.active
+        self.assertNotEqual(first["id"], second["id"])
+        self.assertEqual(len(c.interaction.recent), 1)
+        self.assertEqual(c.interaction.recent[0]["reason"], "superseded")
+
+    def test_recovery_cue_and_neutral_return(self):
+        c = fake_controller()
+        c.set_emotion = MagicMock()
+        c.say = MagicMock()
+        c._interaction_dispatch = MagicMock()
+        c.recover("sensor_fault", "I lost a sensor reading. I've stopped.")
+        c.set_emotion.assert_called_once_with("surprised")
+        c.say.assert_called_once_with(
+            "I lost a sensor reading. I've stopped.", utterance_type="recovery"
+        )
+        self.assertEqual(c.head_motion.gesture[0], "shake")
+        self.assertEqual(c.recovery_emotion, "surprised")
+        self.assertEqual(c.recovery_until, 12.0)
+        cues = [kw for args, kw in c.events if args == ("recovery", "cue")]
+        self.assertEqual(cues[0]["reason"], "sensor_fault")
+        self.assertEqual(cues[0]["gesture"], "shake")
+
+        # A recovery emotion returns to neutral after the cue expires.
+        c = fake_controller()
+        c.robot.getTime = lambda: 12.1
+        c.emotion = "thinking"
+        c.recovery_emotion = "thinking"
+        c.recovery_until = 12.0
+        c.pose_locked = False
+        c.dialogue_pending_epoch = None
+        c.pose_motors = [MagicMock() for _ in range(6)]
+        c.pose_sensors = [
+            types.SimpleNamespace(getValue=lambda: 0.0) for _ in range(6)
+        ]
+        c.set_emotion = MagicMock()
+        c.update_body_motion()
+        c.set_emotion.assert_called_once_with("neutral")
+        self.assertIsNone(c.recovery_until)
+        self.assertIn(
+            ("recovery", "neutral"),
+            [args for args, _ in c.events],
+        )
+
+    def test_stop_cancels_model_wait_and_interrupts_speech(self):
+        c = fake_controller()
+        c.clarify_until = 20.0
+        c.dialogue_epoch = 3
+        c.dialogue_pending_epoch = 3
+        c.dialogue_requests = Queue()
+        c.dialogue_requests.put(("pending",))
+        c.head_motion.signal("nod", 10.0)
+        c.approach_motion_started = True
+        c.command_received_at = 9.5
+        c.last_stop_reason = None
+        c.last_stop_had_motion = False
+        c.stop_detector = types.SimpleNamespace(stable_count=2)
+        c.track_sensors = [types.SimpleNamespace(getValue=lambda: 0.0) for _ in range(4)]
+        c.pending_stop_time = None
+        c.pending_movement_response_start = 9.6
+        c.pending_greeting_response_start = 9.6
+        c.target = (1.0, 2.0)
+        c.active_target_id = "scene-screen"
+        c.pending_scene_target_search = {"x": 1}
+        c.tracks = MagicMock()
+        c.draw_face = MagicMock(side_effect=lambda e: setattr(c, "display_signature", e))
+        c.say = MagicMock(wraps=TulparController.say.__get__(c))
+        c.stop()
+        c.tracks.assert_called_once_with(0.0, 0.0)
+        self.assertEqual(c.dialogue_epoch, 4)
+        self.assertIsNone(c.dialogue_pending_epoch)
+        self.assertTrue(c.dialogue_requests.empty())
+        self.assertIsNone(c.clarify_until)
+        self.assertIsNone(c.head_motion.gesture)
+        c.speaker.stop.assert_called_once_with()
+        c.speaker.speak.assert_called_once_with("Stopped.", 1.0)
+        c.draw_face.assert_called_once_with("surprised")
+        self.assertIsNone(c.action)
+        self.assertEqual(c.pending_stop_time, 9.5)
+
+    def test_tabletop_lock_keeps_tracks_zero(self):
+        c = fake_controller()
+        c.mode = "tabletop"
+        c.left_tracks = [MagicMock(), MagicMock()]
+        c.right_tracks = [MagicMock(), MagicMock()]
+        c.tracks(1.2, 1.2)
+        for motor in (*c.left_tracks, *c.right_tracks):
+            motor.setVelocity.assert_called_once_with(0.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

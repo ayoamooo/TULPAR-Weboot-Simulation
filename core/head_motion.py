@@ -22,6 +22,12 @@ class HeadMotion:
         self.aim = None
         self.gesture = (action, now)
 
+    def glance(self, now):
+        """A short listening glance, alternating side between responses."""
+        self._glance_side = -getattr(self, "_glance_side", -1.0)
+        self.gesture = None
+        self.aim = ((0.10 * self._glance_side, -0.03), now + 0.85)
+
     def look(self, direction, now):
         self.gesture = None
         self.aim = (self.AIM[direction], now + 3.5)

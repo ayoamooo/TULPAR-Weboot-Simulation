@@ -63,6 +63,23 @@ Press **K** to open the optional text window (Python with Tk support). Enter sen
 request through the same dispatcher as recognised speech. Escape stops the task
 in the text window. The microphone remains available. Keep Webots running while typing.
 
+## Expressive interaction
+
+Each response groups its gaze shift, face frame, arm pose and spoken reply in one
+interaction event. The event log separates the controller command from the measured
+onset: a rendered display frame, joint-sensor movement, Webots speaker playback and
+wheel-sensor motion. Wall time and simulation time are recorded separately, and each
+completed interaction reports the first onset and the spread across channels next
+to the D1 references of 2 s and 0.25 s. A short listening glance alternates side
+between replies. Spontaneous nods start only when Webots reports speech playback,
+and are suppressed while driving or inspecting.
+
+Uncertain requests and failed tasks use a recovery cue: a bounded face and arm pose,
+a short spoken explanation, an optional head shake, then a return to neutral. Stop
+remains independent of all of this: it restores the camera zoom, stops speech,
+discards waiting model requests and returns the joints to a locked neutral path.
+Joint velocities stay below the motor limits in `TULPAR.proto`.
+
 Try these as separate turns. Each movement starts from the current pose.
 
 | English request | Expected behaviour |

@@ -7,6 +7,7 @@ class GestureMotion:
     """Sample on the Webots controller thread using simulation time."""
 
     MAX_SPEED = 1.35
+    WRIST_SPEED = 2.95
     REST = (0.54, 0.54)
     POSES = {
         "neutral": REST,
@@ -57,7 +58,7 @@ class GestureMotion:
                 wrists = (-wrists[1], -wrists[0])
         else:
             self.wave_time = None
-        roll_step = 2.95 * dt
+        roll_step = self.WRIST_SPEED * dt
         self.wrists = tuple(old + max(-roll_step, min(roll_step, target - old))
                             for old, target in zip(self.wrists, wrists))
         limit = self.MAX_SPEED * dt

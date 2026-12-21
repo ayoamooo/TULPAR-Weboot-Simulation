@@ -332,6 +332,67 @@ class TaskTests(unittest.TestCase):
         self.room.receive(Request(1, "go", (), ""), Plan(("wave",)))
         self.c.command.assert_not_called()
 
+    def test_stop_during_zoom_and_model_wait_clears_state(self):
+        room, c = self.room, self.c
+        c.camera.getFov.return_value = 1.95
+        room.accept(Plan(("inspect_slide",)), "read the slide")
+        c.camera.setFov.assert_called_with(1.40)
+        # Controller stop calls room.reset() and cancels pending dialogue.
+        room.reset()
+        c.camera.setFov.assert_called_with(1.95)
+        self.assertFalse(room.waiting_image)
+        room.question = "Tell me about gravity"
+        room.request("Tell me about gravity")
+        job = c.dialogue_requests.get_nowait()
+        self.assertEqual(job.epoch, c.dialogue_epoch)
+        c.dialogue_epoch += 1
+        room.cancel()
+        c.say.reset_mock()
+        room.receive(job, Plan(response="A late answer"))
+        c.say.assert_not_called()
+        self.assertFalse(room.waiting_image)
+
+    def test_nod_follows_speech_playback_and_is_suppressed_when_busy(self):
+        room, c = self.room, self.c
+        c.robot.getTime.return_value = 10.0
+        c.action = None
+        c.last_speaker_playback_state = False
+        room.current = None
+        room.nod_until = 14.0
+        c.head_motion.signal.reset_mock()
+        room.update()
+        c.head_motion.signal.assert_not_called()
+        self.assertEqual(room.nod_until, 14.0)
+        c.last_speaker_playback_state = True
+        room.update()
+        c.head_motion.signal.assert_called_once_with("nod", 10.0)
+        self.assertEqual(room.nod_until, 0.0)
+        self.assertTrue(
+            any(call.args[:2] == ("head", "playback_nod") for call in c.log.call_args_list)
+        )
+        # Driving or inspecting suppresses the spontaneous nod.
+        room.current = "inspect"
+        room.wait_until = 999.0
+        room.nod_until = 20.0
+        c.head_motion.signal.reset_mock()
+        room.update()
+        c.head_motion.signal.assert_not_called()
+        self.assertEqual(room.nod_until, 0.0)
+        room.current = None
+        c.action = "approach"
+        room.nod_until = 20.0
+        room.update()
+        c.head_motion.signal.assert_not_called()
+        self.assertEqual(room.nod_until, 0.0)
+        c.action = None
+
+    def test_failure_uses_a_recovery_cue_not_a_plain_reply(self):
+        self.room.fail("blocked")
+        self.c.stop.assert_called_with("classroom_blocked", announce=False)
+        self.c.recover.assert_called_once()
+        self.assertEqual(self.c.recover.call_args.args[0], "blocked")
+        self.assertIn("clear path", self.c.recover.call_args.args[1])
+
     def test_sensor_failures_and_stall(self):
         self.room.handle("go to the screen")
         drive = self.room.drive

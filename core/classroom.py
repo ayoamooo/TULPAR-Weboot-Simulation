@@ -274,8 +274,7 @@ class Classroom:
             self.current = None
             self.wait_until = c.robot.getTime() + 1.0
         if not plan:
-            c.set_emotion("neutral")
-            c.say("I couldn't interpret that locally. Try naming the place or gesture.")
+            c.recover("unclear", "I couldn't interpret that locally. Try naming the place or gesture.")
             return
         if plan.steps:
             self.accept(plan, job.text)
@@ -286,8 +285,12 @@ class Classroom:
             self.offer = bool(self.topic)
             self.expires = c.robot.getTime() + 25.0
             c.log("slide_read", "readable" if self.topic else "unclear")
+        if job.slide and not self.topic:
+            c.recover("unreadable", plan.response)
+            c.log("classroom_model", "answered", image=job.frame is not None)
+            return
         if job.explain or plan.heading:
-            self.nod_until = c.robot.getTime() + 2.0
+            self.nod_until = c.robot.getTime() + 4.0
         # Keep camera text out of the action-planning conversation.
         if job.frame is None and not job.explain:
             c.dialogue_history.extend((("user", job.text), ("assistant", plan.response)))
@@ -443,10 +446,10 @@ class Classroom:
             )
             return
         if answer := self.memory.answer(phrase):
-            c.say(answer)
             if not self.current and self.memory.focus:
                 c.set_emotion("surprised")
-                c.head_motion.signal("nod", now)
+                self.nod_until = now + 4.0
+            c.say(answer)
             return
         if self.location_question(phrase):
             return
@@ -487,15 +490,16 @@ class Classroom:
     def fail(self, reason):
         c = self.c
         c.stop("classroom_" + reason, announce=False)
-        c.say(
+        c.recover(
+            reason,
             {
                 "blocked": "I can't find a clear path. I'll stay here.",
                 "sensor_fault": "I lost a sensor reading. I've stopped.",
                 "timeout": "I stopped because I couldn't make progress.",
                 "vision": "I couldn't analyse the camera image locally.",
                 "screen": "I can't verify that the screen is in view. I'll stay here.",
+                "busy": "I'm still busy with the last request. Please try again in a moment.",
             }.get(reason, "I stopped the task."),
-            utterance_type="safety",
         )
 
     def advance(self):
@@ -521,6 +525,9 @@ class Classroom:
                 + LABELS[key]
                 + "."
             )
+            dispatch = getattr(c, "_interaction_dispatch", None)
+            if dispatch is not None:
+                dispatch("movement", kind="movement")
         elif step.startswith("wave"):
             c.command("greet" if step == "wave" else step)
         elif step in {"inspect", "inspect_slide"}:
@@ -556,11 +563,24 @@ class Classroom:
             self.proposed = ()
             self.offer = False
         if c.emergency_stop or self.waiting_image:
+            self.nod_until = 0.0
             return
-        if self.nod_until and not self.current and not c.action and c.last_speaker_playback_state:
+        busy = bool(
+            self.current in {"inspect", "inspect_slide"}
+            or c.action in {"approach", "search_target"}
+            or self.drive.key
+        )
+        if busy:
+            self.nod_until = 0.0
+        elif self.nod_until and c.last_speaker_playback_state:
             if now <= self.nod_until:
                 c.head_motion.signal("nod", now)
+                dispatch = getattr(c, "_interaction_dispatch", None)
+                if dispatch is not None:
+                    dispatch("gaze", kind="answer")
                 c.log("head", "playback_nod")
+            self.nod_until = 0.0
+        elif self.nod_until and now > self.nod_until:
             self.nod_until = 0.0
         if self.drive.key:
             result = self.drive.step(c)

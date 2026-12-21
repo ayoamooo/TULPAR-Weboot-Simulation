@@ -12,6 +12,7 @@ from threading import Thread
 
 from core.classroom import encode_camera
 from core.classroom_map import LABELS
+from core.interaction import InteractionRecorder
 from core.room_memory import place_name
 
 
@@ -104,6 +105,11 @@ def snapshot(c):
             for k in ("shelf", "desk", "screen", "board")
             if "scene-" + k in c.latest_recognition
         ],
+        "interaction": (
+            c.interaction.snapshot()
+            if isinstance(getattr(c, "interaction", None), InteractionRecorder)
+            else None
+        ),
     }
 
 

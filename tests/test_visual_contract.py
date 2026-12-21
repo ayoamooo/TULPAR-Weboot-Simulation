@@ -5,6 +5,9 @@ import re
 import unittest
 from pathlib import Path
 
+from core.gestures import GestureMotion
+from core.head_motion import HeadMotion
+
 PROTOS = Path(__file__).resolve().parents[1] / "protos"
 
 
@@ -80,6 +83,22 @@ class VisualContractTests(unittest.TestCase):
             with self.subTest(motor=name):
                 self.assertRegex(source, rf'RotationalMotor\s*\{{\s*name\s+"{name}"')
         self.assertRegex(source, r'Camera\s*\{[^}]*\bname\s+"robot camera"')
+
+    def test_joint_velocity_caps_stay_within_motor_limits(self):
+        source = (PROTOS / "TULPAR.proto").read_text(encoding="utf-8")
+        limits = {}
+        for name, speed in re.findall(
+            r'RotationalMotor\s*\{[^}]*name\s+"([^"]+)"[^}]*maxVelocity\s+([0-9.]+)',
+            source,
+        ):
+            limits[name] = float(speed)
+        for name in ("left shoulder", "right shoulder", "left wrist", "right wrist",
+                     "neck yaw", "neck pitch"):
+            self.assertIn(name, limits)
+        self.assertLessEqual(GestureMotion.MAX_SPEED, limits["left shoulder"])
+        self.assertLessEqual(GestureMotion.WRIST_SPEED, limits["left wrist"])
+        self.assertLessEqual(HeadMotion.SPEEDS[0], limits["neck yaw"])
+        self.assertLessEqual(HeadMotion.SPEEDS[1], limits["neck pitch"])
 
 
 if __name__ == "__main__":

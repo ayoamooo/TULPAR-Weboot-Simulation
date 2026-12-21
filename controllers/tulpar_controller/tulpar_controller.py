@@ -34,6 +34,7 @@ from core.dialogue import (
 )
 from core.gestures import GestureMotion
 from core.head_motion import HeadMotion
+from core.interaction import InteractionRecorder, JOINT_NAMES
 from core.visor import draw_visor, status_light
 from core.microphone import VoskMicrophone, resolve_vosk_model_path
 from core.navigation import approach_command
@@ -107,6 +108,12 @@ class TulparController:
         self.right_arm = self.robot.getDevice("right shoulder")
         self.head_motion = HeadMotion()
         self.gestures = GestureMotion()
+        self.interaction = InteractionRecorder()
+        self.measured_joints = None
+        self.display_signature = ""
+        self.current_wheel_speed = 0.0
+        self.recovery_until = None
+        self.recovery_emotion = None
         self.pose_motors = (self.robot.getDevice("neck yaw"), self.robot.getDevice("neck pitch"),
                             self.left_arm, self.right_arm,
                             self.robot.getDevice("left wrist"), self.robot.getDevice("right wrist"))
@@ -192,6 +199,10 @@ class TulparController:
         self.pending_stop_time = None
         self.emotion = "neutral"
         self.last_face_frame_time = -1.0
+        self.display_signature = ""
+        self.measured_joints = None
+        self.recovery_until = None
+        self.recovery_emotion = None
         self.wave_phase = 0.0
         self.event_file = Path(os.environ.get(
             "TULPAR_EVENT_LOG",
@@ -331,6 +342,8 @@ class TulparController:
                 seconds_since_speech=seconds_since_speech,
             )
             self.last_speaker_playback_state = speaker_is_speaking
+            if speaker_is_speaking:
+                self._observe_interaction("observe_speaker", True, now)
 
         while True:
             try:
@@ -484,18 +497,104 @@ class TulparController:
         target = (x, y, z + 0.30)
         self._apply_viewpoint(position, target)
 
+    def _interaction_dispatch(self, channel, kind="response", **extra):
+        """Record one output channel command inside a common interaction."""
+        recorder = getattr(self, "interaction", None)
+        if recorder is None:
+            return None
+        now = self.robot.getTime()
+        wall = time.perf_counter()
+        joints = getattr(self, "measured_joints", None)
+        if (recorder.active is None or recorder.active["finished"]
+                or channel in recorder.active["dispatch"]):
+            record = recorder.start(
+                kind, now, wall, joints=joints,
+                face_signature=getattr(self, "display_signature", ""),
+            )
+            if record is not None:
+                self.log("interaction", "started", interaction_id=record["id"], kind=kind)
+        record = recorder.dispatch(channel, now, wall, joints=joints, **extra)
+        if record is not None:
+            self.log("interaction_channel", "dispatched",
+                     interaction_id=record["id"], channel=channel)
+        return record
+
+    def _observe_interaction(self, method, *args):
+        recorder = getattr(self, "interaction", None)
+        if recorder is None:
+            return None
+        event = getattr(recorder, method)(*args, time.perf_counter())
+        if isinstance(event, list):
+            for item in event:
+                self.log("interaction_channel", "onset", **item)
+            return event
+        if event is not None:
+            self.log("interaction_channel", "onset", **event)
+        return event
+
+    def recover(self, reason, message):
+        """A bounded recovery cue: expressive face and arms, short speech, then neutral."""
+        cue = {
+            "sensor_fault": ("surprised", "shake"),
+            "blocked": ("thinking", "shake"),
+            "timeout": ("sad", None),
+            "unreadable": ("thinking", None),
+            "uncertain": ("thinking", None),
+            "unclear": ("thinking", None),
+            "busy": ("thinking", None),
+            "vision": ("thinking", None),
+            "screen": ("thinking", None),
+        }.get(reason, ("thinking", None))
+        emotion, gesture = cue
+        now = self.robot.getTime()
+        if gesture and self.action in (None, "wave") and not self.emergency_stop:
+            self.head_motion.signal(gesture, now)
+            self._interaction_dispatch("gaze", kind="recovery")
+        self.set_emotion(emotion)
+        self.say(message, utterance_type="recovery")
+        self.recovery_emotion = emotion
+        self.recovery_until = now + 2.0
+        self.log("recovery", "cue", reason=reason, emotion=emotion, gesture=gesture or "none")
+
     def say(self, message, utterance_type="response"):
         self.last_utterance = message
-        self.last_robot_speech_time = self.robot.getTime()
+        now = self.robot.getTime()
+        self.last_robot_speech_time = now
         self.last_speaker_playback_state = None
         self.robot_speech_guard_duration_s = estimate_robot_speech_duration_s(message)
         self.robot_speech_suppression_duration_s = self.robot_speech_guard_duration_s + 0.3
         if utterance_type == "safety":
             self.speaker.stop()
+        recorder = getattr(self, "interaction", None)
+        if recorder is not None:
+            if (recorder.active is None or recorder.active["finished"]
+                    or "speech" in recorder.active["dispatch"]):
+                record = recorder.start(
+                    utterance_type, now, time.perf_counter(),
+                    joints=getattr(self, "measured_joints", None),
+                    face_signature=getattr(self, "display_signature", ""),
+                )
+                if record is not None:
+                    self.log("interaction", "started",
+                             interaction_id=record["id"], kind=utterance_type)
+            if "face" not in recorder.active["dispatch"]:
+                self._interaction_dispatch("face", kind=utterance_type,
+                                           signature=getattr(self, "display_signature", ""))
+            if "arm" not in recorder.active["dispatch"]:
+                self._interaction_dispatch("arm", kind=utterance_type)
+            if ("gaze" not in recorder.active["dispatch"] and utterance_type != "safety"
+                    and not getattr(self, "emergency_stop", False)
+                    and getattr(self, "action", None) not in ("approach", "search_target")):
+                head = getattr(self, "head_motion", None)
+                if head is not None and getattr(head, "gesture", None) is None:
+                    head.glance(now)
+                    self._interaction_dispatch("gaze", kind=utterance_type)
+        record = self._interaction_dispatch("speech", kind=utterance_type)
         self.speaker.speak(message, 1.0)
+        extra = {"interaction_id": record["id"]} if record is not None else {}
         self.log(
             "voice_output", "started", response_char_count=len(message),
-            utterance_type=utterance_type,
+            utterance_type=utterance_type, **extra,
         )
 
     def draw_face(self, emotion, time_s=None):
@@ -510,9 +609,15 @@ class TulparController:
             # Camera right is the viewer's left on the outward-facing panel.
             gaze = 1 - 2 * pixel[0] / self.camera.getWidth()
             elevation = 2 * pixel[1] / self.camera.getHeight() - 1
+        speaking = bool(self.last_speaker_playback_state)
         draw_visor(self.face, emotion, time_s,
-                   speaking=bool(self.last_speaker_playback_state), gaze=gaze, elevation=elevation)
+                   speaking=speaking, gaze=gaze, elevation=elevation)
+        signature = (
+            f"{emotion}|{time_s:.2f}|{gaze:.2f}|{elevation:.2f}|{int(speaking)}"
+        )
+        self.display_signature = signature
         self.last_face_frame_time = time_s
+        self._observe_interaction("observe_face", signature, time_s)
 
     def update_face_animation(self):
         light = status_light(locked=self.emergency_stop, action=self.action,
@@ -568,7 +673,13 @@ class TulparController:
         self.pending_greeting_response_start = None
         self.approach_motion_started = False
         self.stop_detector.stable_count = 0
+        self.recovery_until = None
+        self.recovery_emotion = None
         self.log("stop", "commanded", reason=reason)
+        self._interaction_dispatch(
+            "face", kind="stop", signature=getattr(self, "display_signature", "")
+        )
+        self._interaction_dispatch("arm", kind="stop")
         self.draw_face("surprised")
         self.log("face_display", "emotion_started", emotion="surprised")
         if announce:
@@ -579,6 +690,8 @@ class TulparController:
         sample = self.stop_detector.update(
             tuple(sensor.getValue() for sensor in self.track_sensors), now
         )
+        self.current_wheel_speed = max(abs(speed) for speed in sample.wheel_speeds)
+        self._observe_interaction("observe_motion", self.current_wheel_speed, now)
         if self.pending_stop_time is not None and sample.stopped:
             self.log(
                 "stop",
@@ -596,12 +709,29 @@ class TulparController:
                 self.trial_scenario_success = True
 
     def set_emotion(self, emotion):
+        record = self._interaction_dispatch(
+            "face", signature=getattr(self, "display_signature", "")
+        )
+        interaction_id = record["id"] if record is not None else None
+        self._interaction_dispatch("arm")
         self.draw_face(emotion)
-        self.log("face_display", "emotion_started", emotion=emotion)
-        self.log("arm_pose", "emotion_started", emotion=emotion)
+        extra = {"interaction_id": interaction_id} if interaction_id is not None else {}
+        self.log("face_display", "emotion_started", emotion=emotion, **extra)
+        self.log("arm_pose", "emotion_started", emotion=emotion, **extra)
 
     def update_body_motion(self):
         now = self.robot.getTime()
+        measured = tuple(sensor.getValue() for sensor in self.pose_sensors)
+        if all(map(math.isfinite, measured)):
+            self.measured_joints = measured
+            self._observe_interaction("observe_joints", measured, now)
+        if getattr(self, "recovery_until", None) is not None and now >= self.recovery_until:
+            self.recovery_until = None
+            if (not self.emergency_stop and self.recovery_emotion == self.emotion
+                    and not self.action and not getattr(self, "dialogue_pending_epoch", None)):
+                self.recovery_emotion = None
+                self.set_emotion("neutral")
+                self.log("recovery", "neutral")
         navigating = self.action in {"approach", "search_target"}
         bearing = None
         if (self.action == "approach" and self.target is not None
@@ -659,6 +789,7 @@ class TulparController:
         )
         self.log(label, "accepted", target=target, target_id=self.active_target_id)
         self.set_emotion(emotion)
+        self._interaction_dispatch("movement", kind="movement")
         if response is None:
             response = "Coming to you." if label == "come_to_me" else "Moving to the marked target."
         self.say(response)
@@ -1014,6 +1145,7 @@ class TulparController:
                 if self.command_received_at is not None else self.robot.getTime()
             )
             self.log("greeting", "accepted")
+            self._interaction_dispatch("gaze", kind="greeting")
             self.set_emotion("happy")
             self.say("Hello.")
         elif value in {"mode", "mode_floor", "mode_tabletop"}:
@@ -1428,6 +1560,11 @@ class TulparController:
                 if self.aktobe:
                     self.console.update()
                     self.room.update()
+                recorder = getattr(self, "interaction", None)
+                if recorder is not None:
+                    summary = recorder.tick(self.robot.getTime())
+                    if summary is not None:
+                        self.log("interaction", "completed", **summary)
                 if self.action == "approach" and not self.aktobe:
                     self.update_approach()
                 elif self.action == "wave":
