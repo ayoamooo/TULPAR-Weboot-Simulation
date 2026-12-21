@@ -33,7 +33,9 @@ def shape(xyz, color, geo, rot="", shadow=True):
         mat = "USE " + key
     else:
         used.add(key)
-        glow = {"lamp": "1 1 1", "day": ".66 .80 .92"}.get(color)
+        glow = {"lamp": "1 1 1", "day": ".66 .80 .92",
+                "aurora": ".05 .92 .86", "solar": "1 .42 .06",
+                "warm": "1 .74 .44"}.get(color)
         paint = "ffffff" if glow else color
         emission = f" emissiveColor {glow} emissiveIntensity 2" if glow else ""
         metal = .45 if color in (SILVER, GOLD) else 0
@@ -64,6 +66,28 @@ def panel(xyz, size, texture, rot="", light=0):
         emissive += " baseColor .62 .62 .62"
     mat = f"PBRAppearance {{ baseColorMap {url} roughness .85 metalness 0 {emissive} }}"
     nodes.append(place(xyz, f"Shape {{ castShadows FALSE appearance {mat} geometry Plane {{ size {fmt(size)} }} }}", rot))
+
+
+def flat_ring(cx, cy, z, inner, outer, color, segments=64):
+    """A thin luminous floor ring built from one flat IndexedFaceSet."""
+    points, faces = [], []
+    for i in range(segments):
+        a = 2*pi*i/segments
+        points.extend(((cx+outer*cos(a), cy+outer*sin(a), z),
+                       (cx+inner*cos(a), cy+inner*sin(a), z)))
+    for i in range(segments):
+        a = 2*i
+        b = 2*((i+1) % segments)
+        faces.append([a, a+1, b+1, b])
+    coords = ", ".join(map(fmt, points))
+    indices = " ".join(fmt(face)+" -1" for face in faces)
+    shape((0, 0, 0), color,
+          f"IndexedFaceSet {{ creaseAngle .7 coord Coordinate {{ point [ {coords} ] }} coordIndex [ {indices} ] }}",
+          "", False)
+
+
+def sphere(xyz, radius, color, rot=""):
+    shape(xyz, color, f"Sphere {{ radius {radius} subdivision 3 }}", rot)
 
 
 def rounded(xyz, size, radius, color, rot="", rim=0):
@@ -160,6 +184,20 @@ def room():
     panel((0,0,0),(9.4,7.3),"stone.jpg")
     collision((0,0,-.065),(9.4,7.3,.13))
     box((0,0,3.39),(9.55,7.5,.12),"dce4ed",shadow=False)
+    # Luminous start pad in the centre aisle, matching the robot's spawn point.
+    flat_ring(1.21, 0, .004, .285, .315, "aurora")
+    flat_ring(1.21, 0, .004, .345, .357, "warm")
+    for k in range(8):
+        a = 2*pi*k/8
+        box((1.21+.43*cos(a), .43*sin(a), .006), (.075, .028, .008),
+            "solar", f"0 0 1 {a:.4f}", shadow=False)
+    # Ceiling light slots and cove lighting around the room perimeter.
+    for x in (-2.55, 0.0, 2.55):
+        box((x, 0, 3.322), (.09, 5.4, .016), "lamp", shadow=False)
+    for s in (-1, 1):
+        box((4.56*s, 0, 3.305), (.045, 7.02, .022), "warm", shadow=False)
+        box((0, 3.48*s, 3.305), (9.2, .045, .022), "warm", shadow=False)
+    box((4.58, 0, .118), (.018, 6.98, .02), "aurora", shadow=False)
     for s in (-1,1):
         box((4.76*s,0,1.67),(.12,7.5,3.34),"95bac9" if s<0 else "a0c6c4",solid=True,shadow=False)
         box((0,3.71*s,1.67),(9.4,.12,3.34),"91b4cf" if s<0 else "b3cfd5",solid=True,shadow=False)
@@ -203,6 +241,20 @@ def room():
     box((4.647,0,1.665),(.095,3.05,3.33),"86654a",solid=True,shadow=False)
     panel((4.593,0,1.665),(3.05,3.33),"oak.jpg",FRONT)
     panel((4.586,0,2.765),(2.69,.318),"campus.png",FRONT,.34)
+    # A soft halo frames the display and turns the oak into a stage backdrop.
+    for y in (-1.28, 1.28):
+        box((4.558, y, 1.67), (.02, .034, 1.48), "warm", shadow=False)
+    box((4.558, 0, 2.47), (.02, 2.59, .03), "aurora", shadow=False)
+    box((4.558, 0, .88), (.02, 2.59, .026), "warm", shadow=False)
+    # Two corner planters add life without entering the aisle routes.
+    for px, py in ((-4.18, 2.92), (4.22, -2.86)):
+        tube((px, py, .21), .155, .42, "b7c4cb")
+        tube((px, py, .44), .165, .04, "2c3e4b")
+        collision((px, py, .25), (.34, .34, .5))
+        for dx, dy, dz, r in ((.0, 0, .78, .19), (-.12, .06, .66, .15),
+                              (.11, -.08, .64, .14), (.02, .12, .60, .13),
+                              (-.03, -.13, .72, .14)):
+            sphere((px+dx, py+dy, dz), r, "3d8f6d")
     for y in (-1.54,1.54):
         box((4.61,y,1.66),(.09,.033,3.32),INK,shadow=False)
     # Six individually suspended rounded rings.
@@ -229,6 +281,8 @@ def equipment():
     box((0,0,.54),(.054,.86,.056),INK,solid=True)
     box((0,0,1.667),(.117,2.307,1.37),"101822",solid=True)
     panel((-.061,0,1.684),(2.23,1.255),"lecture.png",FRONT,.16)
+    box((-.074, 0, 2.355), (.022, 2.31, .024), "aurora", shadow=False)
+    box((-.074, 0, 1.012), (.022, 2.31, .018), "warm", shadow=False)
     for k in range(6):
         tube((-.06,-1.039+.027*k,1.022),.005,.009,SILVER,"0 1 0 1.570796")
     target("Screen","screen","0.12 0.23 0.44")
@@ -323,6 +377,8 @@ DirectionalLight {{
 DirectionalLight {{ direction -.6 .49 -.82 intensity .56 color .81 .9 1 }}
 PointLight {{ location 2.4 -.5 2.66 color 1 .94 .86 attenuation 0 0 1 intensity 2.5 radius 7 }}
 PointLight {{ location -2.5 .1 2.66 color .89 .94 1 attenuation 0 0 1 intensity 2.5 radius 7 }}
+PointLight {{ location 4.15 0 2.6 color 1 .78 .52 attenuation 0 0 1 intensity 1.7 radius 5 }}
+PointLight {{ location -3.9 -2.2 2.35 color .48 .88 1 attenuation 0 0 1 intensity 1.35 radius 5 }}
 DEF AKTOBE_CLASSROOM AktobeClassroom {{}}
 DEF CLASS_SCREEN AktobeScreen {{ translation 4.12 0 0 }}
 DEF CLASS_BOARD AktobeBoard {{ translation 4.055 2.14 0 }}

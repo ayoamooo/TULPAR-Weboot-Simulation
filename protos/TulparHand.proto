@@ -4,19 +4,19 @@ PROTO TulparHand [] {
   Group {
     children [
       Pose { translation 0 0 0 children [
-        Shape { appearance DEF SLATE PBRAppearance { baseColor 0.095 0.15 0.20 metalness 0.48 roughness 0.31 } geometry Mesh { url [ "tulpar-arm-palm.obj" ] } }
+        Shape { appearance DEF SLATE PBRAppearance { baseColor 0.07 0.125 0.185 metalness 0.55 roughness 0.28 } geometry Mesh { url [ "tulpar-arm-palm.obj" ] } }
       ] }
       Pose { translation 0 0 0 children [
-        Shape { appearance DEF PORCELAIN PBRAppearance { baseColor 0.95 0.945 0.9 metalness 0.06 roughness 0.32 } geometry Mesh { url [ "tulpar-arm-finger-right.obj" ] } }
+        Shape { appearance DEF PORCELAIN PBRAppearance { baseColor 0.93 0.955 0.975 metalness 0.1 roughness 0.26 } geometry Mesh { url [ "tulpar-arm-finger-right.obj" ] } }
       ] }
       Pose { translation 0.164 -0.027 0 children [
-        Shape { appearance DEF INK PBRAppearance { baseColor 0.026 0.046 0.077 metalness 0.24 roughness 0.35 } geometry Cylinder { radius 0.009 height 0.03 subdivision 24 } }
+        Shape { appearance DEF INK PBRAppearance { baseColor 0.012 0.024 0.048 metalness 0.3 roughness 0.3 } geometry Cylinder { radius 0.009 height 0.03 subdivision 24 } }
       ] }
       Pose { translation 0.164 -0.027 0 children [
-        Shape { appearance DEF TANGERINE PBRAppearance { baseColor 1 0.295 0.045 metalness 0.12 roughness 0.29 } geometry Cylinder { radius 0.006 height 0.033 subdivision 24 } }
+        Shape { appearance DEF AURORA PBRAppearance { baseColor 0.035 0.84 0.80 metalness 0.16 roughness 0.22 emissiveColor 0.012 0.52 0.52 } geometry Cylinder { radius 0.006 height 0.033 subdivision 24 } }
       ] }
       Pose { translation 0.199 -0.017 0 rotation 0 0 1 0.56 children [
-        Shape { appearance DEF GRIP PBRAppearance { baseColor 0.018 0.026 0.032 metalness 0 roughness 0.85 } geometry Box { size 0.017 0.009 0.02 } }
+        Shape { appearance DEF GRIP PBRAppearance { baseColor 0.012 0.018 0.026 metalness 0 roughness 0.88 } geometry Box { size 0.017 0.009 0.02 } }
       ] }
       Pose { translation 0 0 0 children [
         Shape { appearance USE PORCELAIN geometry Mesh { url [ "tulpar-arm-finger-left.obj" ] } }
@@ -25,7 +25,7 @@ PROTO TulparHand [] {
         Shape { appearance USE INK geometry Cylinder { radius 0.009 height 0.03 subdivision 24 } }
       ] }
       Pose { translation 0.164 0.027 0 children [
-        Shape { appearance USE TANGERINE geometry Cylinder { radius 0.006 height 0.033 subdivision 24 } }
+        Shape { appearance USE AURORA geometry Cylinder { radius 0.006 height 0.033 subdivision 24 } }
       ] }
       Pose { translation 0.199 0.017 0 rotation 0 0 1 -0.56 children [
         Shape { appearance USE GRIP geometry Box { size 0.017 0.009 0.02 } }

@@ -34,6 +34,8 @@ DirectionalLight {
 DirectionalLight { direction -.6 .49 -.82 intensity .56 color .81 .9 1 }
 PointLight { location 2.4 -.5 2.66 color 1 .94 .86 attenuation 0 0 1 intensity 2.5 radius 7 }
 PointLight { location -2.5 .1 2.66 color .89 .94 1 attenuation 0 0 1 intensity 2.5 radius 7 }
+PointLight { location 4.15 0 2.6 color 1 .78 .52 attenuation 0 0 1 intensity 1.7 radius 5 }
+PointLight { location -3.9 -2.2 2.35 color .48 .88 1 attenuation 0 0 1 intensity 1.35 radius 5 }
 DEF AKTOBE_CLASSROOM AktobeClassroom {}
 DEF CLASS_SCREEN AktobeScreen { translation 4.12 0 0 }
 DEF CLASS_BOARD AktobeBoard { translation 4.055 2.14 0 }

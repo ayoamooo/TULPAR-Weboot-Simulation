@@ -4,28 +4,40 @@ PROTO TulparDrive [] {
   Group {
     children [
       Pose { translation 0 0 0 children [
-        Shape { appearance DEF INK PBRAppearance { baseColor 0.026 0.046 0.077 metalness 0.24 roughness 0.35 } geometry Mesh { url [ "tulpar-drive-shell.obj" ] } }
+        Shape { appearance DEF INK PBRAppearance { baseColor 0.012 0.024 0.048 metalness 0.3 roughness 0.3 } geometry Mesh { url [ "tulpar-drive-shell.obj" ] } }
       ] }
       Pose { translation 0 0 0 children [
-        Shape { appearance DEF PORCELAIN PBRAppearance { baseColor 0.95 0.945 0.9 metalness 0.06 roughness 0.32 } geometry Mesh { url [ "tulpar-drive-deck.obj" ] } }
+        Shape { appearance DEF PORCELAIN PBRAppearance { baseColor 0.93 0.955 0.975 metalness 0.1 roughness 0.26 } geometry Mesh { url [ "tulpar-drive-deck.obj" ] } }
       ] }
       Pose { translation 0 0 -0.001 children [
-        Shape { appearance DEF SLATE PBRAppearance { baseColor 0.095 0.15 0.20 metalness 0.48 roughness 0.31 } geometry Mesh { url [ "tulpar-bumper.obj" ] } }
+        Shape { appearance DEF SLATE PBRAppearance { baseColor 0.07 0.125 0.185 metalness 0.55 roughness 0.28 } geometry Mesh { url [ "tulpar-bumper.obj" ] } }
       ] }
       Pose { translation 0.191 0 0.003 children [
-        Shape { appearance DEF GRIP PBRAppearance { baseColor 0.018 0.026 0.032 metalness 0 roughness 0.85 } geometry Box { size 0.005 0.177 0.028 } }
+        Shape { appearance DEF GRIP PBRAppearance { baseColor 0.012 0.018 0.026 metalness 0 roughness 0.88 } geometry Box { size 0.005 0.177 0.028 } }
+      ] }
+      Pose { translation 0.194 0 0.02 children [
+        Shape { appearance DEF AURORA PBRAppearance { baseColor 0.035 0.84 0.80 metalness 0.16 roughness 0.22 emissiveColor 0.012 0.52 0.52 } geometry Box { size 0.003 0.118 0.004 } }
+      ] }
+      Pose { translation -0.194 0 0.024 children [
+        Shape { appearance DEF TANGERINE PBRAppearance { baseColor 1 0.33 0.035 metalness 0.14 roughness 0.26 emissiveColor 0.34 0.085 0.008 } geometry Box { size 0.003 0.152 0.005 } }
       ] }
       Pose { translation 0.194 -0.055 0.003 children [
-        Shape { appearance DEF ICE PBRAppearance { baseColor 0.42 0.96 1 metalness 0.12 roughness 0.24 emissiveColor 0.06 0.62 0.75 } geometry Box { size 0.003 0.05 0.008 } }
+        Shape { appearance DEF ICE PBRAppearance { baseColor 0.52 0.98 1 metalness 0.1 roughness 0.2 emissiveColor 0.06 0.72 0.88 } geometry Box { size 0.003 0.05 0.008 } }
       ] }
       Pose { translation 0.194 -0.021 0.003 children [
-        Shape { appearance DEF TANGERINE PBRAppearance { baseColor 1 0.295 0.045 metalness 0.12 roughness 0.29 } geometry Box { size 0.003 0.009 0.008 } }
+        Shape { appearance USE TANGERINE geometry Box { size 0.003 0.009 0.008 } }
+      ] }
+      Pose { translation 0 -0.202 0.012 children [
+        Shape { appearance USE AURORA geometry Box { size 0.15 0.0024 0.005 } }
       ] }
       Pose { translation 0.194 0.055 0.003 children [
         Shape { appearance USE ICE geometry Box { size 0.003 0.05 0.008 } }
       ] }
       Pose { translation 0.194 0.021 0.003 children [
         Shape { appearance USE TANGERINE geometry Box { size 0.003 0.009 0.008 } }
+      ] }
+      Pose { translation 0 0.202 0.012 children [
+        Shape { appearance USE AURORA geometry Box { size 0.15 0.0024 0.005 } }
       ] }
       Pose { translation 0 -0.17 0.001 children [
         Shape { appearance USE GRIP geometry Box { size 0.261 0.055 0.133 } }
@@ -37,7 +49,7 @@ PROTO TulparDrive [] {
         Shape { appearance USE INK geometry Box { size 0.108 0.061 0.052 } }
       ] }
       Pose { translation -0.034 -0.17 0 rotation 0 1 0 -0.38 children [
-        Shape { appearance DEF SATIN PBRAppearance { baseColor 0.47 0.58 0.65 metalness 0.68 roughness 0.27 } geometry Box { size 0.007 0.063 0.028 } }
+        Shape { appearance DEF SATIN PBRAppearance { baseColor 0.58 0.68 0.76 metalness 0.74 roughness 0.22 } geometry Box { size 0.007 0.063 0.028 } }
       ] }
       Pose { translation -0.017 -0.17 0 rotation 0 1 0 -0.38 children [
         Shape { appearance USE SATIN geometry Box { size 0.007 0.063 0.028 } }

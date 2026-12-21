@@ -9,15 +9,16 @@ from pathlib import Path
 DEST = Path(__file__).resolve().parents[1] / "protos"
 # base colour, metalness, roughness, optional emission
 FINISH = {
-    "PORCELAIN": ("0.95 0.945 0.9", .06, .32),
-    "INK": ("0.026 0.046 0.077", .24, .35),
-    "SLATE": ("0.095 0.15 0.20", .48, .31),
-    "SATIN": ("0.47 0.58 0.65", .68, .27),
-    "TANGERINE": ("1 0.295 0.045", .12, .29),
-    "AMBER": ("1 0.49 0.07", .17, .26),
-    "GRIP": ("0.018 0.026 0.032", 0, .85),
-    "ICE": ("0.42 0.96 1", .12, .24, "0.06 0.62 0.75"),
-    "OPTIC": ("0.008 0.03 0.055", .52, .13),
+    "PORCELAIN": ("0.93 0.955 0.975", .10, .26),
+    "INK": ("0.012 0.024 0.048", .30, .30),
+    "SLATE": ("0.07 0.125 0.185", .55, .28),
+    "SATIN": ("0.58 0.68 0.76", .74, .22),
+    "TANGERINE": ("1 0.33 0.035", .14, .26, "0.34 0.085 0.008"),
+    "AMBER": ("1 0.58 0.10", .18, .24, "0.32 0.12 0.008"),
+    "GRIP": ("0.012 0.018 0.026", 0, .88),
+    "AURORA": ("0.035 0.84 0.80", .16, .22, "0.012 0.52 0.52"),
+    "ICE": ("0.52 0.98 1", .10, .20, "0.06 0.72 0.88"),
+    "OPTIC": ("0.004 0.022 0.05", .58, .10),
 }
 X, Y, Z = "0 1 0 1.570796", "1 0 0 1.570796", ""
 
@@ -151,11 +152,14 @@ def head():
                    (94, 14, 10, -44, 0), (95, 7, 6, -44, 0)], "z", 2.5, 32)
     shell("wing-inlay", [(0, 39, 13), (17, 40, 14, -6, 0), (42, 28, 12, -20, 0),
                          (56, 13, 8, -29, 0), (59, 5, 4, -31, 0)], "z", 2.3, 24)
+    # A luminous crown strip and rear spine give the head a clear silhouette.
+    h.bar("AURORA", (48, 5, 2.6), (-8, 0, 103.5))
+    h.bar("AURORA", (2.4, 34, 2.4), (-112, 0, 78))
     for side in (-1, 1):
         h.mesh("wing", "PORCELAIN", (-27, side*126, 39), f"1 0 0 {-side*.24}")
-        h.mesh("wing-inlay", "TANGERINE", (-33, side*142, 58), f"1 0 0 {-side*.18}")
+        h.mesh("wing-inlay", "AURORA", (-33, side*142, 58), f"1 0 0 {-side*.18}")
         for mat, r, y, length in [
-            ("INK", 48, 142, 23), ("TANGERINE", 44, 151, 8),
+            ("INK", 48, 142, 23), ("AURORA", 44, 151, 8),
             ("AMBER", 40, 155, 3), ("INK", 37, 156, 4), ("ICE", 31, 158, 2),
             ("SLATE", 28, 159, 2), ("PORCELAIN", 24, 160, 3)]:
             h.disc(mat, r, length, (-8, side*y, 7), Y)
@@ -183,7 +187,7 @@ def body():
     shell("yoke", [(236, 113, 173), (252, 128, 216), (264, 128, 245),
                    (275, 107, 255), (280, 85, 237), (282, 70, 202)], "z", 2.75)
     b.mesh("yoke", "PORCELAIN", (-8, 0, 0))
-    for mat, r, z, height in [("INK", 87, 278, 13), ("TANGERINE", 84, 287, 5),
+    for mat, r, z, height in [("INK", 87, 278, 13), ("AURORA", 84, 287, 5),
                               ("SLATE", 69, 292, 18), ("ICE", 70, 295, 4),
                               ("GRIP", 65, 308, 21)]:
         b.disc(mat, r, height, (15, 0, z))
@@ -206,8 +210,10 @@ def body():
     b.disc("OPTIC", 8, 3, (148, 0, 220), X)
     for side in (-1, 1):
         for i in range(3):
-            b.bar("SATIN", (2, 4, 17-3*i), (139, side*(35+9*i), 220), f"1 0 0 {side*.23}")
-        b.disc("TANGERINE", 3, 2, (132, side*37, 137), X, 24)
+            b.bar("AURORA" if i == 1 else "SATIN", (2, 4, 17-3*i),
+                  (139, side*(35+9*i), 220), f"1 0 0 {side*.23}")
+        b.disc("AURORA", 3, 2, (132, side*37, 137), X, 24)
+        b.bar("AURORA", (2, 4, 58), (-139, side*78, 190))
     b.bar("SLATE", (2, 54, 3), (131, 0, 137))
     b.mesh("range", "SLATE", (0, 0, 190), f"0 0 1 {pi}")
     b.mesh("sensor-window", "INK", (0, 0, 190), f"0 0 1 {pi}")
@@ -233,10 +239,10 @@ def arms():
                        (33, 74, 74), (36, 59, 59)], "y", 2)
     arm.mesh("shoulder", "TANGERINE")
     arm.mesh("arm-shell", "PORCELAIN")
-    for mat, radius, height in [("INK", 31, 73), ("SATIN", 26, 75),
+    for mat, radius, height in [("INK", 31, 73), ("AURORA", 26, 75),
                                 ("SLATE", 22, 77), ("PORCELAIN", 15, 78), ("INK", 9, 79)]:
         arm.disc(mat, radius, height, (0, 0, 0), Y)
-    for mat, x, radius, width in [("INK", 111, 25, 12), ("SATIN", 114, 26, 3),
+    for mat, x, radius, width in [("INK", 111, 25, 12), ("AURORA", 114, 26, 3),
                                   ("TANGERINE", 120, 26, 7), ("GRIP", 125, 21, 5)]:
         arm.disc(mat, radius, width, (x, 0, 0), X)
     for i in range(3):
@@ -255,7 +261,7 @@ def arms():
               exponent=2.6, count=28)
         hand.mesh(finger, "PORCELAIN")
         hand.disc("INK", 9, 30, (164, side*27, 0), Z, 24)
-        hand.disc("TANGERINE", 6, 33, (164, side*27, 0), Z, 24)
+        hand.disc("AURORA", 6, 33, (164, side*27, 0), Z, 24)
         hand.bar("GRIP", (17, 9, 20), (199, side*17, 0), f"0 0 1 {-side*.56}")
     hand.save()
 
@@ -272,9 +278,12 @@ def chassis():
     d.mesh("drive-deck", "PORCELAIN")
     d.mesh("bumper", "SLATE", (0, 0, -1))
     d.bar("GRIP", (5, 177, 28), (191, 0, 3))
+    d.bar("AURORA", (3, 118, 4), (194, 0, 20))
+    d.bar("TANGERINE", (3, 152, 5), (-194, 0, 24))
     for side in (-1, 1):
         d.bar("ICE", (3, 50, 8), (194, 55*side, 3))
         d.bar("TANGERINE", (3, 9, 8), (194, 21*side, 3))
+        d.bar("AURORA", (150, 2.4, 5), (0, 202*side, 12))
     # The covers are fixed to the chassis. The hubs and traction blocks rotate.
     shell("fender", [(68, 294, 67), (74, 309, 72), (83, 305, 75),
                      (95, 258, 65), (102, 221, 53), (104, 188, 41)], "z", 4)

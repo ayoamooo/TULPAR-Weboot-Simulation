@@ -48,6 +48,8 @@ to separate registered geometry from current range samples. The orange line mark
 the latest displacement. Joint angles are sensor readings. The map uses box
 envelopes and schematic heights. A pale beam endpoint is a lidar measurement.
 The sonar saturates at 1.5 m. The route length follows the current waypoints.
+The panel also shows a live articulated twin driven by those six measurements and
+an interaction timing card with dispatch and measured onset latencies.
 
 The controller serves an unguessable, session-specific path on 127.0.0.1.
 The page receives a downsampled virtual camera feed, numerical readings and
@@ -142,6 +144,9 @@ measuring the actual building.
 
 All meshes, materials and physics geometry load locally. Run
 `python tools/build_aktobe.py` to regenerate the world and its seven PROTOs.
+It adds the luminous start pad, ceiling light slots, cove strips, display halo
+and corner planters. Run `python tools/build_shells.py` to regenerate the TULPAR
+visual shells with the pearlescent, aurora-teal and solar-orange finish.
 For new textures, run `python tools/aktobe_materials.py` with NumPy and Pillow.
 Fonts are resolved from the local Arial and Times families or DejaVu.
 The classroom uses static collision geometry and the existing TULPAR model.
