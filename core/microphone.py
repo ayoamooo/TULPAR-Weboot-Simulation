@@ -12,6 +12,25 @@ from core.voice_activity import FRAME_BYTES, SAMPLE_RATE, VoiceActivityGate
 
 DEFAULT_MODEL_RELATIVE_PATH = Path("voice-models") / "vosk-model-small-en-us-0.15"
 MIN_WORD_CONFIDENCE = 0.70
+# Secondary recogniser only has permission to stop the simulation. Distractors
+# reduce forced matches when a phrase sounds similar to a stop request.
+STOP_VOCAB = ("[unk]", "stop", "please stop", "stop right now", "emergency stop",
+              "hold on", "pause", "nod", "wave", "look left", "look right",
+              "go to the door", "go to the windows", "go to the board", "go to the screen",
+              "do not move", "no", "never", "not", "do not stop", "don't stop", "start")
+
+
+def rescue_stop(primary, secondary):
+    """Reject ambiguous, negated and low-confidence secondary decodes."""
+    words = set(primary.get("text", "").lower().split())
+    if words.intersection({"never", "not", "don't", "dont", "without", "start", "if"}):
+        return None
+    text = secondary.get("text", "").strip()
+    if text not in {"stop", "please stop", "stop right now", "emergency stop"}:
+        return None
+    if (average_word_confidence(secondary) or 0) < 0.80:
+        return None
+    return text
 
 
 def average_word_confidence(result):
@@ -69,9 +88,12 @@ class VoskMicrophone:
         on_error,
         vad_aggressiveness=3,
         on_utterance_quality=None,
+        stop_assist=False,
     ):
         self.model_path = Path(model_path)
         self.on_transcript = on_transcript
+        self.stop_assist = stop_assist
+        self.stop_decoder = None
         self.on_error = on_error
         self.on_utterance_quality = on_utterance_quality
         self.vad_aggressiveness = vad_aggressiveness
@@ -136,8 +158,25 @@ class VoskMicrophone:
         from vosk import KaldiRecognizer
 
         self.recognizer = configure_vosk_recognizer(KaldiRecognizer(model, SAMPLE_RATE))
+        if self.stop_assist:
+            self.stop_decoder = configure_vosk_recognizer(
+                KaldiRecognizer(model, SAMPLE_RATE, json.dumps(STOP_VOCAB)))
         self.voice_gate = VoiceActivityGate(webrtcvad.Vad(self.vad_aggressiveness))
         self.safety_triggered = False
+
+    def _finish_segment(self):
+        primary = json.loads(self.recognizer.Result())
+        if self.stop_decoder is not None:
+            candidate = json.loads(self.stop_decoder.FinalResult())
+            self.stop_decoder.Reset()
+            action = parse_spoken_command(primary.get("text", "")).action
+            if action not in {"stop", "emergency_on"}:
+                rescued = rescue_stop(primary, candidate)
+                if rescued:
+                    self.safety_triggered = True
+                    self.on_transcript(rescued)
+                    return
+        self._handle_result(primary)
 
     def feed_frame(self, frame):
         update = self.voice_gate.process(frame)
@@ -146,8 +185,10 @@ class VoskMicrophone:
         for audio in update.frames:
             if self.safety_triggered:
                 break
+            if self.stop_decoder is not None:
+                self.stop_decoder.AcceptWaveform(audio)
             if self.recognizer.AcceptWaveform(audio):
-                self._handle_result(json.loads(self.recognizer.Result()))
+                self._finish_segment()
                 continue
             partial = json.loads(self.recognizer.PartialResult()).get("partial", "").strip()
             if partial and parse_spoken_command(partial).action in {"stop", "emergency_on"}:
@@ -156,11 +197,13 @@ class VoskMicrophone:
                 self.on_transcript(partial)
         if update.ended:
             if not self.safety_triggered:
-                self._handle_result(json.loads(self.recognizer.Result()))
+                self._finish_segment()
             if self.safety_triggered:
                 # Reset alone can carry the tail of an interrupted "stop" into
                 # the next turn. Flush it without dispatching another command.
                 self.recognizer.FinalResult()
+                if self.stop_decoder is not None:
+                    self.stop_decoder.Reset()
             self.recognizer.Reset()
 
     def _listen(self):

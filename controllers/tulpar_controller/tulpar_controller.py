@@ -265,6 +265,7 @@ class TulparController:
                     model_path,
                     self.transcripts.put,
                     self.voice_errors.put,
+                    stop_assist=self.aktobe and os.environ.get("TULPAR_STOP_ASSIST", "1") != "0",
                     on_utterance_quality=lambda confidence, accepted: self.voice_quality.put(
                         (confidence, accepted)
                     ),

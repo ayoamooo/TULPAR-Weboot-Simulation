@@ -44,3 +44,41 @@ To repeat the checks, use the following inputs in order after moving the chair. 
 7. Stop.
 
 The standalone interactive replay uses a separate text-driven synthetic run in which the robot completed the wave. The replay contains numerical samples and simulated camera images, with no speech track. It is not the seven-phrase Stop run.
+
+
+## Local classroom checkpoint, 22 December 2026
+
+The controller now closes superseded interactions, gives explicit head commands
+priority over speech glances, and reports missing channels separately from
+measured onset spread. Six paired command and sensor traces and an onset chart
+are visible on J. The [speech comparison](speech-robustness.md) covers four
+decoders. The classroom uses the stop-only secondary recogniser by default.
+The dialogue worker preloads the configured Ollama model locally on classroom
+startup. Direct commands and Stop do not wait for model generation.
+
+A separate Webots check used SAPI clips and one persistent Vosk decoder in a
+temporary copy with no microphone. Each completed transcript entered the
+controller queue after the previous speech guard. The following ten turns
+were recognised in that run.
+
+1. Go to the door or the windows.
+2. The door.
+3. How much farther?
+4. Actually go to the board and wave.
+5. Do not go to the board.
+6. What model are you using?
+7. I need a better view of the slides. Could you take me closer?
+8. Yes.
+9. Stop.
+10. Wave.
+
+The robot waited for a destination, reported 2.5 metres remaining at that
+instant, replaced the route, cleared its queue on cancellation, and named
+the configured local model. Qwen3 suggested the screen and waited for
+confirmation. The Stop clip used 5 dB nominal SNR and seed 42. Stop cancelled
+the approach. A separate wave completed. The local panel exposed six joint
+commands, six measurements and a simulated camera frame. A 40.58 s telemetry
+replay contains 317 samples. Clip decoding was not paced to wall time, so this
+run provides no end-to-end latency estimate. It tests neither a physical
+microphone nor general conversational accuracy. Paired timing trials with
+the panel on and off and the full D1 evaluation remain separate work.

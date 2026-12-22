@@ -1,0 +1,964 @@
+{
+  "voice": "Microsoft Zira Desktop - English (United States)",
+  "model": "vosk-model-small-en-us-0.15",
+  "vosk": "0.3.45",
+  "manifest": "f5a4b816df5f3a19e0a841951cc2e8de67c4ec8ddb8396fbd0e01d70394cfd2f",
+  "results": [
+    {
+      "mode": "live",
+      "snr_db": null,
+      "total": 28,
+      "rejected": 0,
+      "exact": 23,
+      "correct": 25,
+      "false_actions": 0,
+      "safety_total": 4,
+      "safety_hits": 4,
+      "errors": 7,
+      "words": 99,
+      "wer": 0.0707,
+      "wall_s": 14.081,
+      "cpu_s": 13.703,
+      "misses": [
+        {
+          "case": 6,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 13,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 18,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        }
+      ]
+    },
+    {
+      "mode": "ungated",
+      "snr_db": null,
+      "total": 28,
+      "rejected": 0,
+      "exact": 24,
+      "correct": 25,
+      "false_actions": 0,
+      "safety_total": 4,
+      "safety_hits": 4,
+      "errors": 5,
+      "words": 99,
+      "wer": 0.0505,
+      "wall_s": 17.22,
+      "cpu_s": 16.594,
+      "misses": [
+        {
+          "case": 6,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 13,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 18,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        }
+      ]
+    },
+    {
+      "mode": "grammar",
+      "snr_db": null,
+      "total": 28,
+      "rejected": 0,
+      "exact": 14,
+      "correct": 18,
+      "false_actions": 2,
+      "safety_total": 4,
+      "safety_hits": 4,
+      "errors": 33,
+      "words": 99,
+      "wer": 0.3333,
+      "wall_s": 7.648,
+      "cpu_s": 7.5,
+      "misses": [
+        {
+          "case": 8,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 9,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 10,
+          "intent": [
+            "stop"
+          ],
+          "false_action": true
+        },
+        {
+          "case": 12,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 13,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 14,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 15,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 16,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 17,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 22,
+          "intent": [
+            "pause"
+          ],
+          "false_action": true
+        }
+      ]
+    },
+    {
+      "mode": "stop_assist",
+      "snr_db": null,
+      "total": 28,
+      "rejected": 0,
+      "exact": 23,
+      "correct": 25,
+      "false_actions": 0,
+      "safety_total": 4,
+      "safety_hits": 4,
+      "errors": 7,
+      "words": 99,
+      "wer": 0.0707,
+      "wall_s": 22.241,
+      "cpu_s": 21.875,
+      "misses": [
+        {
+          "case": 6,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 13,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 18,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        }
+      ]
+    },
+    {
+      "mode": "live",
+      "snr_db": 15,
+      "total": 28,
+      "rejected": 3,
+      "exact": 18,
+      "correct": 20,
+      "false_actions": 0,
+      "safety_total": 4,
+      "safety_hits": 3,
+      "errors": 16,
+      "words": 99,
+      "wer": 0.1616,
+      "wall_s": 17.357,
+      "cpu_s": 17.078,
+      "misses": [
+        {
+          "case": 1,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 5,
+          "intent": [],
+          "false_action": false
+        },
+        {
+          "case": 6,
+          "intent": [],
+          "false_action": false
+        },
+        {
+          "case": 9,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 10,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 13,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 18,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 19,
+          "intent": [],
+          "false_action": false
+        }
+      ]
+    },
+    {
+      "mode": "ungated",
+      "snr_db": 15,
+      "total": 28,
+      "rejected": 1,
+      "exact": 21,
+      "correct": 22,
+      "false_actions": 0,
+      "safety_total": 4,
+      "safety_hits": 3,
+      "errors": 10,
+      "words": 99,
+      "wer": 0.101,
+      "wall_s": 15.069,
+      "cpu_s": 14.875,
+      "misses": [
+        {
+          "case": 1,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 6,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 9,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 13,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 18,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 19,
+          "intent": [],
+          "false_action": false
+        }
+      ]
+    },
+    {
+      "mode": "grammar",
+      "snr_db": 15,
+      "total": 28,
+      "rejected": 0,
+      "exact": 12,
+      "correct": 18,
+      "false_actions": 0,
+      "safety_total": 4,
+      "safety_hits": 4,
+      "errors": 35,
+      "words": 99,
+      "wer": 0.3535,
+      "wall_s": 3.966,
+      "cpu_s": 3.922,
+      "misses": [
+        {
+          "case": 8,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 9,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 10,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 12,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 13,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 14,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 15,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 16,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 17,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 18,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        }
+      ]
+    },
+    {
+      "mode": "stop_assist",
+      "snr_db": 15,
+      "total": 28,
+      "rejected": 3,
+      "exact": 19,
+      "correct": 21,
+      "false_actions": 0,
+      "safety_total": 4,
+      "safety_hits": 4,
+      "errors": 15,
+      "words": 99,
+      "wer": 0.1515,
+      "wall_s": 14.858,
+      "cpu_s": 14.734,
+      "misses": [
+        {
+          "case": 5,
+          "intent": [],
+          "false_action": false
+        },
+        {
+          "case": 6,
+          "intent": [],
+          "false_action": false
+        },
+        {
+          "case": 9,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 10,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 13,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 18,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 19,
+          "intent": [],
+          "false_action": false
+        }
+      ]
+    },
+    {
+      "mode": "live",
+      "snr_db": 5,
+      "total": 28,
+      "rejected": 10,
+      "exact": 2,
+      "correct": 11,
+      "false_actions": 0,
+      "safety_total": 4,
+      "safety_hits": 2,
+      "errors": 47,
+      "words": 99,
+      "wer": 0.4747,
+      "wall_s": 14.641,
+      "cpu_s": 14.062,
+      "misses": [
+        {
+          "case": 1,
+          "intent": [],
+          "false_action": false
+        },
+        {
+          "case": 3,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 5,
+          "intent": [],
+          "false_action": false
+        },
+        {
+          "case": 6,
+          "intent": [],
+          "false_action": false
+        },
+        {
+          "case": 7,
+          "intent": [],
+          "false_action": false
+        },
+        {
+          "case": 8,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 9,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 10,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 11,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 12,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 13,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 14,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 15,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 17,
+          "intent": [],
+          "false_action": false
+        },
+        {
+          "case": 18,
+          "intent": [],
+          "false_action": false
+        },
+        {
+          "case": 19,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 20,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        }
+      ]
+    },
+    {
+      "mode": "ungated",
+      "snr_db": 5,
+      "total": 28,
+      "rejected": 4,
+      "exact": 2,
+      "correct": 10,
+      "false_actions": 0,
+      "safety_total": 4,
+      "safety_hits": 1,
+      "errors": 38,
+      "words": 99,
+      "wer": 0.3838,
+      "wall_s": 16.637,
+      "cpu_s": 16.203,
+      "misses": [
+        {
+          "case": 1,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 3,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 4,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 5,
+          "intent": [],
+          "false_action": false
+        },
+        {
+          "case": 6,
+          "intent": [],
+          "false_action": false
+        },
+        {
+          "case": 7,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 8,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 9,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 10,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 11,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 12,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 13,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 14,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 15,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 17,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 18,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 19,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 20,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        }
+      ]
+    },
+    {
+      "mode": "grammar",
+      "snr_db": 5,
+      "total": 28,
+      "rejected": 3,
+      "exact": 11,
+      "correct": 16,
+      "false_actions": 2,
+      "safety_total": 4,
+      "safety_hits": 4,
+      "errors": 38,
+      "words": 99,
+      "wer": 0.3838,
+      "wall_s": 3.728,
+      "cpu_s": 3.641,
+      "misses": [
+        {
+          "case": 6,
+          "intent": [],
+          "false_action": false
+        },
+        {
+          "case": 8,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 9,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 10,
+          "intent": [
+            "stop"
+          ],
+          "false_action": true
+        },
+        {
+          "case": 12,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 13,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 14,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 15,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 16,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 17,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 18,
+          "intent": [],
+          "false_action": false
+        },
+        {
+          "case": 25,
+          "intent": [
+            "go_screen"
+          ],
+          "false_action": true
+        }
+      ]
+    },
+    {
+      "mode": "stop_assist",
+      "snr_db": 5,
+      "total": 28,
+      "rejected": 9,
+      "exact": 4,
+      "correct": 13,
+      "false_actions": 0,
+      "safety_total": 4,
+      "safety_hits": 4,
+      "errors": 44,
+      "words": 99,
+      "wer": 0.4444,
+      "wall_s": 15.44,
+      "cpu_s": 14.953,
+      "misses": [
+        {
+          "case": 5,
+          "intent": [],
+          "false_action": false
+        },
+        {
+          "case": 6,
+          "intent": [],
+          "false_action": false
+        },
+        {
+          "case": 7,
+          "intent": [],
+          "false_action": false
+        },
+        {
+          "case": 8,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 9,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 10,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 11,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 12,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 13,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 14,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 15,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 17,
+          "intent": [],
+          "false_action": false
+        },
+        {
+          "case": 18,
+          "intent": [],
+          "false_action": false
+        },
+        {
+          "case": 19,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        },
+        {
+          "case": 20,
+          "intent": [
+            "none"
+          ],
+          "false_action": false
+        }
+      ]
+    }
+  ]
+}

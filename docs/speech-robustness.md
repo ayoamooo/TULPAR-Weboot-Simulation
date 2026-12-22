@@ -1,0 +1,53 @@
+# Local speech comparison for the Aktobe classroom
+
+Run `python -m core.speech_robustness` from the repository root with the
+Windows voice and evaluation dependencies and the local English Vosk model.
+The command writes [aggregate counts and case IDs](../research/speech_robustness/summary.json).
+No microphone, cloud service, Webots world, live conversation or audio file is used.
+
+## Method
+
+[The catalogue](../core/speech_robustness.py) contains 28 English phrases.
+Each phrase has one expected intent, including clarification or no action.
+The catalogue covers four safety requests, similar words, corrections,
+negations, alternate phrasing and destinations. SAPI generated one mono
+16 kHz clip per phrase using Microsoft Zira Desktop. The same clips went to
+each decoder, clean and with additive Gaussian noise at nominal 15 and 5 dB
+signal-to-noise ratios. The random seed is 42 plus the zero-based phrase
+index. The ratio uses the clip RMS before clipping. Endpoint silence is added
+after noise. The reference recogniser is vosk-model-small-en-us-0.15 on
+Vosk 0.3.45.
+
+| Decoder | Clean | 15 dB | 5 dB | Stop or emergency stop | Wrong actions |
+|---|---:|---:|---:|---:|---:|
+| Standard VAD, confidence 0.70 | 25/28 | 20/28 | 11/28 | 9/12 | 0/84 |
+| No VAD, confidence 0.55 | 25/28 | 22/28 | 10/28 | 8/12 | 0/84 |
+| Restricted grammar with VAD | 18/28 | 18/28 | 16/28 | 12/12 | 4/84 |
+| Standard plus stop assistance | 25/28 | 21/28 | 13/28 | 12/12 | 0/84 |
+
+The first three score columns count expected intent matches. The optional
+secondary decoder accepts only a small set of explicit stop phrases at mean
+confidence of at least 0.80. The main decoder still handles full vocabulary
+and immediate partial stops. An explicit negation detected by the main decoder
+vetoes the secondary proposal. The supplementary path cannot initiate motion,
+release a lock or send text to the dialogue model. It is enabled in Aktobe.
+Set `TULPAR_STOP_ASSIST=0` to disable it. The original D1 lab uses the original
+decoder, including its original threshold and VAD.
+
+## Interpretation
+
+A wrong action is any delivered actionable intent other than the expected
+one, including a false stop. A missed command counts as an intent failure.
+Silence is correct only for a no-action reference. Word error rate uses the
+accepted word stream including deletions for rejected clips. Early stops may
+shorten this stream. The summary also gives exact matches, rejections and
+process CPU and wall seconds per 28 clips, including decoder setup. These
+times are not live response latency. The ungated comparator uses final
+results without the partial-stop path, so its score combines several changes.
+
+The comparison tests isolated phrase interpretation before open dialogue,
+follow-up state, echo suppression and motor execution. Near-homophones such
+as “not” and “nod” remain difficult. Prefer “nod your head” and “hold on”.
+Heavy noise still causes substantial losses. This is a development set with
+one voice, one noise realisation per condition and no independent holdout.
+It does not establish microphone reliability or replace the D1 trials.
