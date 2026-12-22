@@ -51,12 +51,55 @@ class Change:
         return f"The {place_name(self.key)} moved {self.distance:.1f} metres. It's now {self.location}."
 
 
+@dataclass(frozen=True)
+class Observation:
+    """Only a delivered caption and its provenance. No raw frame or command."""
+    target: str
+    captured: float
+    reported: float
+    description: str
+    position: Point
+
+    def describe(self, now, rect):
+        moved = math.dist(self.position, (rect.x, rect.y)) >= .12
+        warning = " Its mapped position has since changed." if moved else ""
+        age = int(now - self.captured)
+        return (f"At the {place_name(self.target)}, {age} seconds ago, "
+                f"the camera showed this. {self.description}" + warning)
+
+
 class RoomMemory:
     def __init__(self, rects):
         self.stable = dict(rects)
         self.pending = {}
         self.changes = deque(maxlen=12)
         self.focus = None
+        self.observations = {}
+
+    def record(self, observation):
+        # Insertion order is the order of the last completed visit per object.
+        self.observations.pop(observation.target, None)
+        self.observations[observation.target] = observation
+
+    def expire(self, now):
+        for key, entry in tuple(self.observations.items()):
+            if not 0 <= now - entry.reported <= 180:
+                del self.observations[key]
+
+    def recall(self, now, targets=(), *, previous=False, pair=False, first=False):
+        self.expire(now)
+        recent = tuple(self.observations.values())
+        if targets:
+            if len(targets) > 2 or any(key not in self.observations for key in targets):
+                return ()
+            return tuple(self.observations[key] for key in targets)
+        if first:
+            return recent[:1]
+        if pair or previous:
+            if len(recent) < 2:
+                return ()
+            return recent[-2:] if pair else recent[-2:-1]
+        return recent[-1:]
 
     def observe(self, rects, now):
         # Compare against a stable baseline, not the previous frame: small

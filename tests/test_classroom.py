@@ -32,6 +32,7 @@ from core.classroom_plan import (
 from core.command_policy import parse_spoken_command
 from core.dialogue import DialogueError
 from core.range_safety import RangeSafetyMonitor
+from core.room_memory import Observation
 from core.voice_feedback import should_suppress_during_robot_speech
 
 
@@ -349,6 +350,78 @@ class TaskTests(unittest.TestCase):
         self.assertFalse(r.drive.route)
         self.assertFalse(r.last_inspection)
         self.assertNotIn("I saw a book.", str(c.say.call_args_list))
+
+    def remember(self, key, caption, now):
+        rect = self.room.drive.rects[key]
+        self.room.memory.record(Observation(key, now - 1, now, caption, (rect.x, rect.y)))
+        self.c.robot.getTime.return_value = now
+
+    def test_separate_views_in_spoken_order_and_context(self):
+        r, c = self.room, self.c
+        self.remember("shelf", "Books.", 3)
+        self.remember("board", "Green surface.", 10)
+        self.remember("screen", "A diagram.", 16)
+        for query, expected in (
+            ("What did you see at the bookshelf?", "Books."),
+            ("What did you notice on the previous visit?", "Green surface."),
+            ("What did you see on the first visit?", "Books."),
+            ("What did you see there?", "A diagram."),
+        ):
+            r.handle(query)
+            self.assertIn(expected, c.say.call_args.args[0])
+        r.handle("Compare the screen and the red cabinet")
+        answer = c.say.call_args.args[0]
+        self.assertLess(answer.index("A diagram."), answer.index("Books."))
+        self.assertNotIn("Green surface.", answer)
+        self.assertEqual(r.mentioned, "shelf")
+        self.assertFalse(r.drive.key)
+        self.assertTrue(c.dialogue_requests.empty())
+        self.assertFalse(c.dialogue_history)
+
+    def test_follow_up_inspection_binds_only_the_recalled_target(self):
+        r, c = self.room, self.c
+        request = "Go there and look at it then come back"
+        r.handle(request)
+        self.assertTrue(c.dialogue_requests.empty())
+        self.assertFalse(r.drive.key)
+        self.remember("shelf", "Private caption.", 3)
+        self.remember("screen", "A diagram.", 10)
+        r.handle("What did you see at the bookshelf?")
+        r.handle(request)
+        job = c.dialogue_requests.get_nowait()
+        self.assertIn("red bookshelf", job.text)
+        self.assertNotIn("Private caption", job.text)
+        with patch("core.classroom_plan.request_structured", return_value=json.dumps(
+                dict(target="shelf", intent="inspect_and_return"))):
+            r.receive(job, job.run())
+        self.assertEqual(r.proposed[0], "go_shelf")
+        self.assertIsNone(r.drive.key)
+        r.handle("no")
+        self.assertFalse(r.proposed)
+
+    def test_expiry_revisit_and_moved_object(self):
+        r, c = self.room, self.c
+        self.remember("board", "First.", 2)
+        self.remember("shelf", "Blue books.", 12)
+        self.remember("board", "Second.", 60)
+        self.assertEqual(len(r.memory.observations), 2)
+        r.drive.rects["board"] = Rect(-2, -2, .25, .67)
+        r.handle("What did you see on the whiteboard?")
+        answer = c.say.call_args.args[0]
+        self.assertIn("Second.", answer)
+        self.assertNotIn("First.", answer)
+        self.assertIn("position has since changed", answer)
+        c.robot.getTime.return_value = 193
+        for target in ("shelf", "lectern", "piano", "door", "student desk", "board and screen"):
+            r.handle("What did you see at the " + target + "?")
+            answer = c.say.call_args.args[0]
+            self.assertNotIn("Second.", answer)
+            self.assertNotIn("Blue books.", answer)
+        self.assertEqual(list(r.memory.observations), ["board"])
+        r.handle("What did you see on the board?")
+        self.assertIn("Second.", c.say.call_args.args[0])
+        r.memory.expire(0)
+        self.assertFalse(r.memory.observations)
 
     def test_furniture_change_query_precedes_visual_recall(self):
         self.move_chair()

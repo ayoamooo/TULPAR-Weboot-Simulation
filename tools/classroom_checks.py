@@ -23,11 +23,20 @@ PHRASES = (
     "could you find out what today's session is about", "yes",
     "go to the bookshelf and look at it then come back and tell me what you saw",
     "what did you see there",
+    "go to the screen and look at it then come back and tell me what you saw",
+    "what did you see at the bookshelf",
+    "what did you see at the screen",
+    "go to the board and look at it then come back and tell me what you saw",
+    "go to the teacher's desk and look at it then come back and tell me what you saw",
 )
 CONDITIONS = (False, True, True, False, False, True)
 
 
 def tick(c, step):
+    # Do not age short-term memory at fast-forward speed while waiting for a
+    # wall-clock model request. Cap only the two-visit test at real time here.
+    if os.environ["QA_SUITE"] == "memory" and c.dialogue_pending_epoch is not None:
+        time.sleep(step / 1000)
     if c.robot.step(step) == -1:
         raise RuntimeError("Webots stopped early")
     c.update_robot_follow_view()
@@ -95,7 +104,7 @@ def paired(c, step, say, folder):
     (folder / "panel.json").write_text(json.dumps(trials, indent=2), encoding="utf8")
 
 
-def roundtrip(c, step, say, folder):
+def roundtrip(c, step, say, folder, suite):
     room = c.room
     # Start away from spawn, facing a different direction.
     room.handle("go to the centre and face the board")
@@ -104,6 +113,23 @@ def roundtrip(c, step, say, folder):
         if not room.current and not room.queue:
             break
     assert room.last_place == "board"
+    if suite == "memory":
+        first = inspect_trip(c, step, say, folder, "shelf", 9)
+        second = inspect_trip(c, step, say, folder, "screen", 11)
+        assert first.description != second.description
+        for index, item in ((12, first), (13, second)):
+            say(index)
+            tick(c, step)
+            print("QA recall", item.target, c.last_utterance, flush=True)
+            assert item.description in c.last_utterance and "seconds ago" in c.last_utterance
+            assert not c.dialogue_pending_epoch and not room.drive.key
+        return
+    key, index = {"board": ("board", 14), "desk": ("desk", 15)}.get(suite, ("shelf", 9))
+    inspect_trip(c, step, say, folder, key, index)
+
+
+def inspect_trip(c, step, say, folder, key, index):
+    room = c.room
     origin = tuple(c.gps.getValues()[:2])
     yaw = c.imu.getRollPitchYaw()[2]
     assert abs(origin[0] + 1.2) < .15
@@ -117,18 +143,18 @@ def roundtrip(c, step, say, folder):
             print("QA view", c.latest_recognition, flush=True)
             if os.getenv("QA_CAMERA") == "1":
                 from core.classroom import encode_camera
-                (folder / "synthetic-frame.png").write_bytes(encode_camera(*frame))
+                (folder / f"synthetic-{key}.png").write_bytes(encode_camera(*frame))
         return request(text, frame, **kwargs)
 
     room.request = capture
-    say(9)
+    say(index)
     for _ in range(4000):
         tick(c, step)
         assert not room.drive.key
         if c.dialogue_pending_epoch is None:
             break
     print("QA proposed", room.proposed, c.last_utterance, flush=True)
-    assert room.proposed == ("go_shelf", "observe", "return_origin", "report_observation")
+    assert room.proposed == ("go_" + key, "observe", "return_origin", "report_observation")
     say(8)
     trace = []
     for _ in range(12500):
@@ -142,12 +168,15 @@ def roundtrip(c, step, say, folder):
         if not room.current and not room.queue:
             break
     print("QA report", c.last_utterance, flush=True)
-    assert trace == ["go_shelf", "observe", "return_origin"]
+    assert trace == ["go_" + key, "observe", "return_origin"]
     assert room.last_inspection and room.last_inspection.description in c.last_utterance
     error = math.dist(origin, c.gps.getValues()[:2])
     angle = abs(math.remainder(c.imu.getRollPitchYaw()[2] - yaw, math.tau))
     print("QA return error", error, "metres", math.degrees(angle), "degrees", flush=True)
     assert error < .06 and angle < .1
+    room.request = request
+    if os.environ["QA_SUITE"] == "memory":
+        return room.last_inspection
     say(10)
     for _ in range(4):
         tick(c, step)
@@ -195,8 +224,8 @@ def run(Controller, step, folder):
             c.transcripts.put(turns[index][0])
 
         wait(24)
-        if os.environ["QA_SUITE"] == "roundtrip":
-            roundtrip(c, step, say, folder)
+        if os.environ["QA_SUITE"] in {"roundtrip", "memory", "board", "desk"}:
+            roundtrip(c, step, say, folder, os.environ["QA_SUITE"])
         elif os.environ["QA_SUITE"] == "panel":
             paired(c, step, say, folder)
         elif os.environ["QA_SUITE"] == "slide":
@@ -298,7 +327,7 @@ def main(suite):
     env = dict(os.environ, QA_MODEL=str(model.resolve()), WEBOTS_HOME=str(home),
                QA_TITLE="Circular orbits" if suite == "alternate" else "Gravitation",
                QA_SUITE="slide" if suite == "alternate" else suite)
-    mode = "realtime" if suite not in {"seat", "roundtrip"} else "fast"
+    mode = "realtime" if suite in {"panel", "slide", "alternate"} else "fast"
     cmd = [str(home / "msys64/mingw64/bin/webots.exe"), "--minimize", "--batch",
            "--mode=" + mode, "--port=1241", "--stdout", "--stderr",
            str(folder / "worlds/tulpar_aktobe.wbt")]
@@ -314,5 +343,5 @@ def main(suite):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("suite", choices=("panel", "seat", "slide", "alternate", "roundtrip"))
+    parser.add_argument("suite", choices=("panel", "seat", "slide", "alternate", "roundtrip", "memory", "board", "desk"))
     main(parser.parse_args().suite)

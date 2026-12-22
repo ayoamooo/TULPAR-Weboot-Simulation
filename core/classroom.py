@@ -21,6 +21,7 @@ from core.classroom_plan import (
     SELECTORS,
     TRAVEL,
     Plan,
+    bind_inspection,
     clarification,
     cancels_travel,
     clean,
@@ -30,6 +31,7 @@ from core.classroom_plan import (
     infer_plan,
     inspection_candidate,
     past_observation,
+    recall_selection,
     student_desk,
 )
 from core.dialogue import (
@@ -38,7 +40,7 @@ from core.dialogue import (
     model_identity,
     request_structured,
 )
-from core.room_memory import RoomMemory, place_name
+from core.room_memory import Observation, RoomMemory, place_name
 
 
 # At the normal stop the top of the screen is about 47 degrees above
@@ -155,7 +157,7 @@ class Inspection:
     departure: Place
     captured: float | None = None
     description: str = ""
-    reported: float | None = None
+    position: tuple[float, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -236,8 +238,11 @@ class Classroom:
         self.last_place = None
         self.saved = None
         self.normal_fov = None
-        self.last_inspection = None
         self.reset()
+
+    @property
+    def last_inspection(self):
+        return next(reversed(self.memory.observations.values()), None)
 
     def restore_view(self):
         if self.normal_fov is not None:
@@ -297,9 +302,9 @@ class Classroom:
             return min(targets)[1] if targets else None
         return key
 
-    def map_answer(self, skill):
+    def map_answer(self, skill, text=""):
         if skill == "recall_observation":
-            self.recall_inspection(self.c.robot.getTime())
+            self.recall_inspection(self.c.robot.getTime(), clean(text))
             return
         if skill == "report_changes":
             answer = self.memory.answer("what moved")
@@ -436,7 +441,7 @@ class Classroom:
             c.say("My tracks are locked on the desk. Please select floor mode first.")
             return
         if len(plan.steps) == 1 and plan.steps[0] in QUERIES:
-            self.map_answer(plan.steps[0])
+            self.map_answer(plan.steps[0], text)
             return
         # Bind a reference to a physical ID once. Subsequent replans follow
         # that ID even if another seat becomes closer or moves before "yes".
@@ -664,7 +669,7 @@ class Classroom:
             c.say(answer)
             return
         if past_observation(phrase):
-            self.recall_inspection(now)
+            self.recall_inspection(now, phrase)
             return
         if self.location_question(phrase):
             return
@@ -673,8 +678,12 @@ class Classroom:
             c.say("Cancelled.", utterance_type="safety")
             return
         if inspection_candidate(phrase):
+            bound = bind_inspection(text, self.mentioned or self.drive.key or self.last_place)
             self.cancel(remember=True)
-            self.request(text)
+            if bound:
+                self.request(bound)
+            else:
+                c.say("Which object should I inspect? Please name the destination.")
             return
         if not NEGATIVE.search(phrase) and re.match(r"^(?:actually |no |i meant |i mean )", phrase):
             obj = re.sub(r"^(?:actually |no |i meant |i mean )", "", phrase)
@@ -736,15 +745,20 @@ class Classroom:
             self.cancel(remember=True)
         self.request(text)
 
-    def recall_inspection(self, now):
-        item = self.last_inspection
-        if not item or not 0 <= now - item.reported <= 180:
-            self.last_inspection = None
-            self.c.say("I don't have a recent observation. Please ask me to check again.")
+    def recall_inspection(self, now, phrase):
+        targets = recall_selection(phrase)
+        pair = bool(re.search(r"\b(?:both|compare|two)\b", phrase))
+        previous = bool(re.search(r"\b(?:previous|before that)\b", phrase))
+        first = "first" in phrase.split()
+        if targets is None or len(targets) > 2 or (pair and len(targets) == 1):
+            self.c.say("Which inspection do you mean? Please name one or two objects.")
             return
-        self.mentioned = item.target
-        self.c.say(f"At the {place_name(item.target)}, {int(now - item.captured)} seconds ago, "
-                   f"the camera showed this. {item.description}")
+        items = self.memory.recall(now, targets, previous=previous, pair=pair, first=first)
+        if not items:
+            self.c.say("I don't have a recent observation for that request. Please ask me to check again.")
+            return
+        self.mentioned = items[-1].target
+        self.c.say(" ".join(item.describe(now, self.drive.rects[item.target]) for item in items))
 
     def fail(self, reason):
         c = self.c
@@ -772,11 +786,10 @@ class Classroom:
         if step == "report_observation":
             item = self.inspection
             self.inspection = self.current = None
-            if not item or not item.description or item.captured is None:
+            if not item or not item.description or item.captured is None or item.position is None:
                 self.fail("vision")
                 return
-            item.reported = now
-            self.last_inspection = item
+            self.memory.record(Observation(item.target, item.captured, now, item.description, item.position))
             self.mentioned = item.target
             c.say("I'm back. Here's what I saw at the " + place_name(item.target) + ". " + item.description)
             self.nod_until = now + 4.0
@@ -825,9 +838,8 @@ class Classroom:
     def update(self):
         c = self.c
         now = c.robot.getTime()
-        if self.last_inspection and now - self.last_inspection.reported > 180:
-            self.last_inspection = None
         if now >= self.next_observation:
+            self.memory.expire(now)
             self.next_observation = now + 0.25
             # During travel, only the drive may consume map changes, so the
             # route planner still sees the change before memory observes it.
@@ -902,6 +914,8 @@ class Classroom:
                         or now - c.last_recognition_time > 1.25):
                     self.fail("unseen")
                     return
+                rect = self.drive.rects[item.target]
+                item.position = (rect.x, rect.y)
                 item.captured = now
             image = c.camera.getImage()
             if not image:

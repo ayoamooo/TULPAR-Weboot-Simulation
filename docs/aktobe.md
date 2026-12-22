@@ -134,15 +134,33 @@ map and live obstacle checks. A short straight approach helps the tracks settle
 in the original orientation. “Hold on” and “Resume” preserve the departure pose
 and any completed observation. “Stop” discards the unfinished trip.
 
-After the report, ask “What did you see there?” The latest description stays in
-session memory for three minutes of simulation time after delivery. Recall gives
-the age of the frame. The visual model can misidentify objects. Its answer is
-never interpreted as a movement command or added to planning history.
+The robot starts loading the local vision model during the confirmed approach.
+Loading uses no camera or speech data. The model can still take time to start on
+a short route. The controller measures the wait from capture to receipt of the
+caption separately from driving and speech.
 
-To exercise the complete path on Windows with local Qwen3, Qwen2.5-VL and Vosk
-installed, run `python -B tools/classroom_checks.py roundtrip`. This launches
-an isolated copy of Webots with synthetic speech and the microphone disabled.
-Set `QA_CAMERA=1` only to inspect the test frame.
+After two visits, try these questions.
+
+- “What did you see at the bookshelf?” retrieves the latest visit to that object.
+- “Go there and look at it then come back” proposes another visit to the object
+  you just recalled. Confirm or decline the named destination before motion.
+- “Compare the screen and the bookshelf” reads both descriptions in that order.
+- “What did you see there?” retrieves the most recently completed inspection.
+- “What can you see?” uses current recognition labels.
+
+Each object retains one caption, its location and timestamps in memory for
+three simulated minutes after the report. A repeat visit replaces that object’s
+caption. Recall states the age of the frame and warns if the mapped object has
+moved at least 12 cm. A caption may contain errors. The robot keeps it outside
+the history used for planning and never treats its contents as commands.
+
+Run `python -B tools/classroom_checks.py roundtrip` on Windows with local Qwen3,
+Qwen2.5-VL and Vosk installed. The test uses synthetic speech in an isolated
+copy of Webots with the microphone disabled. Substitute `board` or `desk` to
+change the destination. The `memory` check visits the shelf and screen in
+sequence and asks about each. During that check the simulation slows to at
+most real time while waiting for the models so accelerated time does not expire
+the first memory prematurely. Set `QA_CAMERA=1` to save virtual test frames.
 
 ## Navigation
 

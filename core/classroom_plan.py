@@ -481,6 +481,32 @@ def inspection_candidate(phrase):
                 and RETURN_CUE.search(phrase))
 
 
+def named_places(phrase, keys):
+    """Map recognised nouns to distinct IDs in the order they were spoken."""
+    hits = []
+    for key in keys:
+        pattern = r"\b(?:" + "|".join(map(re.escape, ALIASES[key])) + r")\b"
+        if match := re.search(pattern, phrase):
+            hits.append((match.start(), key))
+    return tuple(key for _, key in sorted(hits))
+
+
+def bind_inspection(text, previous):
+    """Resolve an outbound pronoun before cancelling the previous interaction."""
+    phrase = clean(text)
+    if NEGATIVE.search(phrase) or re.search(r'["“”‘]|(?:^|\s)\'', text):
+        return text
+    parts = re.split(r" (?:and then|then|and|after that) ", phrase, maxsplit=1)
+    if len(parts) != 2 or single(parts[0], None):
+        return text
+    # Reuse the navigation parser. A new explicit name always takes precedence.
+    if single(parts[0], "focus") != "go_focus":
+        return text
+    if previous not in OBSERVABLE:
+        return None
+    return "go to the " + LABELS[previous] + " and " + parts[1]
+
+
 def inspection_plan(text):
     """Resolve the referent locally. Only the controller may bind the return pose."""
     phrase = clean(text)
@@ -490,8 +516,7 @@ def inspection_plan(text):
             or re.search(r"\b(?:or|either|except|cancel|stop|pause|again|before|stay)\b", phrase)
             or re.search(r'["“”‘]|(?:^|\s)\'', text) or len(text) > 500):
         return Plan(response="I'll stay here. Please give one clear inspection request.")
-    named = {key for key in OBSERVABLE
-             if any(re.search(rf"\b{word}\b", phrase) for word in ALIASES[key])}
+    named = named_places(phrase, OBSERVABLE)
     if len(named) > 1 or re.search(r"\b(?:student|row|chair|seat|window|door|home)\b", phrase):
         return unclear
     prompt = (
@@ -506,7 +531,7 @@ def inspection_plan(text):
     if named:
         # Normalise just the map noun. The model can still reject the intent,
         # and a disagreement with the recognisable landmark is never executed.
-        key = next(iter(named))
+        key = named[0]
         aliases = sorted(ALIASES[key], key=len, reverse=True)
         text = re.sub(r"\b(?:" + "|".join(map(re.escape, aliases)) + r")\b", key, phrase)
     messages = [{"role": "system", "content": prompt}, {"role": "user", "content": text}]
@@ -523,10 +548,30 @@ def inspection_plan(text):
     return Plan(("go_" + key, "observe", "return_origin", "report_observation"), confirm=True)
 
 
+def recall_selection(phrase):
+    """Reject unsupported explicit destinations instead of falling back to the last view."""
+    named = named_places(phrase, (*OBSERVABLE, "door", "windows", "centre", "home"))
+    if re.search(r"\b(?:chairs?|seats?|student|row)\b", phrase):
+        return None
+    if not named:
+        # Generic temporal and pronoun references can select a recent visit.
+        # A named but unrecognised location must never inherit its caption.
+        location = re.search(r"\b(?:at|by|inside|near|on|from|around|in|about) "
+                             r"(?:(?:the|a|an|your|our) )?(\w+)", phrase)
+        if location and location[1] not in {
+            "last", "previous", "first", "earlier", "second", "both", "that", "it", "there",
+        }:
+            return None
+    return named
+
+
 def past_observation(phrase):
     """Keep past camera questions out of the free-text answer path."""
     if TRAVEL.match(REQUEST.sub("", phrase)) or NEGATIVE.search(phrase):
         return False
+    if re.search(r"\b(?:recall|remember|compare|remind)\b", phrase) and (
+            named_places(phrase, OBSERVABLE) or re.search(r"\b(?:visits|observations|inspections)\b", phrase)):
+        return True
     return bool(
         re.search(r"\b(?:did|saw|sighted|found|noticed|observed|previously|earlier|"
                   r"last|remember|recall|remind|before|prior|previous)\b", phrase)
