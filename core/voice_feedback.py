@@ -1,5 +1,6 @@
 """Small half-duplex guard for speech captured from TULPAR's own speaker."""
 
+import math
 import re
 
 from core.command_policy import parse_spoken_command
@@ -43,6 +44,33 @@ def estimate_robot_speech_duration_s(text: str) -> float:
     return min(30.0, max(0.8, word_count / 2.8 + 0.7))
 
 
+def speech_cues(text):
+    """Approximate articulation from the outgoing text, never from microphone audio.
+
+    Weight vowel groups and clause boundaries. These are visual cues, not
+    phoneme timestamps from the operating system's synthesiser.
+    """
+    timeline = []
+    end = 0.0
+    for word in text.casefold().split():
+        groups = re.findall(r"[aeiouy]+", word) or ["e"]
+        duration = (0.205 + 0.038 * min(len(word), 10)) / len(groups)
+        for group in groups:
+            end += duration
+            timeline.append((end, duration, 1.0 if set(group) & set("ao") else 0.68))
+        if word.endswith((",", ".", "?", "!", ";", ":")):
+            end += 0.16
+    return tuple(timeline)
+
+
+def aperture_at(cues, elapsed):
+    for end, duration, weight in cues:
+        if elapsed < end:
+            phase = (elapsed - end + duration) / duration
+            return weight * math.sin(math.pi * phase) ** 2 if phase >= 0.0 else 0.0
+    return 0.0
+
+
 def should_suppress_during_robot_speech(
     transcript: str,
     speaker_is_speaking: bool,
@@ -70,7 +98,7 @@ def should_suppress_during_robot_speech(
         and _matches_recent_robot_utterance(transcript, last_utterance)
     ):
         return True
-    if transcript.strip().lower() in {"pause", "hold on", "wait", "pause the task"}:
+    if transcript.strip().lower() in {"pause", "hold on", "wait", "pause the task", "pass"}:
         return False
     return speaker_is_speaking or (
         seconds_since_speech is not None

@@ -37,6 +37,7 @@ from core.dialogue import (
 from core.gestures import GestureMotion
 from core.head_motion import HeadMotion
 from core.interaction import InteractionRecorder, JOINT_NAMES
+from core.voice_feedback import aperture_at, speech_cues
 from core.visor import draw_visor, status_light
 from core.microphone import VoskMicrophone, resolve_vosk_model_path
 from core.navigation import approach_command
@@ -348,6 +349,7 @@ class TulparController:
             )
             self.last_speaker_playback_state = speaker_is_speaking
             if speaker_is_speaking:
+                self.playback_start = now
                 self._observe_interaction("observe_speaker", True, now)
 
         while True:
@@ -572,6 +574,8 @@ class TulparController:
         self.log("recovery", "cue", reason=reason, emotion=emotion, gesture=gesture or "none")
 
     def say(self, message, utterance_type="response"):
+        self.speech_cues = speech_cues(message)
+        self.playback_start = None
         self.last_utterance = message
         now = self.robot.getTime()
         self.last_robot_speech_time = now
@@ -607,6 +611,12 @@ class TulparController:
             utterance_type=utterance_type, **extra,
         )
 
+    def speech_aperture(self, now):
+        start = getattr(self, "playback_start", None)
+        if not self.last_speaker_playback_state or start is None:
+            return 0.0
+        return aperture_at(self.speech_cues, now - start)
+
     def draw_face(self, emotion, time_s=None):
         self.emotion = emotion
         if time_s is None:
@@ -621,7 +631,8 @@ class TulparController:
             elevation = 2 * pixel[1] / self.camera.getHeight() - 1
         speaking = bool(self.last_speaker_playback_state)
         draw_visor(self.face, emotion, time_s,
-                   speaking=speaking, gaze=gaze, elevation=elevation)
+                   speaking=speaking, gaze=gaze, elevation=elevation,
+                   aperture=self.speech_aperture(time_s))
         signature = (
             f"{emotion}|{gaze:.2f}|{elevation:.2f}|{int(speaking)}"
         )
@@ -768,7 +779,7 @@ class TulparController:
         head = self.head_motion.sample(now, self.emotion, navigating=navigating,
                                        bearing=bearing, thinking=self.dialogue_pending_epoch is not None,
                                        **state)
-        arms = self.gestures.sample(now, self.emotion, **state)
+        arms = self.gestures.sample(now, self.emotion, emphasis=self.speech_aperture(now), **state)
         self.commanded_joints = head + arms + self.gestures.wrists
         for motor, angle in zip(self.pose_motors, self.commanded_joints):
             motor.setPosition(angle)

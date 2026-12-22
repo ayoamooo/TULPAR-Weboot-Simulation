@@ -12,6 +12,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class VisorTests(unittest.TestCase):
+    def test_spoken_cues_distinguish_vowels_and_pause_at_punctuation(self):
+        from core.voice_feedback import aperture_at, speech_cues
+        cues = speech_cues("Go, please.")
+        end, duration, _ = cues[0]
+        self.assertAlmostEqual(aperture_at(cues, end - duration / 2), 1)
+        self.assertEqual(aperture_at(cues, end + 0.07), 0)
+        self.assertEqual(aperture_at(cues, 100), 0)
+        self.assertNotEqual(cues, speech_cues("I agree."))
+
+
     def test_chest_indicator_prioritises_lock_and_navigation(self):
         for locked, action, pending, speaking, expected in (
             (False, None, False, False, StatusLight.READY),

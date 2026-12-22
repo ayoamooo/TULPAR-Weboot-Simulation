@@ -402,6 +402,8 @@ class Classroom:
                 "what does that mean",
                 "can you explain that",
                 "explain the topic",
+                "can you explain the topic",
+                "could you explain the topic",
                 "give me an example",
             }
         ):

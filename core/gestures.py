@@ -29,7 +29,7 @@ class GestureMotion:
         self.wave_side = "right"
         self.wrists = (0., 0.)
 
-    def sample(self, time_s, emotion, *, speaking=False, waving=False, locked=False):
+    def sample(self, time_s, emotion, *, speaking=False, waving=False, locked=False, emphasis=0.0):
         if not math.isfinite(time_s):
             return self.angles
         dt = 0.0 if self.last_time is None else max(0.0, min(0.1, time_s - self.last_time))
@@ -39,7 +39,7 @@ class GestureMotion:
         self.phase = (self.phase + dt) % (20 * math.pi)
         left, right = self.POSES.get(emotion, self.REST)
         if speaking:
-            beat = 0.095 * math.sin(5.0 * self.phase)
+            beat = (0.025 + 0.07 * emphasis) * math.sin(5.0 * self.phase)
             left += beat
             right -= 0.6 * beat
         # Rotate the palms towards each other for a welcome or a surprised pose.
@@ -58,14 +58,22 @@ class GestureMotion:
                 wrists = (-wrists[1], -wrists[0])
         else:
             self.wave_time = None
+        # Taper the last part of each movement without exceeding motor limits.
+        def ease(old, target, cap):
+            error = target - old
+            step = min(cap, abs(error) * (1 - math.exp(-23 * dt)))
+            if abs(error) < 0.0001 and abs(error) <= cap:
+                return target
+            return old + math.copysign(step, error)
+
         roll_step = self.WRIST_SPEED * dt
-        self.wrists = tuple(old + max(-roll_step, min(roll_step, target - old))
+        self.wrists = tuple(ease(old, target, roll_step)
                             for old, target in zip(self.wrists, wrists))
         limit = self.MAX_SPEED * dt
 
         def advance(current, target):
             target = max(-0.75, min(0.75, target))
-            return current + max(-limit, min(limit, target - current))
+            return ease(current, target, limit)
 
         self.angles = (advance(self.angles[0], left), advance(self.angles[1], right))
         return self.angles
