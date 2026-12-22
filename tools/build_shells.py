@@ -3,9 +3,11 @@
 All design dimensions are in mm. X points forward, Y left, Z up.
 The articulated links, limits, mass and collision shapes live in TULPAR.proto.
 """
+import json
 from math import cos, pi, sin, sqrt
 from pathlib import Path
 
+PROFILES = {}
 DEST = Path(__file__).resolve().parents[1] / "protos"
 # base colour, metalness, roughness, optional emission
 FINISH = {
@@ -45,6 +47,8 @@ def shell(name, profiles, axis="x", exponent=3, count=48):
     Compute normals along the two tangents rather than smoothing across the
     caps. This keeps a clean specular line on the narrow edge of a housing.
     """
+    PROFILES[name] = [axis, exponent, profiles]
+
     def orient(d, u, v):
         return {"x": (d, u, v), "y": (v, d, u), "z": (u, v, d)}[axis]
 
@@ -293,3 +297,10 @@ if __name__ == "__main__":
     body()
     arms()
     chassis()
+    # The standalone replay uses the same dimensions without loading OBJ files.
+    page = DEST.parent / "core" / "instruments.html"
+    before, rest = page.read_text(encoding="utf8").split("const profiles=", 1)
+    _, after = rest.split(";", 1)
+    data = json.dumps(PROFILES, separators=(",", ":"))
+    page.write_text(before + "const profiles=" + data + ";" + after,
+                    encoding="utf8", newline="\n")
