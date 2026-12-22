@@ -253,9 +253,18 @@ def warm_local_dialogue():
     """Best-effort model load on the interactive classroom worker. No conversation data."""
     if os.environ.get("TULPAR_LLM_BACKEND", "ollama").strip().lower() != "ollama":
         return False
+    return _warm_ollama(os.environ.get("TULPAR_OLLAMA_MODEL", "qwen3:4b"), "5m")
+
+
+def warm_local_vision():
+    """Load weights during a confirmed approach, without sending a prompt or frame."""
+    return _warm_ollama(os.environ.get("TULPAR_VISION_MODEL", "qwen2.5vl:3b"), "3m")
+
+
+def _warm_ollama(model, keep_alive):
     endpoint = os.environ.get("TULPAR_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
-    payload = {"model": os.environ.get("TULPAR_OLLAMA_MODEL", "qwen3:4b"),
-               "stream": False, "keep_alive": "5m", "options": {"num_ctx": 2048}}
+    payload = {"model": model, "stream": False, "keep_alive": keep_alive,
+               "options": {"num_ctx": 2048}}
     try:
         request = Request(endpoint + "/api/generate", data=json.dumps(payload).encode(),
                           headers={"Content-Type": "application/json"})

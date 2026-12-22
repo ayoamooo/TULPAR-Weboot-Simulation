@@ -19,6 +19,7 @@ from core.dialogue import (
     parse_interaction_response,
     scene_navigation_interaction,
     warm_local_dialogue,
+    warm_local_vision,
 )
 from core.scene_targets import SCENE_TARGETS
 
@@ -223,6 +224,24 @@ class DialogueValidationTests(unittest.TestCase):
         self.assertEqual(base64.b64decode(payload["messages"][0]["images"][0]), b"fake-jpeg-frame")
         self.assertEqual(payload["messages"][0]["role"], "user")
         self.assertEqual(payload["keep_alive"], "0s")
+
+
+class VisionLoadTests(unittest.TestCase):
+    @patch("core.dialogue.urlopen")
+    def test_warmup_only_loads_weights(self, send):
+        send.return_value.__enter__.return_value.read.return_value = b'{"done":true}'
+        with patch.dict("os.environ", {"TULPAR_VISION_MODEL": "test-vision"}):
+            self.assertTrue(warm_local_vision())
+        self.assertEqual(json.loads(send.call_args.args[0].data), {
+            "model": "test-vision", "stream": False, "keep_alive": "3m",
+            "options": {"num_ctx": 2048},
+        })
+        send.side_effect = TimeoutError()
+        self.assertFalse(warm_local_vision())
+
+    @patch.dict("os.environ", {"TULPAR_OLLAMA_URL": "https://example.org"})
+    def test_warmup_rejects_remote_hosts(self):
+        self.assertFalse(warm_local_vision())
 
 
 if __name__ == "__main__":

@@ -108,9 +108,12 @@ def roundtrip(c, step, say, folder):
     yaw = c.imu.getRollPitchYaw()[2]
     assert abs(origin[0] + 1.2) < .15
     request = room.request
+    camera_start = None
 
     def capture(text, frame=None, **kwargs):
+        nonlocal camera_start
         if frame:
+            camera_start = time.monotonic()
             print("QA view", c.latest_recognition, flush=True)
             if os.getenv("QA_CAMERA") == "1":
                 from core.classroom import encode_camera
@@ -130,6 +133,9 @@ def roundtrip(c, step, say, folder):
     trace = []
     for _ in range(12500):
         tick(c, step)
+        if camera_start is not None and not room.waiting_image:
+            print("QA camera response (wall s)", round(time.monotonic() - camera_start, 3), flush=True)
+            camera_start = None
         if room.current and (not trace or trace[-1] != room.current):
             trace.append(room.current)
             print("QA step", room.current, c.gps.getValues(), c.latest_recognition, flush=True)

@@ -269,6 +269,7 @@ class TaskTests(unittest.TestCase):
         c.imu.getRollPitchYaw.return_value = (0, 0, 1.2)
         r.handle("yes")
         self.assertEqual(r.drive.key, "shelf")
+        c.prepare_vision.assert_called_once_with()
         c.gps.getValues.return_value = (*r.drive.places["shelf"].stand, 0)
         with patch.object(r.drive, "step", return_value="arrived"):
             r.update()
@@ -365,6 +366,7 @@ class TaskTests(unittest.TestCase):
         self.room.handle("yes")
         self.assertFalse(self.room.drive.key)
         self.assertIn("locked", self.c.say.call_args.args[0])
+        self.c.prepare_vision.assert_not_called()
 
     def test_missing_or_old_view_never_triggers_a_return(self):
         self.arrive_for_view()

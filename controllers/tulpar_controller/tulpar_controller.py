@@ -33,6 +33,7 @@ from core.dialogue import (
     generate_local_interaction,
     scene_navigation_interaction,
     warm_local_dialogue,
+    warm_local_vision,
 )
 from core.gestures import GestureMotion
 from core.head_motion import HeadMotion
@@ -303,6 +304,15 @@ class TulparController:
             self.showcase.overlay_visible = False
         if self.auto_demo:
             self.showcase.start(record=True)
+
+    def prepare_vision(self):
+        # Never occupy the single dialogue queue with speculative work.
+        if not self.aktobe or self.evaluation_profile or self.auto_demo:
+            return
+        worker = getattr(self, "_vision_loader", None)
+        if worker is None or not worker.is_alive():
+            self._vision_loader = Thread(target=warm_local_vision, name="tulpar-vision-load", daemon=True)
+            self._vision_loader.start()
 
     def _dialogue_loop(self):
         """Keep local LLM latency off the Webots motor-control loop."""

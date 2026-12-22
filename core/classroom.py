@@ -786,6 +786,8 @@ class Classroom:
             if c.mode != "floor" or not self.drive.start(c, key, face_only=kind == "face", departure=departure):
                 self.fail("blocked")
                 return
+            if kind == "go" and self.queue[:1] == ["observe"]:
+                c.prepare_vision()
             c.active_target_id = None if kind == "return" else "scene-" + key
             c.action = "approach"
             c.target = self.drive.places[key].face
