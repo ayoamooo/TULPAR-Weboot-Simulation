@@ -291,7 +291,10 @@ class TaskTests(unittest.TestCase):
         description = "A red panel is visible."
         with patch("core.classroom.generate_local_vision_summary", return_value=description) as vision:
             r.receive(job, job.run())
-        self.assertNotIn("come back", vision.call_args.args[1])
+        question = vision.call_args.args[1]
+        self.assertNotIn("come back", question)
+        self.assertIn("red bookshelf", question)
+        self.assertIn("hidden surfaces", question)
         self.assertFalse(c.dialogue_history)
         self.assertNotIn(description, str(c.say.call_args_list))
         c.robot.getTime.return_value = 5
