@@ -8,7 +8,9 @@ from pathlib import Path
 from queue import Queue
 from unittest.mock import MagicMock, patch
 
-from core.classroom import SLIDE_FOV, Classroom, Request, encode_camera, heading_from_lines
+from core.classroom import (
+    SLIDE_FOV, Classroom, Request, encode_camera, heading_from_lines, qualitative_caption,
+)
 from core.classroom_drive import scan_obstacles
 from core.classroom_map import (
     FURNITURE,
@@ -207,6 +209,15 @@ class PlanningTests(unittest.TestCase):
             self.assertEqual(job.run().heading, "Clear heading")
             self.assertEqual(ocr.call_count, 2)
             self.assertNotEqual(ocr.call_args_list[0], ocr.call_args_list[1])
+
+    def test_inspection_caption_does_not_assert_unverified_counts(self):
+        self.assertEqual(
+            qualitative_caption('A red case has four shelves with books and a sign reading "TELEPHONE".'),
+            'A red case has shelves with books and a sign reading "TELEPHONE".',
+        )
+        self.assertEqual(qualitative_caption("5 books are visible."), "Books are visible.")
+        self.assertIn("couldn't verify", qualitative_caption("I counted four."))
+        self.assertEqual(qualitative_caption("An empty whiteboard."), "An empty whiteboard.")
 
     def test_camera_and_heading(self):
         self.assertTrue(encode_camera(1, 1, bytes([40, 30, 20, 255])).startswith(b"\x89PNG"))
