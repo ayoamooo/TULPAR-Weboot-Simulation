@@ -172,3 +172,14 @@ board” cancels motion and pending actions. “How much farther?” uses the
 current route, including detours. “Which model are you using?” reads the local
 configuration without calling the language model. The configured name cannot
 verify a model's parameter count. Inferred travel still needs confirmation.
+
+
+### Reading the instruments
+
+Press J in the Aktobe world to open the local panel. The six plots show
+the last four simulated seconds. Amber indicates the angle sent to the
+motor during a controller step and turquoise shows the position sensor
+reading available on that step. The two samples can differ during normal
+motor travel. Only measured angles drive the illustration. The interaction
+timeline uses a common origin in simulation time. A dash means no onset
+was measured. A partial or single-channel observation has no spread.

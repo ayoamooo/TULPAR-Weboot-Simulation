@@ -80,6 +80,7 @@ def snapshot(c):
         "state": state,
         "pose": [measure(x), measure(y), measure(yaw)],
         "joints": [measure(math.degrees(sensor.getValue()), 1) for sensor in c.pose_sensors],
+        "commanded": [measure(math.degrees(v), 1) for v in getattr(c, "commanded_joints", ())],
         "mood": c.emotion,
         "speaking": bool(c.last_speaker_playback_state),
         "mic": bool(c.voice_input_active),

@@ -84,6 +84,7 @@ class RecorderTests(unittest.TestCase):
         result = r.tick(2.3)
         self.assertEqual(result["response_time_s"], 0.2)
         self.assertEqual(result["onset_spread_s"], 1)
+        self.assertEqual(result["channels"]["speech"]["offset_s"], 1.2)
         self.assertEqual(result["wall_onset_spread_s"], 1.3)
         self.assertFalse(result["within_spread_0_25s"])
         r.dispatch("face", 3, 12)
@@ -198,6 +199,12 @@ class ControllerInteractionTests(unittest.TestCase):
         self.assertIsNone(c.interaction.tick(16.1))
         self.assertTrue(summary["within_response_2s"])
         self.assertAlmostEqual(summary["onset_spread_s"], 0.08)
+
+    def test_classroom_greeting_before_room_is_constructed(self):
+        c = fake_controller()
+        c.aktobe = True
+        c.say("Ready.")
+        c.speaker.speak.assert_called_once_with("Ready.", 1.0)
 
     def test_speech_respects_explicit_gaze(self):
         c = fake_controller()

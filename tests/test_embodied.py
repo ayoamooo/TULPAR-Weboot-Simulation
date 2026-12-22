@@ -108,7 +108,13 @@ class InstrumentsTests(unittest.TestCase):
         c.emergency_stop = False
         c.dialogue_pending_epoch = None
         c.last_speaker_playback_state = False
+        c.commanded_joints = (math.pi/2, 0, math.nan, 0, 0, 0)
+        c.pose_sensors = [MagicMock() for _ in range(6)]
+        for motor in c.pose_sensors:
+            motor.getValue.return_value = math.pi / 4
         row = snapshot(c)
+        self.assertEqual(row["joints"], [45]*6)
+        self.assertEqual(row["commanded"], [90, 0, None, 0, 0, 0])
         self.assertEqual(row["lidar"], [None, 1.3, None])
         self.assertNotIn("private phrase", json.dumps(row, allow_nan=False))
 

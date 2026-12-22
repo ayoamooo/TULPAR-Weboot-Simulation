@@ -591,7 +591,7 @@ class TulparController:
                 head = getattr(self, "head_motion", None)
                 if (head is not None and getattr(head, "gesture", None) is None
                         and not (head.aim and now < head.aim[1])
-                        and not (getattr(self, "aktobe", False) and self.room.nod_until)):
+                        and not getattr(getattr(self, "room", None), "nod_until", 0)):
                     head.glance(now)
                     self._interaction_dispatch("gaze", kind=utterance_type)
         record = self._interaction_dispatch("speech", kind=utterance_type)
@@ -764,7 +764,8 @@ class TulparController:
                                        bearing=bearing, thinking=self.dialogue_pending_epoch is not None,
                                        **state)
         arms = self.gestures.sample(now, self.emotion, **state)
-        for motor, angle in zip(self.pose_motors, head + arms + self.gestures.wrists):
+        self.commanded_joints = head + arms + self.gestures.wrists
+        for motor, angle in zip(self.pose_motors, self.commanded_joints):
             motor.setPosition(angle)
 
     def begin_approach(self, target, label, response=None, emotion="thinking", target_id=None):

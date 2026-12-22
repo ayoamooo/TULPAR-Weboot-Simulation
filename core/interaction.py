@@ -191,6 +191,8 @@ class InteractionRecorder:
             channels[channel] = {
                 "dispatched": dispatched,
                 "onset": onset is not None,
+                "offset_s": (round(onset["sim_time"] - record["started_sim"], 4)
+                             if onset else None),
                 "latency_s": onset["latency_s"] if onset else None,
                 "wall_latency_s": onset["wall_latency_s"] if onset else None,
             }
