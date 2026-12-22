@@ -9,15 +9,12 @@ from pathlib import Path
 DEST = Path(__file__).resolve().parents[1] / "protos"
 # base colour, metalness, roughness, optional emission
 FINISH = {
-    "PORCELAIN": ("0.93 0.955 0.975", .10, .26),
-    "INK": ("0.012 0.024 0.048", .30, .30),
-    "SLATE": ("0.07 0.125 0.185", .55, .28),
-    "SATIN": ("0.58 0.68 0.76", .74, .22),
-    "TANGERINE": ("1 0.33 0.035", .14, .26, "0.34 0.085 0.008"),
-    "AMBER": ("1 0.58 0.10", .18, .24, "0.32 0.12 0.008"),
+    "PORCELAIN": ("0.89 0.876 0.826", .02, .52),
+    "INK": ("0.023 0.031 0.038", .15, .49),
+    "SLATE": ("0.115 0.146 0.164", .47, .40),
+    "SATIN": ("0.52 0.54 0.55", .78, .33),
+    "AMBER": ("0.94 0.46 0.055", .08, .42),
     "GRIP": ("0.012 0.018 0.026", 0, .88),
-    "AURORA": ("0.035 0.84 0.80", .16, .22, "0.012 0.52 0.52"),
-    "ICE": ("0.52 0.98 1", .10, .20, "0.06 0.72 0.88"),
     "OPTIC": ("0.004 0.022 0.05", .58, .10),
 }
 X, Y, Z = "0 1 0 1.570796", "1 0 0 1.570796", ""
@@ -128,48 +125,39 @@ class Link:
 
 def head():
     h = Link("Head")
-    # A single wraparound brow and a recessed edge between the two mouldings.
-    shell("head", [(-111, 121, 77), (-108, 169, 113), (-96, 216, 150),
-                   (-73, 259, 178), (-43, 283, 192), (-10, 298, 202),
-                   (24, 304, 207), (55, 306, 208), (76, 305, 206),
-                   (87, 300, 201), (92, 294, 195), (94, 284, 183)], exponent=2.85)
-    shell("visor-rim", [(82, 298, 201), (88, 303, 204), (94, 302, 202),
-                        (100, 296, 197), (103, 286, 189)], exponent=2.85)
-    shell("visor", [(96, 293, 194), (101, 295, 196), (108, 291, 192),
-                    (115, 281, 185), (119, 270, 178), (121, 261, 174)], exponent=3.35)
+    # Continuous gasket, shallow crown and flush dark display surround.
+    shell("head", [(-108, 139, 94), (-104, 182, 120), (-91, 219, 147),
+                   (-68, 240, 162), (-38, 251, 174), (2, 260, 183),
+                   (44, 264, 188), (68, 265, 189), (80, 264, 188),
+                   (84, 262, 185), (85, 257, 180)], exponent=3.45)
+    shell("visor-rim", [(78, 256, 181), (86, 260, 185), (90, 263, 187),
+                        (94, 262, 186), (98, 257, 180)], exponent=3.45)
+    shell("visor", [(95, 254, 178), (100, 259, 183), (108, 257, 181),
+                    (115, 250, 173), (119, 240, 164), (121, 222, 151)], exponent=3.65)
     h.mesh("head", "PORCELAIN")
-    h.mesh("visor-rim", "TANGERINE")
+    h.mesh("visor-rim", "SLATE")
     h.mesh("visor", "GLASS")
     # The lens centre matches the moving recognition camera.
     shell("camera", [(89, 66, 24), (111, 56, 23), (118, 48, 22), (121, 39, 19)], count=32)
     h.mesh("camera", "INK", (0, 0, 90))
     h.disc("SATIN", 8.4, 3, (121, 0, 90), X)
     h.disc("OPTIC", 6.8, 3, (122, 0, 90), X)
-    h.disc("ICE", 1.8, 2, (123, 2, 92), X, 16)
-    # Swept winglets grow from the side receivers. Local Z is the span.
-    shell("wing", [(0, 64, 31), (15, 69, 32, -2, 0), (43, 63, 29, -13, 0),
-                   (70, 47, 23, -28, 0), (86, 29, 17, -39, 0),
-                   (94, 14, 10, -44, 0), (95, 7, 6, -44, 0)], "z", 2.5, 32)
-    shell("wing-inlay", [(0, 39, 13), (17, 40, 14, -6, 0), (42, 28, 12, -20, 0),
-                         (56, 13, 8, -29, 0), (59, 5, 4, -31, 0)], "z", 2.3, 24)
-    # A luminous crown strip and rear spine give the head a clear silhouette.
-    h.bar("AURORA", (48, 5, 2.6), (-8, 0, 103.5))
-    h.bar("AURORA", (2.4, 34, 2.4), (-112, 0, 78))
+    h.disc("SATIN", 1.8, 2, (123, 2, 92), X, 16)
+    # Side microphone grilles are inset into the removable service covers.
     for side in (-1, 1):
-        h.mesh("wing", "PORCELAIN", (-27, side*126, 39), f"1 0 0 {-side*.24}")
-        h.mesh("wing-inlay", "AURORA", (-33, side*142, 58), f"1 0 0 {-side*.18}")
         for mat, r, y, length in [
-            ("INK", 48, 142, 23), ("AURORA", 44, 151, 8),
-            ("AMBER", 40, 155, 3), ("INK", 37, 156, 4), ("ICE", 31, 158, 2),
-            ("SLATE", 28, 159, 2), ("PORCELAIN", 24, 160, 3)]:
-            h.disc(mat, r, length, (-8, side*y, 7), Y)
-        for i in range(-1, 2):
-            h.bar("INK", (24 - 5*abs(i), 2, 3.5), (-8, side*162, 7+i*7), "0 1 0 0.3")
+            ("INK", 34, 124, 16), ("SATIN", 32, 132, 2),
+            ("SLATE", 30, 133, 2), ("INK", 23, 134, 2)]:
+            h.disc(mat, r, length, (3, side*y, 0), Y)
+        for i in range(-2, 3):
+            h.bar("SLATE", (33 - 3*abs(i), 1.8, 2.7), (3, side*135, 6*i))
+        for a in (0, 2*pi/3, 4*pi/3):
+            h.disc("SATIN", 1.9, 2, (3+26*cos(a), side*134, 26*sin(a)), Y, 8)
     # Recessed cooling slots and a small power lamp on the rear housing.
     for i in range(-2, 3):
         h.bar("SLATE", (3, 54-4*abs(i), 3), (-111, 0, i*8))
     h.disc("INK", 6, 2, (-111, 43, 0), X)
-    h.disc("ICE", 3, 2, (-112, 43, 0), X, 20)
+    h.disc("AMBER", 3, 2, (-112, 43, 0), X, 20)
     h.save()
 
 
@@ -187,9 +175,9 @@ def body():
     shell("yoke", [(236, 113, 173), (252, 128, 216), (264, 128, 245),
                    (275, 107, 255), (280, 85, 237), (282, 70, 202)], "z", 2.75)
     b.mesh("yoke", "PORCELAIN", (-8, 0, 0))
-    for mat, r, z, height in [("INK", 87, 278, 13), ("AURORA", 84, 287, 5),
-                              ("SLATE", 69, 292, 18), ("ICE", 70, 295, 4),
-                              ("GRIP", 65, 308, 21)]:
+    for mat, r, z, height in [("INK", 87, 278, 13), ("SATIN", 78, 287, 4),
+                              ("SLATE", 69, 292, 18), ("GRIP", 70, 295, 4),
+                              ("GRIP", 65, 308, 28)]:
         b.disc(mat, r, height, (15, 0, z))
     # Flush chest badge below a dark optical window.
     shell("chest", [(81, 192, 110), (107, 182, 113), (122, 165, 104),
@@ -209,12 +197,10 @@ def body():
     b.disc("SLATE", 10, 3, (147, 0, 220), X)
     b.disc("OPTIC", 8, 3, (148, 0, 220), X)
     for side in (-1, 1):
-        for i in range(3):
-            b.bar("AURORA" if i == 1 else "SATIN", (2, 4, 17-3*i),
-                  (139, side*(35+9*i), 220), f"1 0 0 {side*.23}")
-        b.disc("AURORA", 3, 2, (132, side*37, 137), X, 24)
-        b.bar("AURORA", (2, 4, 58), (-139, side*78, 190))
-    b.bar("SLATE", (2, 54, 3), (131, 0, 137))
+        b.disc("SLATE", 9, 4, (139, side*46, 220), X)
+        b.disc("INK", 7, 4, (140, side*46, 220), X)
+        b.disc("SATIN", 2.3, 2, (132, side*40, 136), X, 8)
+    b.bar("SLATE", (2, 46, 3), (131, 0, 137))
     b.mesh("range", "SLATE", (0, 0, 190), f"0 0 1 {pi}")
     b.mesh("sensor-window", "INK", (0, 0, 190), f"0 0 1 {pi}")
     for i in range(-3, 4):
@@ -222,7 +208,7 @@ def body():
     shell("cheek", [(0, 113, 137), (17, 105, 118), (24, 83, 94),
                     (27, 62, 71)], exponent=2.6)
     for side in (-1, 1):
-        b.mesh("cheek", "TANGERINE", (-16, 97*side, 189), f"0 0 1 {side*pi/2}")
+        b.mesh("cheek", "SLATE", (-16, 97*side, 189), f"0 0 1 {side*pi/2}")
         for i in range(-2, 3):
             b.bar("INK", (40-3*abs(i), 2, 5), (-15, side*124, 189+11*i), "0 1 0 -0.32")
     b.save()
@@ -237,13 +223,13 @@ def arms():
     shell("shoulder", [(-36, 59, 59), (-33, 74, 74), (-25, 85, 85),
                        (-11, 90, 90), (11, 90, 90), (25, 85, 85),
                        (33, 74, 74), (36, 59, 59)], "y", 2)
-    arm.mesh("shoulder", "TANGERINE")
+    arm.mesh("shoulder", "SLATE")
     arm.mesh("arm-shell", "PORCELAIN")
-    for mat, radius, height in [("INK", 31, 73), ("AURORA", 26, 75),
-                                ("SLATE", 22, 77), ("PORCELAIN", 15, 78), ("INK", 9, 79)]:
+    for mat, radius, height in [("INK", 31, 73), ("SATIN", 27, 75),
+                                ("SLATE", 22, 77), ("INK", 18, 78), ("SATIN", 8, 79)]:
         arm.disc(mat, radius, height, (0, 0, 0), Y)
-    for mat, x, radius, width in [("INK", 111, 25, 12), ("AURORA", 114, 26, 3),
-                                  ("TANGERINE", 120, 26, 7), ("GRIP", 125, 21, 5)]:
+    for mat, x, radius, width in [("INK", 111, 25, 12), ("SATIN", 114, 26, 3),
+                                  ("AMBER", 119, 26, 4), ("GRIP", 125, 21, 5)]:
         arm.disc(mat, radius, width, (x, 0, 0), X)
     for i in range(3):
         arm.bar("SLATE", (4, 22, 3), (57+i*10, 0, 35-i), "0 1 0 0.08")
@@ -261,7 +247,7 @@ def arms():
               exponent=2.6, count=28)
         hand.mesh(finger, "PORCELAIN")
         hand.disc("INK", 9, 30, (164, side*27, 0), Z, 24)
-        hand.disc("AURORA", 6, 33, (164, side*27, 0), Z, 24)
+        hand.disc("SATIN", 5, 33, (164, side*27, 0), Z, 24)
         hand.bar("GRIP", (17, 9, 20), (199, side*17, 0), f"0 0 1 {-side*.56}")
     hand.save()
 
@@ -278,12 +264,11 @@ def chassis():
     d.mesh("drive-deck", "PORCELAIN")
     d.mesh("bumper", "SLATE", (0, 0, -1))
     d.bar("GRIP", (5, 177, 28), (191, 0, 3))
-    d.bar("AURORA", (3, 118, 4), (194, 0, 20))
-    d.bar("TANGERINE", (3, 152, 5), (-194, 0, 24))
     for side in (-1, 1):
-        d.bar("ICE", (3, 50, 8), (194, 55*side, 3))
-        d.bar("TANGERINE", (3, 9, 8), (194, 21*side, 3))
-        d.bar("AURORA", (150, 2.4, 5), (0, 202*side, 12))
+        # Front tow sockets, rear reflectors and captive fasteners.
+        d.disc("SLATE", 12, 6, (193, 65*side, 3), X)
+        d.disc("INK", 8, 6, (194, 65*side, 3), X)
+        d.bar("SATIN", (3, 22, 3), (194, 30*side, 3))
     # The covers are fixed to the chassis. The hubs and traction blocks rotate.
     shell("fender", [(68, 294, 67), (74, 309, 72), (83, 305, 75),
                      (95, 258, 65), (102, 221, 53), (104, 188, 41)], "z", 4)
@@ -296,10 +281,10 @@ def chassis():
             d.bar("SATIN", (7, 63, 28), (i*17, y, 0), "0 1 0 -0.38")
         for i in range(-5, 6):
             d.bar("SLATE", (12, 58, 4), (23*i, y, -67))
-        d.mesh("fender", "TANGERINE", (0, y, 0))
+        d.mesh("fender", "SLATE", (0, y, 0))
     d.mesh("bumper", "GRIP", (0, 0, -1), f"0 0 1 {pi}")
     for side in (-1, 1):
-        d.bar("TANGERINE", (4, 37, 7), (-192, 58*side, 3))
+        d.bar("SATIN", (4, 37, 7), (-192, 58*side, 3))
     d.save()
 
 

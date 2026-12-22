@@ -7,7 +7,7 @@ PROTO TulparWheel [] {
       Pose { translation 0 0 0.02820 children [ Shape { appearance PBRAppearance { baseColor 0.09 0.12 0.14 metalness 0.48 roughness 0.38 } geometry Cylinder { radius 0.056 height 0.0015 subdivision 32 } } ] }
       Pose { translation 0 0 0.02930 children [ Shape { appearance PBRAppearance { baseColor 0.34 0.41 0.44 metalness 0.48 roughness 0.38 } geometry Cylinder { radius 0.044 height 0.0015 subdivision 32 } } ] }
       Pose { translation 0 0 0.03040 children [ Shape { appearance PBRAppearance { baseColor 0.055 0.095 0.11 metalness 0.48 roughness 0.38 } geometry Cylinder { radius 0.037 height 0.0015 subdivision 32 } } ] }
-      Pose { translation 0 0 0.03150 children [ Shape { appearance PBRAppearance { baseColor 0.04 0.84 0.80 metalness 0.16 roughness 0.22 emissiveColor 0.012 0.52 0.52 } geometry Cylinder { radius 0.015 height 0.0015 subdivision 32 } } ] }
+      Pose { translation 0 0 0.03150 children [ Shape { appearance PBRAppearance { baseColor 0.16 0.19 0.21 metalness 0.62 roughness 0.41 } geometry Cylinder { radius 0.015 height 0.0015 subdivision 32 } } ] }
       Pose { translation 0 0 0.03260 children [ Shape { appearance PBRAppearance { baseColor 0.62 0.69 0.72 metalness 0.48 roughness 0.38 } geometry Cylinder { radius 0.007 height 0.0015 subdivision 32 } } ] }
       Pose { translation 0.02700 0.00000 0.03100 rotation 0 0 1 0.000000 children [ Shape { appearance PBRAppearance { baseColor 0.37 0.47 0.50 metalness 0.65 roughness 0.34 } geometry Box { size 0.016 0.004 0.0015 } } ] }
       Pose { translation 0.01909 0.01909 0.03100 rotation 0 0 1 0.785398 children [ Shape { appearance PBRAppearance { baseColor 0.37 0.47 0.50 metalness 0.65 roughness 0.34 } geometry Box { size 0.016 0.004 0.0015 } } ] }
@@ -26,7 +26,7 @@ PROTO TulparWheel [] {
       Pose { translation 0 0 -0.02820 children [ Shape { appearance PBRAppearance { baseColor 0.09 0.12 0.14 metalness 0.48 roughness 0.38 } geometry Cylinder { radius 0.056 height 0.0015 subdivision 32 } } ] }
       Pose { translation 0 0 -0.02930 children [ Shape { appearance PBRAppearance { baseColor 0.34 0.41 0.44 metalness 0.48 roughness 0.38 } geometry Cylinder { radius 0.044 height 0.0015 subdivision 32 } } ] }
       Pose { translation 0 0 -0.03040 children [ Shape { appearance PBRAppearance { baseColor 0.055 0.095 0.11 metalness 0.48 roughness 0.38 } geometry Cylinder { radius 0.037 height 0.0015 subdivision 32 } } ] }
-      Pose { translation 0 0 -0.03150 children [ Shape { appearance PBRAppearance { baseColor 0.04 0.84 0.80 metalness 0.16 roughness 0.22 emissiveColor 0.012 0.52 0.52 } geometry Cylinder { radius 0.015 height 0.0015 subdivision 32 } } ] }
+      Pose { translation 0 0 -0.03150 children [ Shape { appearance PBRAppearance { baseColor 0.16 0.19 0.21 metalness 0.62 roughness 0.41 } geometry Cylinder { radius 0.015 height 0.0015 subdivision 32 } } ] }
       Pose { translation 0 0 -0.03260 children [ Shape { appearance PBRAppearance { baseColor 0.62 0.69 0.72 metalness 0.48 roughness 0.38 } geometry Cylinder { radius 0.007 height 0.0015 subdivision 32 } } ] }
       Pose { translation 0.02700 0.00000 -0.03100 rotation 0 0 1 0.000000 children [ Shape { appearance PBRAppearance { baseColor 0.37 0.47 0.50 metalness 0.65 roughness 0.34 } geometry Box { size 0.016 0.004 0.0015 } } ] }
       Pose { translation 0.01909 0.01909 -0.03100 rotation 0 0 1 0.785398 children [ Shape { appearance PBRAppearance { baseColor 0.37 0.47 0.50 metalness 0.65 roughness 0.34 } geometry Box { size 0.016 0.004 0.0015 } } ] }
