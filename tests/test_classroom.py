@@ -41,7 +41,9 @@ def world_nodes():
     for name, _, _ in FURNITURE.values():
         fields = re.search(rf"DEF {name} [^{{]+{{([^}}]+)}}", world)[1]
         x, y = map(float, re.search(r"translation (\S+) (\S+)", fields).groups())
-        yaw = float(fields.partition("rotation 0 0 1 ")[2] or 0)
+        # Ignore nested poses on the desk (e.g. a rotated book).
+        top_level = fields.partition("objects [")[0]
+        yaw = float(top_level.partition("rotation 0 0 1 ")[2] or 0)
         co, si = math.cos(yaw), math.sin(yaw)
         node = MagicMock()
         node.getPosition.return_value = (x, y, 0)

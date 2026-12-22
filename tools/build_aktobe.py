@@ -60,34 +60,13 @@ def tube(xyz, radius, length, color, rot=""):
 
 
 def panel(xyz, size, texture, rot="", light=0):
-    url = f'ImageTexture {{ url [ "aktobe/{texture}" ] filtering 4 }}'
+    source = f'[ "aktobe/{texture}" ]' if texture else "IS slideUrl"
+    url = f'ImageTexture {{ url {source} filtering 4 }}'
     emissive = f"emissiveColorMap {url} emissiveColor 1 1 1 emissiveIntensity {light}" if light else ""
     if light:
         emissive += " baseColor .62 .62 .62"
     mat = f"PBRAppearance {{ baseColorMap {url} roughness .85 metalness 0 {emissive} }}"
     nodes.append(place(xyz, f"Shape {{ castShadows FALSE appearance {mat} geometry Plane {{ size {fmt(size)} }} }}", rot))
-
-
-def flat_ring(cx, cy, z, inner, outer, color, segments=64):
-    """A thin luminous floor ring built from one flat IndexedFaceSet."""
-    points, faces = [], []
-    for i in range(segments):
-        a = 2*pi*i/segments
-        points.extend(((cx+outer*cos(a), cy+outer*sin(a), z),
-                       (cx+inner*cos(a), cy+inner*sin(a), z)))
-    for i in range(segments):
-        a = 2*i
-        b = 2*((i+1) % segments)
-        faces.append([a, a+1, b+1, b])
-    coords = ", ".join(map(fmt, points))
-    indices = " ".join(fmt(face)+" -1" for face in faces)
-    shape((0, 0, 0), color,
-          f"IndexedFaceSet {{ creaseAngle .7 coord Coordinate {{ point [ {coords} ] }} coordIndex [ {indices} ] }}",
-          "", False)
-
-
-def sphere(xyz, radius, color, rot=""):
-    shape(xyz, color, f"Sphere {{ radius {radius} subdivision 3 }}", rot)
 
 
 def rounded(xyz, size, radius, color, rot="", rim=0):
@@ -153,7 +132,7 @@ def write(path, content):
 
 def student():
     rounded((0,0,.736), (.62,1.80,.026), .058, INK)
-    rounded((0,0,.752), (.617,1.797,.008), .057, WHITE)
+    rounded((0,0,.752), (.617,1.797,.008), .057, "ded2bb")
     collision((0,0,.739), (.62,1.8,.034))
     box((0,0,.596), (.46,1.70,.019), "dde3e9", solid=True)
     for s in (-1,1):
@@ -164,10 +143,11 @@ def student():
             rot = f"0 1 0 {-t*.125}"
             box((t*.266,s*.87,.364), (.032,.033,.728), INK, rot, True)
             box((t*.31,s*.87,.012), (.039,.04,.024), "30353c")
-    save("AktobeDesk","table")
-    rounded((0,0,.45),(.412,.422,.021),.055,WHITE)
+    nodes.append("Group { children IS objects }")
+    save("AktobeDesk","table",field="field MFNode objects []")
+    rounded((0,0,.45),(.412,.422,.021),.055,"384f53")
     collision((0,0,.45),(.412,.422,.03))
-    rounded((-.223,0,.732),(.215,.435,.019),.032,WHITE,"0 1 0 1.444")
+    rounded((-.223,0,.732),(.215,.435,.019),.032,"405c5e","0 1 0 1.444")
     collision((-.223,0,.732),(.215,.435,.022),"0 1 0 1.444")
     for s in (-1,1):
         for t in (-1,1):
@@ -184,39 +164,28 @@ def room():
     panel((0,0,0),(9.4,7.3),"stone.jpg")
     collision((0,0,-.065),(9.4,7.3,.13))
     box((0,0,3.39),(9.55,7.5,.12),"dce4ed",shadow=False)
-    # Luminous start pad in the centre aisle, matching the robot's spawn point.
-    flat_ring(1.21, 0, .004, .285, .315, "aurora")
-    flat_ring(1.21, 0, .004, .345, .357, "warm")
-    for k in range(8):
-        a = 2*pi*k/8
-        box((1.21+.43*cos(a), .43*sin(a), .006), (.075, .028, .008),
-            "solar", f"0 0 1 {a:.4f}", shadow=False)
-    # Ceiling light slots and cove lighting around the room perimeter.
-    for x in (-2.55, 0.0, 2.55):
-        box((x, 0, 3.322), (.09, 5.4, .016), "lamp", shadow=False)
-    for s in (-1, 1):
-        box((4.56*s, 0, 3.305), (.045, 7.02, .022), "warm", shadow=False)
-        box((0, 3.48*s, 3.305), (9.2, .045, .022), "warm", shadow=False)
-    box((4.58, 0, .118), (.018, 6.98, .02), "aurora", shadow=False)
+    # Recessed ceiling panels and reveals. No navigation marks in the scene.
+    for x in (-3.0, -0.25, 2.5):
+        for y in (-1.58, 1.58):
+            box((x,y,3.31),(1.62,.36,.036),"8d9192",shadow=False)
+            box((x,y,3.288),(1.57,.31,.011),"lamp",shadow=False)
+    for k in range(-7,8):
+        box((.60*k,0,3.326),(.008,7.28,.006),"bcbfbc",shadow=False)
+    for k in range(-5,6):
+        box((0,.60*k,3.326),(9.36,.008,.006),"bcbfbc",shadow=False)
     for s in (-1,1):
-        box((4.76*s,0,1.67),(.12,7.5,3.34),"95bac9" if s<0 else "a0c6c4",solid=True,shadow=False)
-        box((0,3.71*s,1.67),(9.4,.12,3.34),"91b4cf" if s<0 else "b3cfd5",solid=True,shadow=False)
+        box((4.76*s,0,1.67),(.12,7.5,3.34),"d4d4ca" if s<0 else "e8e4d9",solid=True,shadow=False)
+        box((0,3.71*s,1.67),(9.4,.12,3.34),"e2ded3" if s<0 else "e9e6df",solid=True,shadow=False)
         box((4.675*s,0,.045),(.05,7.3,.09),"a08162")
         box((0,3.625*s,.045),(9.4,.05,.09),"a08162")
-        for z in (.88,2.87):
-            box((4.69*s,0,z),(.015,7.3,.017),INK,shadow=False)
-            box((0,3.64*s,z),(9.4,.015,.017),INK,shadow=False)
-        for k in range(-3,4):
-            box((k*1.38,3.64*s,1.707),(.016,.015,3.24),INK,shadow=False)
-        for k in (-2,-1,0,1,2):
-            box((4.69*s,k*1.43,1.707),(.015,.016,3.24),INK,shadow=False)
-
-    # Zebra roller shades and window reveals. Keep the glazing outside the collision envelope.
-    for x in (-3.08,0,3.08):
-        box((x,3.59,1.94),(2.72,.10,2.18),INK,shadow=False)
+        box((0,3.635*s,.91),(9.35,.019,.071),"b3a98e",shadow=False)
+    # Partly raised shades: visible glazing, narrow mullions and a bottom rail.
+    for x, drop in ((-3.08,.54),(0,.32),(3.08,.83)):
+        box((x,3.59,1.94),(2.72,.10,2.18),"c2c1b9",shadow=False)
         box((x,3.53,1.94),(2.59,.03,2.07),"day",shadow=False)
-        for k in range(12):
-            box((x,3.503,1.008+.174*k),(2.615,.016,.102),"344353",shadow=False)
+        box((x,3.462,3.01-drop/2),(2.68,.018,drop),"d5d0bf",shadow=False)
+        box((x,3.455,3.01-drop),(2.68,.025,.025),"9a988e",shadow=False)
+        box((x,3.50,1.63),(2.62,.03,.04),"c5cbc8",shadow=False)
         for dx in (-1.33,0,1.33):
             box((x+dx,3.49,1.945),(.05,.075,2.10),"e1e6e8",shadow=False)
         box((x,3.455,.878),(2.83,.30,.06),"eef1f3",solid=True)
@@ -240,36 +209,26 @@ def room():
     # Oak feature wall behind the rolling display.
     box((4.647,0,1.665),(.095,3.05,3.33),"86654a",solid=True,shadow=False)
     panel((4.593,0,1.665),(3.05,3.33),"oak.jpg",FRONT)
-    panel((4.586,0,2.765),(2.69,.318),"campus.png",FRONT,.34)
-    # A soft halo frames the display and turns the oak into a stage backdrop.
-    for y in (-1.28, 1.28):
-        box((4.558, y, 1.67), (.02, .034, 1.48), "warm", shadow=False)
-    box((4.558, 0, 2.47), (.02, 2.59, .03), "aurora", shadow=False)
-    box((4.558, 0, .88), (.02, 2.59, .026), "warm", shadow=False)
+    # Vertical timber battens at the outer edges of the oak wall.
+    for side in (-1,1):
+        for k in range(5):
+            box((4.573, side*(1.27+.052*k),1.67),(.039,.027,3.29),"987455")
     # Two corner planters add life without entering the aisle routes.
     for px, py in ((-4.18, 2.92), (4.22, -2.86)):
         tube((px, py, .21), .155, .42, "b7c4cb")
         tube((px, py, .44), .165, .04, "2c3e4b")
         collision((px, py, .25), (.34, .34, .5))
-        for dx, dy, dz, r in ((.0, 0, .78, .19), (-.12, .06, .66, .15),
-                              (.11, -.08, .64, .14), (.02, .12, .60, .13),
-                              (-.03, -.13, .72, .14)):
-            sphere((px+dx, py+dy, dz), r, "3d8f6d")
+        for k in range(17):
+            a = k * 2.40
+            size = .23 + .035 * (k % 4)
+            lean = .18 + .06 * k
+            rot = f"{-sin(a):.5f} {cos(a):.5f} 0 {lean:.3f}"
+            pos = (px+size*sin(lean)*cos(a), py+size*sin(lean)*sin(a), .45+size*cos(lean))
+            colour = ("355847", "54734c", "617950", "456c61")[k % 4]
+            leaf = f"Shape {{ appearance PBRAppearance {{ baseColor {rgb(colour)} metalness 0 roughness .75 }} geometry Sphere {{ radius 1 subdivision 1 }} }}"
+            nodes.append(place(pos, f"Transform {{ scale .033 .049 {size} children [ {leaf} ] }}", rot))
     for y in (-1.54,1.54):
         box((4.61,y,1.66),(.09,.033,3.32),INK,shadow=False)
-    # Six individually suspended rounded rings.
-    index = len(nodes)
-    rounded((0,0,2.991),(2.08,1.61,.082),.49,INK,rim=.113)
-    rounded((0,0,2.949),(2.063,1.593,.009),.481,"lamp",rim=.096)
-    for dx in (-.735,.735):
-        for dy in (-.741,.741):
-            tube((dx,dy,3.175),.004,.315,INK)
-    pendant = "DEF PENDANT Group { children [ " + " ".join(nodes[index:]) + " ] }"
-    del nodes[index:]
-    for x in (-3.04,-.03,2.98):
-        for y in (-1.7,1.7):
-            nodes.append(place((x,y,0), pendant))
-            pendant = "USE PENDANT"
     save("AktobeClassroom","floor")
 
 def equipment():
@@ -280,12 +239,11 @@ def equipment():
             tube((x,y,.046),.046,.05,INK,SIDE)
     box((0,0,.54),(.054,.86,.056),INK,solid=True)
     box((0,0,1.667),(.117,2.307,1.37),"101822",solid=True)
-    panel((-.061,0,1.684),(2.23,1.255),"lecture.png",FRONT,.16)
-    box((-.074, 0, 2.355), (.022, 2.31, .024), "aurora", shadow=False)
-    box((-.074, 0, 1.012), (.022, 2.31, .018), "warm", shadow=False)
+    panel((-.061,0,1.684),(2.23,1.255),None,FRONT,.16)
     for k in range(6):
         tube((-.06,-1.039+.027*k,1.022),.005,.009,SILVER,"0 1 0 1.570796")
-    target("Screen","screen","0.12 0.23 0.44")
+    save("AktobeScreen", field='field MFString slideUrl [ "aktobe/lecture.png" ]',
+         extra='model "scene-screen" recognitionColors [ 0.12 0.23 0.44 ]')
     for y in (-.644,.644):
         box((0,y,1.01),(.043,.045,1.952),SILVER,solid=True)
         box((0,y,.064),(.485,.055,.04),SILVER,solid=True)
@@ -309,7 +267,10 @@ def equipment():
             box((s*.367,t*.839,.367),(.048,.048,.734),INK,solid=True)
         box((0,s*.839,.062),(.776,.048,.04),INK,solid=True)
     box((-.363,0,.485),(.032,1.655,.46),BLUE,solid=True)
-    panel((-.382,0,.501),(1.52,.18),"campus.png",FRONT,.25)
+    # Lectern laptop on the inner edge, angled towards the lecturer.
+    rounded((.07,-.26,.79),(.235,.34,.017),.012,"7b8587")
+    rounded((-.064,-.26,.893),(.21,.34,.014),.012,INK,"0 1 0 1.35")
+    box((.09,-.26,.8),(.108,.29,.004),"36383a")
     target("Lectern","desk","0.89 0.93 0.98","table")
 
 
@@ -368,17 +329,17 @@ DEF SCENE_VIEW Viewpoint {{
 }}
 Background {{ skyColor [ .73 .825 .95 ] }}
 DirectionalLight {{
-  direction .28 -.72 -1
-  color 1 .982 .945
-  ambientIntensity .44
+  direction .32 -1.25 -1
+  color 1 .93 .81
+  ambientIntensity .38
   intensity 1.24
   castShadows TRUE
 }}
-DirectionalLight {{ direction -.6 .49 -.82 intensity .56 color .81 .9 1 }}
+DirectionalLight {{ direction -.6 .49 -.82 intensity .38 color .86 .92 1 }}
 PointLight {{ location 2.4 -.5 2.66 color 1 .94 .86 attenuation 0 0 1 intensity 2.5 radius 7 }}
 PointLight {{ location -2.5 .1 2.66 color .89 .94 1 attenuation 0 0 1 intensity 2.5 radius 7 }}
 PointLight {{ location 4.15 0 2.6 color 1 .78 .52 attenuation 0 0 1 intensity 1.7 radius 5 }}
-PointLight {{ location -3.9 -2.2 2.35 color .48 .88 1 attenuation 0 0 1 intensity 1.35 radius 5 }}
+PointLight {{ location -3.9 -2.2 2.35 color .95 .92 .81 attenuation 0 0 1 intensity 1.35 radius 5 }}
 DEF AKTOBE_CLASSROOM AktobeClassroom {{}}
 DEF CLASS_SCREEN AktobeScreen {{ translation 4.12 0 0 }}
 DEF CLASS_BOARD AktobeBoard {{ translation 4.055 2.14 0 }}
@@ -388,16 +349,28 @@ DEF CLASS_LIBRARY AktobeLibrary {{ translation -4.42 -2.922 0 }}
     for row, x in enumerate(ROWS):
         for side, y in enumerate(BANKS):
             name = f"{row+1}{'LR'[side]}"
-            lines.append(f'DEF DESK_{name} AktobeDesk {{ name "Desk {name}" translation {fmt((x,y,0))} }}')
+            used.clear()
+            start = len(nodes)
+            if name in {"1R", "2L", "4L", "3R", "4R"}:
+                yaw = .14*(row-1.45) + .08*side
+                y0 = (.45 if (row+side)%2 else -.46) + .04*row
+                colour = ("234d64","af6948","3b4f35","a98a4a")[row]
+                rotation = f"0 0 1 {yaw}"
+                rounded((.032,y0,.764),(.28,.201,.014),.006,colour,rotation)
+                rounded((.032,y0,.773),(.269,.194,.006),.004,"eae1cf",rotation)
+                if row != 2:
+                    rounded((.032,y0,.778),(.28,.201,.004),.005,colour,rotation)
+                tube((-.013,y0-.15,.767),.005,.147,INK,f"0 1 0 1.570796")
+            if name in {"2R","4L"}:
+                tube((.13,.61,.87),.034,.22,"718a96")
+                tube((.13,.61,.994),.028,.026,INK)
+            objects = " ".join(nodes[start:])
+            del nodes[start:]
+            lines.append(f'DEF DESK_{name} AktobeDesk {{ name "Desk {name}" translation {fmt((x,y,0))} objects [ {objects} ] }}')
             for i, dy in enumerate((-.439,.439)):
                 offset = ((row*5+side*2+i*3)%7-3)
                 xyz = (x-.52+.018*offset,y+dy,0)
                 lines.append(f'DEF CHAIR_{name}_{i+1} AktobeChair {{ name "Chair {name}-{i+1}" translation {fmt(xyz)} rotation 0 0 1 {offset*.041:.3f} }}')
-            if row != side+1:
-                # Unoccupied workstations, with a few books and pens left on the desks.
-                box((x-.022,y+.41,.769),(.289,.213,.024),BLUE if row%2 else "a95838","0 0 1 .1")
-                box((x-.022,y+.41,.783),(.274,.196,.005),"f3ebd9","0 0 1 .1")
-                tube((x-.025,y+.239,.763),.006,.158,INK,"0 1 0 1.570796")
     lines.extend(nodes)
     lines.append("TULPAR { translation 1.21 0 .07 }")
     write(ROOT/"worlds/tulpar_aktobe.wbt", "\n".join(lines))

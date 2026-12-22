@@ -3,6 +3,7 @@
 PROTO AktobeScreen [
   field SFVec3f translation 0 0 0
   field SFString name "AktobeScreen"
+  field MFString slideUrl [ "aktobe/lecture.png" ]
 ] {
   Solid {
     translation IS translation
@@ -19,9 +20,7 @@ PROTO AktobeScreen [
       Pose { translation 0.26 0.42 0.046 rotation 1 0 0 1.570796 children [ Shape { appearance USE MAT_17232f geometry Cylinder { radius 0.046 height 0.05 subdivision 16 } } ] }
       Pose { translation 0 0 0.54 children [ Shape { appearance USE MAT_17232f geometry Box { size 0.054 0.86 0.056 } } ] }
       Pose { translation 0 0 1.667 children [ Shape { appearance DEF MAT_101822 PBRAppearance { baseColor 0.0627451 0.0941176 0.133333 metalness 0 roughness .64 } geometry Box { size 0.117 2.307 1.37 } } ] }
-      Pose { translation -0.061 0 1.684 rotation 0.57735 -0.57735 -0.57735 2.094395 children [ Shape { castShadows FALSE appearance PBRAppearance { baseColorMap ImageTexture { url [ "aktobe/lecture.png" ] filtering 4 } roughness .85 metalness 0 emissiveColorMap ImageTexture { url [ "aktobe/lecture.png" ] filtering 4 } emissiveColor 1 1 1 emissiveIntensity 0.16 baseColor .62 .62 .62 } geometry Plane { size 2.23 1.255 } } ] }
-      Pose { translation -0.074 0 2.355 children [ Shape { castShadows FALSE appearance DEF MAT_aurora PBRAppearance { baseColor 1 1 1 metalness 0 roughness .64 emissiveColor .05 .92 .86 emissiveIntensity 2 } geometry Box { size 0.022 2.31 0.024 } } ] }
-      Pose { translation -0.074 0 1.012 children [ Shape { castShadows FALSE appearance DEF MAT_warm PBRAppearance { baseColor 1 1 1 metalness 0 roughness .64 emissiveColor 1 .74 .44 emissiveIntensity 2 } geometry Box { size 0.022 2.31 0.018 } } ] }
+      Pose { translation -0.061 0 1.684 rotation 0.57735 -0.57735 -0.57735 2.094395 children [ Shape { castShadows FALSE appearance PBRAppearance { baseColorMap ImageTexture { url IS slideUrl filtering 4 } roughness .85 metalness 0 emissiveColorMap ImageTexture { url IS slideUrl filtering 4 } emissiveColor 1 1 1 emissiveIntensity 0.16 baseColor .62 .62 .62 } geometry Plane { size 2.23 1.255 } } ] }
       Pose { translation -0.06 -1.039 1.022 rotation 0 1 0 1.570796 children [ Shape { appearance DEF MAT_a4b1bb PBRAppearance { baseColor 0.643137 0.694118 0.733333 metalness 0.45 roughness .64 } geometry Cylinder { radius 0.005 height 0.009 subdivision 16 } } ] }
       Pose { translation -0.06 -1.012 1.022 rotation 0 1 0 1.570796 children [ Shape { appearance USE MAT_a4b1bb geometry Cylinder { radius 0.005 height 0.009 subdivision 16 } } ] }
       Pose { translation -0.06 -0.985 1.022 rotation 0 1 0 1.570796 children [ Shape { appearance USE MAT_a4b1bb geometry Cylinder { radius 0.005 height 0.009 subdivision 16 } } ] }
