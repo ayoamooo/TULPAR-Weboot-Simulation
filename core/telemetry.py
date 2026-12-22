@@ -131,6 +131,18 @@ class Instruments:
                 def log_message(self, *_):
                     pass
 
+                def do_POST(self):
+                    # Discard a small request body before closing. On Windows an
+                    # unread body can cause a reset before the client gets the error.
+                    length = self.headers.get("Content-Length", "")
+                    if length.isascii() and length.isdecimal() and len(length) <= 4:
+                        self.connection.settimeout(0.5)
+                        try:
+                            self.rfile.read(min(int(length), 4096))
+                        except OSError:
+                            return
+                    self.send_error(405)
+
                 def do_GET(self):
                     if self.headers.get("Host") != self.server.host or self.path not in (
                         path,

@@ -132,10 +132,12 @@ class InstrumentsTests(unittest.TestCase):
                 self.assertEqual(res.headers["Cache-Control"], "no-store")
             with self.assertRaises(HTTPError) as missing:
                 client.open(panel.url + "other", timeout=3)
-            self.assertEqual(missing.exception.code, 404)
+            with missing.exception:
+                self.assertEqual(missing.exception.code, 404)
             with self.assertRaises(HTTPError) as post:
                 client.open(panel.url + "state", data=b"stop", timeout=3)
-            self.assertEqual(post.exception.code, 501)
+            with post.exception:
+                self.assertEqual(post.exception.code, 405)
         finally:
             panel.close()
         self.assertIsNone(panel.server)
