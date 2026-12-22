@@ -18,11 +18,29 @@ from core.dialogue import (
     parse_dialogue_response,
     parse_interaction_response,
     scene_navigation_interaction,
+    warm_local_dialogue,
 )
 from core.scene_targets import SCENE_TARGETS
 
 
 class DialogueValidationTests(unittest.TestCase):
+    @patch.dict(os.environ, {"TULPAR_LLM_BACKEND": "ollama", "TULPAR_OLLAMA_MODEL": "qwen3:4b"})
+    @patch("core.dialogue.urlopen")
+    def test_warmup_is_optional_and_has_no_user_content(self, send):
+        send.return_value = BytesIO(b'{"done":true}')
+        self.assertTrue(warm_local_dialogue())
+        payload = json.loads(send.call_args.args[0].data)
+        self.assertEqual(set(payload), {"model", "options", "keep_alive", "stream"})
+        self.assertEqual(payload["model"], "qwen3:4b")
+        send.side_effect = TimeoutError
+        self.assertFalse(warm_local_dialogue())
+
+    @patch.dict(os.environ, {"TULPAR_LLM_BACKEND": "llama.cpp"})
+    @patch("core.dialogue.urlopen")
+    def test_alternative_backend_skips_ollama_warmup(self, send):
+        self.assertFalse(warm_local_dialogue())
+        send.assert_not_called()
+
     @patch.dict(os.environ, {"TULPAR_OLLAMA_URL": "http://127.0.0.1.example.com"})
     def test_nonlocal_endpoint_is_rejected_before_connecting(self):
         with self.assertRaisesRegex(DialogueError, "loopback"):

@@ -277,6 +277,18 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(self.room.drive.key, "door")
         self.assertEqual(self.room.queue, ["wave"])
 
+    def test_misheard_correction_does_not_continue_previous_drive(self):
+        self.room.handle("Go to the door")
+        self.room.handle("I meant that their desk by the window")
+        self.assertFalse(self.room.drive.key)
+        self.assertIn("Which row", self.c.say.call_args.args[0])
+        self.room.handle("Third")
+        self.assertEqual(self.room.drive.key, "3R")
+        self.room.handle("pass")
+        self.assertFalse(self.room.drive.key)
+        self.room.handle("resume")
+        self.assertEqual(self.room.drive.key, "3R")
+
     def test_multiturn_clarification(self):
         room = self.room
         room.handle("Go to a table")

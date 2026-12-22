@@ -31,6 +31,7 @@ from core.dialogue import (
     DialogueError,
     generate_local_interaction,
     scene_navigation_interaction,
+    warm_local_dialogue,
 )
 from core.gestures import GestureMotion
 from core.head_motion import HeadMotion
@@ -302,6 +303,8 @@ class TulparController:
 
     def _dialogue_loop(self):
         """Keep local LLM latency off the Webots motor-control loop."""
+        if self.aktobe and not self.evaluation_profile and not self.auto_demo:
+            warm_local_dialogue()
         while True:
             request = self.dialogue_requests.get()
             if request is None:

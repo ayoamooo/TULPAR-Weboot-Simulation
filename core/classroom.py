@@ -359,6 +359,14 @@ class Classroom:
             self.clarify_tail = ()
             c.say("Okay, cancelled.")
             return
+        if phrase in {"pass", "not"}:
+            # Vosk can confuse pause/pass and nod/not. Do not infer a gesture.
+            if self.current or self.queue:
+                self.cancel(remember=True)
+                c.say("I've paused. Say resume to continue.", utterance_type="safety")
+            else:
+                c.say("Could you repeat that in a full sentence?")
+            return
         if not self.proposed and phrase in (
             "yes",
             "yes please",
@@ -505,6 +513,18 @@ class Classroom:
             if key := destination(obj, self.drive.key or self.last_place):
                 self.accept(Plan(("go_" + key,)), text)
                 return
+            # An unresolved correction must not let the previous route continue.
+            if re.search(r"\b(?:tables?|desks?)\b", obj):
+                self.cancel(remember=True)
+                sides = set(obj.split()) & {"door", "window"}
+                self.clarify = "desk" + (" " + next(iter(sides)) if len(sides) == 1 else "")
+                self.expires = now + 20.0
+                c.say("Which row, counting from the front?" if len(sides) == 1
+                      else "Which desk? Please give a row and the window or door side.")
+                return
+            if TRAVEL.match(REQUEST.sub("", obj)):
+                self.cancel(remember=True)
+                text, phrase = obj, obj
         plan = direct_plan(text, self.mentioned or self.drive.key or self.last_place)
         self.mentioned = None
         if plan:

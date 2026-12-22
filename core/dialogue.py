@@ -249,6 +249,23 @@ def enforce_spoken_navigation_intent(
     return result
 
 
+def warm_local_dialogue():
+    """Best-effort model load on the interactive classroom worker. No conversation data."""
+    if os.environ.get("TULPAR_LLM_BACKEND", "ollama").strip().lower() != "ollama":
+        return False
+    endpoint = os.environ.get("TULPAR_OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+    payload = {"model": os.environ.get("TULPAR_OLLAMA_MODEL", "qwen3:4b"),
+               "stream": False, "keep_alive": "5m", "options": {"num_ctx": 2048}}
+    try:
+        request = Request(endpoint + "/api/generate", data=json.dumps(payload).encode(),
+                          headers={"Content-Type": "application/json"})
+        with urlopen(request, timeout=12) as response:
+            result = json.load(response)
+        return isinstance(result, dict) and result.get("done") is True
+    except (DialogueError, OSError, ValueError):
+        return False
+
+
 def model_identity(text):
     """Answer configuration questions from local settings, without guessing hardware."""
     phrase = " ".join(re.sub(r"[^a-z0-9' ]", " ", text.lower()).split())
