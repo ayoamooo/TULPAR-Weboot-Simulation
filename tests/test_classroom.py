@@ -315,6 +315,58 @@ class TaskTests(unittest.TestCase):
         self.room.handle("Where is the screen?")
         self.assertIn("behind", self.c.say.call_args.args[0])
 
+    def move_chair(self, name="chair_1L_1", xy=(-1.3, -0.39), start=1):
+        self.room.drive.nodes[name].getPosition.return_value = (*xy, 0)
+        for dt in (0, 0.3, 0.6, 0.9):
+            self.c.robot.getTime.return_value = start + dt
+            self.room.update()
+
+    def test_relocated_chair_replan_and_resume(self):
+        room = self.room
+        self.move_chair()
+        room.handle("Did anybody rearrange the furniture?")
+        self.assertIn("centre aisle", self.c.say.call_args.args[0])
+        room.handle("Where is it?")
+        self.assertIn("metres", self.c.say.call_args.args[0])
+        room.handle("Go to it and wave")
+        self.assertEqual(room.drive.key, "chair_1L_1")
+        initial = room.drive.route[-1]
+        self.move_chair(xy=(-1.84, 0.10), start=2.3)
+        self.assertGreater(room.drive.replans, 0)
+        self.assertNotEqual(room.drive.route[-1], initial)
+        room.handle("pause")
+        room.handle("resume")
+        self.assertEqual(room.drive.places[room.drive.key].face, (-1.84, 0.1))
+        self.assertEqual(room.queue, ["wave"])
+        self.assertTrue(self.c.dialogue_requests.empty())
+
+    def test_moved_chair_without_evidence_and_occupancy(self):
+        for question in ("Approach the chair that just moved", "Go to the nearest empty seat"):
+            self.room.handle(question)
+            self.assertIsNone(self.room.drive.key)
+            self.assertFalse(self.room.proposed)
+        self.assertTrue(self.c.dialogue_requests.empty())
+
+    def test_seat_binding_cannot_drift_during_confirmation(self):
+        self.move_chair()
+        self.room.accept(Plan(("go_moved_chair",), confirm=True), "approach that seat")
+        self.move_chair("chair_1R_2", (-2.8, 0.1), start=3)
+        self.room.handle("yes")
+        self.assertEqual(self.room.drive.key, "chair_1L_1")
+
+    def test_relative_targets_recomputed_and_map_questions(self):
+        room = self.room
+        room.handle("How many chairs are there?")
+        self.assertIn("16", self.c.say.call_args.args[0])
+        room.handle("Face the closest chair")
+        self.assertTrue(room.drive.key.startswith("chair_"))
+        first = room.drive.key
+        room.cancel()
+        self.c.gps.getValues.return_value = (-3.8, 0.1, 0)
+        room.handle("Face the closest chair")
+        self.assertNotEqual(room.drive.key, first)
+        self.assertTrue(room.drive.face_only)
+
     def test_moved_chair_affects_path(self):
         room = self.room
         room.handle("go to the back of the room")

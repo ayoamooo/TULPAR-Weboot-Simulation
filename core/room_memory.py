@@ -79,6 +79,10 @@ class RoomMemory:
         # Let simultaneous changes share the same pre-change scene.
         self.stable.update(updates)
 
+    def last_change(self, chairs_only=False):
+        return next((e for e in reversed(self.changes)
+                     if not chairs_only or e.key.startswith("chair_")), None)
+
     def answer(self, phrase):
         if re.fullmatch(
             r"(?:where (?:was it|was the chair|did it use to be|was it before)|where did it move from)",
@@ -94,14 +98,16 @@ class RoomMemory:
             return f"About {self.focus.distance:.1f} metres between the two positions."
         if not re.fullmatch(
             r"(?:(?:can you |could you )?(?:tell me |check |notice ))?"
-            r"(?:what (?:has )?(?:changed|moved)|what's (?:changed|different)|what is different|"
+            r"(?:(?:did|has) (?:someone|anybody|anyone|somebody) (?:move|rearrange|moved|rearranged) (?:the )?(?:chairs|furniture|desks)|"
+            r"what (?:has )?(?:changed|moved)|what's (?:changed|different)|what is different|"
             r"(?:did|has) (?:anything|something|a chair|the chair) (?:move|change|moved|changed)|"
             r"(?:did you|do you) (?:notice|see) (?:any changes|anything different))"
             r"(?: in (?:the |this )?(?:classroom|room)| since last time| around you)?",
             phrase,
         ):
             return None
-        events = [e for e in self.changes if "chair" not in phrase or e.key.startswith("chair_")]
+        events = [e for e in self.changes if ("chair" not in phrase or e.key.startswith("chair_"))
+                  and ("desk" not in phrase or e.key == "desk" or e.key[0].isdigit())]
         if not events:
             return (
                 "Something is still moving on the map."

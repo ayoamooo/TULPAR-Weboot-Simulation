@@ -60,6 +60,41 @@ class Place:
     face: Point
 
 
+def chair_approach(grid, start, target):
+    """Sample the accessible rim of a seat, facing its live centre.
+
+    Keep sonar clearance even after the last waypoint tolerance. Check the
+    sight line separately so we never park across a desk from the chair.
+    """
+    centre = (target.x, target.y)
+    if not all(math.isfinite(v) for v in (*start, *centre)):
+        return []
+    others = [r for r in grid.rects if r is not target]
+    bearing = math.atan2(start[1] - target.y, start[0] - target.x)
+    candidates = []
+    for i in range(24):
+        angle = bearing + math.tau * i / 24
+        u, v = math.cos(angle), math.sin(angle)
+        radius = abs(u) * target.dx + abs(v) * target.dy + 0.82
+        goal = target.x + radius * u, target.y + radius * v
+        if not grid.clear(goal, goal, CLEARANCE):
+            continue
+        if any(r.near(target.x + u * radius * j / 40, target.y + v * radius * j / 40, 0.08)
+               for r in others for j in range(1, 41)):
+            continue
+        candidates.append((math.dist(start, goal), goal))
+    best, length = [], math.inf
+    for lower_bound, goal in sorted(candidates):
+        if lower_bound >= length:
+            break
+        path = grid.route(start, goal)
+        if path:
+            cost = sum(math.dist(a, b) for a, b in zip([start, *path], path))
+            if cost < length:
+                best, length = path, cost
+    return best
+
+
 def landmarks(rects):
     places = {
         "home": Place(START, (4.12, 0)),

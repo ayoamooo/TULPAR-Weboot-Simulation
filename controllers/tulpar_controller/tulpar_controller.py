@@ -26,7 +26,7 @@ from core.command_policy import (
 )
 from core.diagnostics import format_status_event
 from core.classroom import Classroom, Request as ClassroomRequest
-from core.classroom_map import LABELS
+from core.room_memory import place_name
 from core.classroom_plan import cancels_travel
 from core.dialogue import (
     DialogueError,
@@ -1479,9 +1479,9 @@ class TulparController:
                 key = self.room.drive.key
                 place = self.room.drive.places[key]
                 if self.room.drive.face_only:
-                    return "I am turning towards the "+LABELS[key]+"."
+                    return "I am turning towards the "+place_name(key)+"."
                 distance = math.dist(self.gps.getValues()[:2], place.stand)
-                return f"I am going to the {LABELS[key]}, about {distance:.1f} metres away."
+                return f"I am going to the {place_name(key)}, about {distance:.1f} metres away."
             target = SCENE_TARGETS.get(self.active_target_id, {})
             name = target.get("spoken_name", self.active_target_id)
             x, y, _ = self.gps.getValues()

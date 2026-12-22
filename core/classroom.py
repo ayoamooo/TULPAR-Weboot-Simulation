@@ -12,11 +12,12 @@ from pathlib import Path
 from queue import Full
 
 from core.classroom_drive import ClassroomDrive
-from core.classroom_map import LABELS, relative_positions
+from core.classroom_map import Place, relative_positions
 from core.classroom_plan import (
     FACE,
     NEGATIVE,
     REQUEST,
+    SELECTORS,
     TRAVEL,
     Plan,
     clarification,
@@ -34,7 +35,7 @@ from core.dialogue import (
     model_identity,
     request_structured,
 )
-from core.room_memory import RoomMemory
+from core.room_memory import RoomMemory, place_name
 
 
 def encode_camera(width, height, bgra):
@@ -210,8 +211,36 @@ class Classroom:
         if not self.drive.key:
             self.drive.refresh()
         return relative_positions(
-            self.drive.places, c.gps.getValues()[:2], c.imu.getRollPitchYaw()[2]
+            {**self.drive.places, **{
+                key: Place((r.x, r.y), (r.x, r.y))
+                for key, r in self.drive.rects.items() if key.startswith("chair_")
+            }}, c.gps.getValues()[:2], c.imu.getRollPitchYaw()[2]
         )
+
+    def resolve(self, key, previous=None):
+        if key == "focus":
+            return previous or self.mentioned or self.drive.key or self.last_place
+        if key in {"moved_chair", "moved_item"}:
+            event = self.memory.last_change(key == "moved_chair")
+            return event.key if event and event.key not in self.memory.pending else None
+        if key in {"nearest_chair", "nearest_student_desk"}:
+            targets = [(d, k) for k, (d, _) in self.positions().items()
+                       if (k.startswith("chair_") if key == "nearest_chair" else k[0].isdigit())]
+            return min(targets)[1] if targets else None
+        return key
+
+    def map_answer(self, skill):
+        if skill == "report_changes":
+            answer = self.memory.answer("what moved")
+            if self.memory.focus:
+                self.mentioned = self.memory.focus.key
+            self.c.say(answer)
+            return
+        chairs = skill == "count_chairs"
+        total = sum(k.startswith("chair_") if chairs else k[0].isdigit()
+                    for k in self.drive.rects)
+        name = "chairs" if chairs else "student desks"
+        self.c.say(f"The room map contains {total} {name}.")
 
     def location_question(self, phrase):
         query = re.fullmatch(
@@ -221,16 +250,20 @@ class Classroom:
         )
         if not query:
             return False
-        key = destination(query[1], self.drive.key or self.last_place)
+        key = destination(query[1], self.mentioned or self.drive.key or self.last_place)
         if not key:
             return False
+        key = self.resolve(key)
+        if not key:
+            self.c.say("I don't have a stable position for that object yet.")
+            return True
         positions = self.positions()
         if key not in positions:
             self.c.say("I can't get my position right now.")
             return True
         distance, direction = positions[key]
         verb = "are" if key == "windows" else "is"
-        self.c.say(f"The {LABELS[key]} {verb} {direction}, about {distance:.1f} metres away.")
+        self.c.say(f"The {place_name(key)} {verb} {direction}, about {distance:.1f} metres away.")
         self.mentioned = key
         return True
 
@@ -239,12 +272,15 @@ class Classroom:
         c.cancel_pending_dialogue()
         state = c.describe_scene("status") + " " + c.describe_scene("visible_objects")
         if self.last_place:
-            state += " Last destination: " + LABELS[self.last_place] + "."
+            state += " Last destination: " + place_name(self.last_place) + "."
         if frame is None:
+            if event := self.memory.last_change():
+                state += " Latest map observation: " + event.describe()
+            state += " " + str(sum(k.startswith("chair_") for k in self.drive.rects)) + " mapped chairs."
             state += (
                 " Map relative to me, straight-line metres (not camera observations): "
                 + ", ".join(
-                    f"{key} {d:.1f} {direction}" for key, (d, direction) in self.positions().items()
+                    f"{key} {d:.1f} {direction}" for key, (d, direction) in self.positions().items() if not key.startswith("chair_")
                 )
             )
         job = Request(
@@ -310,6 +346,25 @@ class Classroom:
         if any(s.startswith(("go_", "face_")) for s in plan.steps) and c.mode != "floor":
             c.say("My tracks are locked on the desk. Please select floor mode first.")
             return
+        if len(plan.steps) == 1 and plan.steps[0] in {"report_changes", "count_chairs", "count_desks"}:
+            self.map_answer(plan.steps[0])
+            return
+        # Bind a reference to a physical ID once. Subsequent replans follow
+        # that ID even if another seat becomes closer or moves before "yes".
+        bound = []
+        previous = None
+        for step in plan.steps:
+            verb, _, key = step.partition("_")
+            if verb in {"go", "face"}:
+                previous = self.resolve(key, previous)
+                if not previous or previous in SELECTORS:
+                    if self.current:
+                        self.cancel(remember=True)
+                    c.say("I don't have a stable match for that. Which object do you mean?")
+                    return
+                step = verb + "_" + previous
+            bound.append(step)
+        plan = Plan(tuple(bound), confirm=plan.confirm)
         if plan.confirm:
             if self.current:
                 self.cancel(remember=True)
@@ -464,10 +519,10 @@ class Classroom:
             if self.drive.key and self.drive.route:
                 points = [tuple(c.gps.getValues()[:2]), *self.drive.route]
                 remaining = sum(math.dist(a, b) for a, b in zip(points, points[1:]))
-                c.say(f"About {remaining:.1f} metres left to the {LABELS[self.drive.key]}."
+                c.say(f"About {remaining:.1f} metres left to the {place_name(self.drive.key)}."
                       if math.isfinite(remaining) else "I can't check my position right now.")
             elif self.drive.key:
-                c.say("I'm lining up with the " + LABELS[self.drive.key] + ".")
+                c.say("I'm lining up with the " + place_name(self.drive.key) + ".")
             elif self.saved:
                 c.say("The task is paused.")
             else:
@@ -475,7 +530,7 @@ class Classroom:
             return
         if phrase in ("where were you", "where did you go", "where did you go last"):
             c.say(
-                "My last destination was the " + LABELS[self.last_place] + "."
+                "My last destination was the " + place_name(self.last_place) + "."
                 if self.last_place
                 else "I haven't reached a destination yet."
             )
@@ -486,10 +541,23 @@ class Classroom:
             return
         if phrase in ("what can you do", "where can you go"):
             c.say(
-                "I can find the screen, board, desks, windows, door and bookshelf. I can also look around, read the camera view and wave."
+                "I can find chairs, desks, the screen, board, windows, door and bookshelf. I can also look around, read the camera view and wave."
             )
             return
+        if re.search(r"\b(?:empty|free|vacant|occupied|available|unoccupied)\b", phrase) and re.search(
+            r"\b(?:chairs?|seats?|desks?|tables?)\b", phrase
+        ):
+            if self.current and TRAVEL.match(REQUEST.sub("", phrase)):
+                self.cancel(remember=True)
+            c.say("The map doesn't tell me which seats are occupied. I can locate the nearest chair.")
+            return
+        if match := re.fullmatch(r"(?:how many|count)(?: the)? (chairs|seats|(?:student )?desks)"
+                                 r"(?: are there| are in (?:the|this) (?:classroom|room))?", phrase):
+            self.map_answer("count_desks" if "desk" in match[1] else "count_chairs")
+            return
         if answer := self.memory.answer(phrase):
+            if self.memory.focus:
+                self.mentioned = self.memory.focus.key
             if not self.current and self.memory.focus:
                 c.set_emotion("surprised")
                 self.nod_until = now + 4.0
@@ -524,7 +592,6 @@ class Classroom:
                 self.cancel(remember=True)
                 text, phrase = obj, obj
         plan = direct_plan(text, self.mentioned or self.drive.key or self.last_place)
-        self.mentioned = None
         if plan:
             self.accept(plan, text)
             return
@@ -594,7 +661,7 @@ class Classroom:
             c.set_emotion("thinking")
             c.say(
                 ("I'll turn towards the " if kind == "face" else "Heading to the ")
-                + LABELS[key]
+                + place_name(key)
                 + "."
             )
             dispatch = getattr(c, "_interaction_dispatch", None)
@@ -662,7 +729,7 @@ class Classroom:
                 self.fail(result)
                 return
             self.last_place = self.drive.key
-            label = LABELS[self.last_place]
+            label = place_name(self.last_place)
             c.tracks(0, 0)
             c.action = c.target = c.active_target_id = None
             c.approach_motion_started = False

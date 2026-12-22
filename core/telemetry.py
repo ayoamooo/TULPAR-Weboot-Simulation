@@ -40,7 +40,7 @@ def thumbnail(camera):
 def step_name(step):
     kind, _, key = step.partition("_")
     if kind in {"go", "face"}:
-        return ("Approach " if kind == "go" else "Face ") + LABELS[key]
+        return ("Approach " if kind == "go" else "Face ") + place_name(key)
     return step.replace("_", " ").capitalize()
 
 
@@ -88,7 +88,7 @@ def snapshot(c):
         "lidar": [measure(d) if 0.025 <= d <= 4 else None for d in drive.lidar.getRangeImage()],
         "furniture": {k: [r.x, r.y, r.dx, r.dy] for k, r in drive.rects.items()},
         "route": list(drive.route),
-        "target": LABELS.get(drive.key),
+        "target": place_name(drive.key) if drive.key else None,
         "steps": [step_name(s) for s in steps],
         "replans": drive.replans if drive.key else 0,
         "changes": [

@@ -1,7 +1,7 @@
 """A bounded route follower for the Aktobe world, independent of language inference."""
 
 import math
-from core.classroom_map import FURNITURE, Grid, Rect, in_room, landmarks, read_furniture, steering
+from core.classroom_map import FURNITURE, Grid, Rect, Place, chair_approach, in_room, landmarks, read_furniture, steering
 
 
 class ClassroomDrive:
@@ -42,16 +42,23 @@ class ClassroomDrive:
         return self.plan(c, tuple(c.gps.getValues()[:2]))
 
     def plan(self, c, xy):
-        place = self.places[self.key]
-        self.route = (
-            []
-            if self.face_only
-            else Grid([*self.rects.values(), *self.extra]).route(xy, place.stand)
-        )
+        c.tracks(0, 0)
+        self.route = []
+        if not all(math.isfinite(v) for v in xy):
+            return False
+        grid = None if self.face_only else Grid([*self.rects.values(), *self.extra])
+        if self.key in self.rects and self.key.startswith("chair_"):
+            seat = self.rects[self.key]
+            if grid:
+                self.route = chair_approach(grid, xy, seat)
+            self.places[self.key] = Place(self.route[-1] if self.route else xy, (seat.x, seat.y))
+        elif self.key not in self.places:
+            return False
+        elif grid:
+            self.route = grid.route(xy, self.places[self.key].stand)
         self.best = math.inf
         self.progress_at = c.robot.getTime()
         self.settled = 0
-        c.tracks(0, 0)
         c.log(
             "classroom_route",
             "planned",
