@@ -27,6 +27,7 @@ from core.command_policy import (
 from core.diagnostics import format_status_event
 from core.classroom import Classroom, Request as ClassroomRequest
 from core.classroom_map import LABELS
+from core.classroom_plan import cancels_travel
 from core.dialogue import (
     DialogueError,
     generate_local_interaction,
@@ -1326,6 +1327,11 @@ class TulparController:
                 self, "robot_speech_suppression_duration_s", 0.0
             )
         )
+        # A withdrawal of permission must work while an approach is announced.
+        # Only the cancellation path bypasses the normal echo guard.
+        if getattr(self, "aktobe", False) and cancels_travel(command_text):
+            self.stop("travel_cancelled")
+            return
         if not keyboard and not getattr(self, "evaluation", None) and should_suppress_during_robot_speech(
             text, speech_guard_active, seconds_since_speech,
             last_utterance=getattr(self, "last_utterance", None),

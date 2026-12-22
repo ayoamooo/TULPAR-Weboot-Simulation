@@ -283,6 +283,14 @@ AMBIGUOUS = re.compile(
 )
 
 
+def cancels_travel(text):
+    phrase = clean(text.replace("’", "'"))
+    return bool(re.match(
+        r"^(?:please )?(?:do not|don't|dont|never) "
+        r"(?:go|move|drive|head|approach|continue|travel|turn|walk|roll)\b", phrase
+    ))
+
+
 def clarification(text):
     phrase = REQUEST.sub("", clean(text))
     if NEGATIVE.search(phrase) or not TRAVEL.match(phrase):
@@ -305,7 +313,7 @@ def clarification(text):
         )
     if AMBIGUOUS.search(phrase) and not re.search(r"\b(?:where|that has|with the|used for)\b", phrase):
         return Plan(
-            response="Which place do you mean? I can go to the screen, board, door, windows, bookshelf, or a numbered desk."
+            response="Which place do you mean? Please give one destination."
         )
     return None
 

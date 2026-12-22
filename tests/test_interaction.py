@@ -200,6 +200,19 @@ class ControllerInteractionTests(unittest.TestCase):
         self.assertTrue(summary["within_response_2s"])
         self.assertAlmostEqual(summary["onset_spread_s"], 0.08)
 
+    def test_cancel_travel_while_the_robot_announces_a_route(self):
+        c = fake_controller()
+        c.aktobe = True
+        c.stop = MagicMock()
+        c.room = MagicMock()
+        c.last_robot_speech_time = 9.99
+        c.robot_speech_suppression_duration_s = 4
+        c.last_utterance = "Heading to the door."
+        c.dispatch_spoken_text("Do not go to the door")
+        c.stop.assert_called_once_with("travel_cancelled")
+        c.dispatch_spoken_text("Go to the door")
+        c.room.handle.assert_not_called()
+
     def test_classroom_greeting_before_room_is_constructed(self):
         c = fake_controller()
         c.aktobe = True

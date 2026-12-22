@@ -20,6 +20,7 @@ from core.classroom_plan import (
     TRAVEL,
     Plan,
     clarification,
+    cancels_travel,
     clean,
     describe_steps,
     destination,
@@ -423,10 +424,7 @@ class Classroom:
                 return
         self.clarify = ""
         self.clarify_tail = ()
-        if re.match(
-            r"^(?:please )?(?:do not|don't|dont|never) "
-            r"(?:go|move|drive|head|approach|continue|travel|turn|walk|roll)\b", phrase
-        ):
+        if cancels_travel(text):
             self.cancel()
             c.say("Okay, I'll stay here.", utterance_type="safety")
             return
