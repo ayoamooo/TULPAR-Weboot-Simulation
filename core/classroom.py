@@ -1,5 +1,6 @@
 """Interactive, interruptible classroom tasks. Webots calls stay on its own thread."""
 
+import math
 import os
 import re
 import struct
@@ -29,6 +30,7 @@ from core.classroom_plan import (
 from core.dialogue import (
     DialogueError,
     generate_local_vision_summary,
+    model_identity,
     request_structured,
 )
 from core.room_memory import RoomMemory
@@ -182,6 +184,7 @@ class Classroom:
         self.question = ""
         self.proposed = ()
         self.clarify = ""
+        self.clarify_tail = ()
         self.mentioned = None
         self.expires = 0.0
         self.waiting_image = False
@@ -351,6 +354,11 @@ class Classroom:
                 return
             self.request(text, explain=self.topic)
             return
+        if self.clarify and phrase in {"no", "no thanks", "never mind", "cancel"}:
+            self.clarify = ""
+            self.clarify_tail = ()
+            c.say("Okay, cancelled.")
+            return
         if not self.proposed and phrase in (
             "yes",
             "yes please",
@@ -385,23 +393,35 @@ class Classroom:
                 return
         self.proposed = ()
         if self.clarify and now <= self.expires and not NEGATIVE.search(phrase):
-            combined = self.clarify + " " + phrase
-            key = destination(phrase) or student_desk(combined)
-            if key in ("desk",) or (key and key[0].isdigit()):
-                self.accept(Plan(("go_" + key,)), text)
-                return
-            if re.fullmatch(
-                r"(?:the )?(?:first|second|third|fourth|last|window|door)(?: one| side| row)?",
-                phrase,
+            reply = re.sub(r"^(?:actually |no |i meant |i mean )", "", phrase)
+            combined = self.clarify + " " + reply
+            desks = bool(re.search(r"\b(?:tables?|desks?|row)\b", self.clarify))
+            key = destination(reply)
+            if desks and re.fullmatch(
+                r"(?:the )?(?:first|second|third|fourth|last|window|door|[1-4])(?: one| side| row)?",
+                reply,
             ):
-                self.clarify = combined
-                c.say(
-                    "Which row, counting from the front?"
-                    if "window" in combined or "door" in combined
-                    else "On the window side or the door side?"
-                )
+                key = student_desk(combined)
+                if not key:
+                    self.clarify = combined
+                    c.say(
+                        "Which row, counting from the front?"
+                        if "window" in combined or "door" in combined
+                        else "On the window side or the door side?"
+                    )
+                    return
+            if key:
+                self.accept(Plan(("go_" + key, *self.clarify_tail)), text)
                 return
         self.clarify = ""
+        self.clarify_tail = ()
+        if re.match(
+            r"^(?:please )?(?:do not|don't|dont|never) "
+            r"(?:go|move|drive|head|approach|continue|travel|turn|walk|roll)\b", phrase
+        ):
+            self.cancel()
+            c.say("Okay, I'll stay here.", utterance_type="safety")
+            return
         if re.search(r"\b(?:and|then) (?:not|don't|do not)$", phrase):
             self.cancel(remember=True)
             c.say("I heard an unfinished instruction. Can you repeat the whole request?")
@@ -433,12 +453,30 @@ class Classroom:
             else:
                 c.say("I don't have a suspended task.")
             return
+        if phrase in {"how much further", "how much farther", "how far is it now",
+                      "how far left", "how far to go", "are we there yet", "how far away are we"}:
+            if self.drive.key and self.drive.route:
+                points = [tuple(c.gps.getValues()[:2]), *self.drive.route]
+                remaining = sum(math.dist(a, b) for a, b in zip(points, points[1:]))
+                c.say(f"About {remaining:.1f} metres left to the {LABELS[self.drive.key]}."
+                      if math.isfinite(remaining) else "I can't check my position right now.")
+            elif self.drive.key:
+                c.say("I'm lining up with the " + LABELS[self.drive.key] + ".")
+            elif self.saved:
+                c.say("The task is paused.")
+            else:
+                c.say("I don't have an active route.")
+            return
         if phrase in ("where were you", "where did you go", "where did you go last"):
             c.say(
                 "My last destination was the " + LABELS[self.last_place] + "."
                 if self.last_place
                 else "I haven't reached a destination yet."
             )
+            return
+        if identity := model_identity(phrase):
+            c.cancel_pending_dialogue()
+            c.say(identity)
             return
         if phrase in ("what can you do", "where can you go"):
             c.say(
@@ -459,6 +497,11 @@ class Classroom:
             return
         if not NEGATIVE.search(phrase) and re.match(r"^(?:actually |no |i meant |i mean )", phrase):
             obj = re.sub(r"^(?:actually |no |i meant |i mean )", "", phrase)
+            previous = self.mentioned or self.drive.key or self.last_place
+            plan = direct_plan(obj, previous)
+            if plan and plan.steps:
+                self.accept(plan, text)
+                return
             if key := destination(obj, self.drive.key or self.last_place):
                 self.accept(Plan(("go_" + key,)), text)
                 return
@@ -469,10 +512,21 @@ class Classroom:
             return
         if question := clarification(text):
             self.cancel(remember=True)
+            # Keep only validated gestures after an ambiguous destination.
+            parts = re.split(r" (?:and then|and|then|after that) ", phrase, maxsplit=1)
+            if len(parts) == 2:
+                tail = direct_plan(parts[1])
+                if not tail or len(tail.steps) > 4 or any(
+                    not step.startswith(("wave", "show_", "look_", "nod", "shake"))
+                    for step in tail.steps
+                ):
+                    c.say("Please repeat that with one destination and one action at a time.")
+                    return
+                self.clarify_tail = tail.steps
             self.clarify = re.sub(
                 r"^(?:over |up )?(?:to |towards |near )?",
                 "",
-                TRAVEL.sub("", REQUEST.sub("", phrase), count=1).strip(),
+                TRAVEL.sub("", REQUEST.sub("", parts[0]), count=1).strip(),
             )
             self.expires = now + 20.0
             c.say(question.response)

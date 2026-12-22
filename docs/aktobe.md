@@ -160,3 +160,15 @@ camera handling. For a live routing check, order a trip to the back and drag a
 chair partway into the aisle in Webots. Expect a new route or a controlled stop.
 Try "Hold on", then "Resume". Verify that "Stop" also clears the saved task.
 The unit tests use simulated inputs and do not measure live microphone accuracy.
+
+
+### Follow-up turns
+
+Ask for a choice such as “Go to the door or the windows and wave”, then say
+“the door”. The robot waits for a destination for 20 simulated seconds and
+keeps the requested gesture. Desk questions accept a row and side in separate
+turns. “Actually go to the board” replaces the active task. “Do not go to the
+board” cancels motion and pending actions. “How much farther?” uses the
+current route, including detours. “Which model are you using?” reads the local
+configuration without calling the language model. The configured name cannot
+verify a model's parameter count. Inferred travel still needs confirmation.

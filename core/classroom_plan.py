@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from core.classroom_map import LABELS
 from core.command_policy import EMOTIONS, parse_spoken_command
-from core.dialogue import DialogueError, request_structured
+from core.dialogue import DialogueError, model_identity, request_structured
 
 SKILLS = {
     "inspect_slide",
@@ -35,6 +35,9 @@ SCHEMA = {
     "additionalProperties": False,
 }
 SYSTEM = """You are TULPAR in a simulated Heriot-Watt classroom. Interpret the latest English utterance.
+You are a virtual robot, never a student or teacher. Do not invent your model name, parameter
+count, training data or hardware. If blocked, you try to replan around obstacles and stop if
+no clear route remains. Only a confirmed request can start a route inferred from context.
 Return JSON with steps (zero to five strings), response (one brief spoken sentence), emotion.
 Choose only useful steps in order. For ordinary conversation, questions, hypotheticals or negations
 use empty steps and answer naturally. Never claim you moved or saw something without evidence.
@@ -274,19 +277,37 @@ def direct_plan(text, previous=None):
     return Plan(tuple(steps)) if 0 < len(steps) <= 5 else None
 
 
+AMBIGUOUS = re.compile(
+    r"\b(?:marker|object|thing|target|place|spot|somewhere|anywhere|something|"
+    r"over there|that one|this one|it|that|this|one)\b"
+)
+
+
 def clarification(text):
     phrase = REQUEST.sub("", clean(text))
     if NEGATIVE.search(phrase) or not TRAVEL.match(phrase):
         return None
-    if not re.search(r"\b(?:tables?|desks?)\b", phrase) or re.search(
+    if direct_plan(text):
+        return None
+    if re.search(r"\b(?:tables?|desks?)\b", phrase) and not re.search(
         r"\b(?:teacher|professor|teachers)", phrase
     ):
-        return None
-    if student_desk(phrase) or direct_plan(text):
-        return None
-    return Plan(
-        response="Which desk? Say teacher's desk, or a row from one to four and the window or door side."
-    )
+        if student_desk(phrase):
+            return None
+        return Plan(
+            response="Which desk? Say teacher's desk, or a row from one to four and the window or door side."
+        )
+    if re.search(r"\b(?:or|either)\b", phrase) and any(
+        re.search(rf"\b{w}\b", phrase) for aliases in ALIASES.values() for w in aliases
+    ):
+        return Plan(
+            response="Which place do you mean? Please name one destination."
+        )
+    if AMBIGUOUS.search(phrase) and not re.search(r"\b(?:where|that has|with the|used for)\b", phrase):
+        return Plan(
+            response="Which place do you mean? I can go to the screen, board, door, windows, bookshelf, or a numbered desk."
+        )
+    return None
 
 
 def validated_proposal(text, raw):
@@ -321,9 +342,13 @@ def validated_proposal(text, raw):
     # The model can nominate a known place but inferred motion always requires
     # a second turn, unless the independent parser resolved that same action.
     moving = any(s.startswith(("go_", "face_")) for s in steps)
-    if any(s.startswith("go_") for s in steps) and not TRAVEL.match(body):
+    # A spoken rationale can precede the request. Only recognise a direct
+    # second-person question, even if the recogniser strips punctuation.
+    request = re.search(r"\b(?:could|can|would|will) you (?:please )?(.+)$", phrase)
+    travel = TRAVEL.match(body) or (request and TRAVEL.match(request[1]))
+    if any(s.startswith("go_") for s in steps) and not travel:
         return Plan(response="Please tell me directly if you want me to drive somewhere.")
-    if moving and not (FACE.match(body) or TRAVEL.match(body)):
+    if moving and not (FACE.match(body) or travel):
         return Plan(response="Which object should I face?")
     if "inspect" in steps and not VISION.search(phrase):
         return Plan(response="Would you like me to describe the camera view?")
@@ -340,6 +365,8 @@ def validated_proposal(text, raw):
 
 
 def infer_plan(text, history, state):
+    if identity := model_identity(text):
+        return Plan(response=identity)
     # Resolve known clauses independently so a language model cannot omit a
     # requested gesture at the end of a less familiar navigation instruction.
     parts = re.split(r" (?:and then|then|and|after that) ", clean(text))

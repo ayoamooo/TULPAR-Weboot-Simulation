@@ -158,6 +158,13 @@ class PlanningTests(unittest.TestCase):
         self.assertTrue(p.confirm)
         self.assertEqual(model.call_count, 1)
 
+    def test_indirect_travel_needs_confirmation_and_respects_negation(self):
+        raw = proposal("go_screen")
+        text = "I need a better view of the slides. Could you take me closer?"
+        self.assertTrue(validated_proposal(text, raw).confirm)
+        for prefix in ("If I said ", "Please repeat ", "Don't "):
+            self.assertFalse(validated_proposal(prefix + text, raw).steps)
+
     def test_voice_interruptions(self):
         for phrase in ("Stop and turn around", "No, stop there", "stop right now"):
             self.assertEqual(parse_spoken_command(phrase).action, "stop")
@@ -203,6 +210,72 @@ class TaskTests(unittest.TestCase):
         c.range_sensor.getValue.return_value = 1.5
         c.robot.getDevice.return_value.getRangeImage.return_value = [math.inf] * 181
         self.room = Classroom(c)
+
+    def test_select_place_without_desk_follow_up(self):
+        for request, reply, key in (
+            ("Go to the door or the windows", "The door", "door"),
+            ("Go to the marker", "the screen", "screen"),
+            ("Go over there", "windows", "windows"),
+            ("Go to that one", "I meant the whiteboard", "board"),
+        ):
+            with self.subTest(request=request):
+                self.room.cancel()
+                self.room.handle(request)
+                self.assertFalse(self.room.drive.key)
+                self.assertTrue(self.room.clarify)
+                self.room.handle(reply)
+                self.assertEqual(self.room.drive.key, key)
+        self.assertTrue(self.c.dialogue_requests.empty())
+
+    def test_follow_up_preserves_only_validated_gestures(self):
+        r = self.room
+        r.handle("Go to the door or the board and wave")
+        r.handle("the board")
+        self.assertEqual((r.drive.key, r.queue), ("board", ["wave"]))
+        r.handle("Go to the marker and fly")
+        r.handle("board")
+        self.assertFalse(r.drive.key)
+
+    def test_corrections_and_negative_cancel_motion(self):
+        r = self.room
+        r.handle("Go to the board")
+        r.handle("No, go to the door")
+        self.assertEqual(r.drive.key, "door")
+        r.handle("Actually go to the screen and nod")
+        self.assertEqual((r.drive.key, r.queue), ("screen", ["nod"]))
+        r.handle("I meant the third desk by the window")
+        self.assertEqual(r.drive.key, "3R")
+        r.handle("Do not go to the desk")
+        self.assertIsNone(r.drive.key)
+        self.assertIsNone(r.saved)
+        self.assertTrue(self.c.dialogue_requests.empty())
+
+    def test_cancel_expired_and_locked_clarification(self):
+        for reason in ("cancel", "expiry", "tabletop"):
+            self.room.handle("Go over there")
+            if reason == "cancel":
+                self.room.handle("no")
+            elif reason == "expiry":
+                self.c.robot.getTime.return_value += 21
+            else:
+                self.c.mode = "tabletop"
+            self.room.handle("the door")
+            self.assertFalse(self.room.drive.key)
+
+    @patch.dict("os.environ", {"TULPAR_LLM_BACKEND": "ollama", "TULPAR_OLLAMA_MODEL": "qwen3:4b"})
+    def test_local_identity_does_not_ask_model_to_guess(self):
+        self.room.handle("Which model are you running?")
+        self.assertIn("qwen3:4b", self.c.say.call_args.args[0])
+        self.assertTrue(self.c.dialogue_requests.empty())
+
+    def test_distance_uses_remaining_route_and_keeps_queue(self):
+        self.room.handle("Go to the door and wave")
+        self.room.drive.route = [(1.0, 0.0), (1.0, 2.0)]
+        self.c.gps.getValues.return_value = (0.0, 0.0, 0)
+        self.room.handle("How much farther?")
+        self.assertIn("3.0 metres", self.c.say.call_args.args[0])
+        self.assertEqual(self.room.drive.key, "door")
+        self.assertEqual(self.room.queue, ["wave"])
 
     def test_multiturn_clarification(self):
         room = self.room

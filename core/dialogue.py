@@ -249,6 +249,32 @@ def enforce_spoken_navigation_intent(
     return result
 
 
+def model_identity(text):
+    """Answer configuration questions from local settings, without guessing hardware."""
+    phrase = " ".join(re.sub(r"[^a-z0-9' ]", " ", text.lower()).split())
+    if phrase in {"who are you", "what are you", "what's your name", "what is your name"}:
+        return "I'm TULPAR, a virtual robot in Webots. I can navigate, speak and make gestures."
+    if not re.search(
+        r"\b(?:(?:which|what) (?:ai |language |local |llm )?(?:model|llm|backend|ai)\b"
+        r"|(?:your|you use|you running|you using|you run) (?:ai |language )?(?:model|llm)\b"
+        r"|how many parameters\b|are you (?:chatgpt|qwen|gpt|llama)\b)", phrase
+    ):
+        return None
+    backend = os.environ.get("TULPAR_LLM_BACKEND", "ollama").strip().lower()
+    if backend == "ollama":
+        engine, model = "Ollama", os.environ.get("TULPAR_OLLAMA_MODEL", "qwen3:4b")
+    elif backend in {"llama.cpp", "llamacpp", "llama-server"}:
+        engine, model = "llama.cpp", os.environ.get("TULPAR_LLAMACPP_MODEL", "qwen3.5-2b-q4")
+    else:
+        return "I can't verify my local dialogue model."
+    if not re.fullmatch(r"[a-zA-Z0-9_.:/-]{1,90}", model):
+        return "My dialogue engine is configured to use " + engine + " locally."
+    reply = f"My local dialogue model is configured as {model} through {engine}."
+    if "parameters" in phrase:
+        reply += " I can't verify the exact parameter count."
+    return reply
+
+
 def generate_local_interaction(transcript: str, history=(), *, scene_state=None, classroom=False) -> InteractionResponse:
     """Interpret a live utterance while limiting movement proposals to named scene targets.
 
@@ -265,6 +291,8 @@ def generate_local_interaction(transcript: str, history=(), *, scene_state=None,
     if navigation := scene_navigation_interaction(text):
         return navigation
 
+    if identity := model_identity(text):
+        return InteractionResponse(identity, "neutral", "conversation", None)
     system_prompt = INTERACTION_SYSTEM_PROMPT
     system_prompt += (
         " You are in the Heriot-Watt Aktobe classroom. Registered destinations are the screen, "
