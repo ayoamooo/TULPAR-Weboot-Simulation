@@ -74,6 +74,26 @@ class RecorderTests(unittest.TestCase):
             self.assertTrue(summary["channels"][channel]["onset"])
         self.assertIsNone(r.active)
 
+    def test_staggered_dispatch_missing_channel_and_wall_clock(self):
+        r = InteractionRecorder()
+        r.start("test", 1, 10)
+        r.dispatch("face", 1.2, 10.3)
+        r.observe_face("happy", 1.2, 10.3)
+        r.dispatch("speech", 2.2, 11.6)
+        r.observe_speaker(True, 2.2, 11.6)
+        result = r.tick(2.3)
+        self.assertEqual(result["response_time_s"], 0.2)
+        self.assertEqual(result["onset_spread_s"], 1)
+        self.assertEqual(result["wall_onset_spread_s"], 1.3)
+        self.assertFalse(result["within_spread_0_25s"])
+        r.dispatch("face", 3, 12)
+        r.observe_face("happy", 3.2, 12.1)
+        r.dispatch("arm", 3.3, 12.3)
+        result = r.tick(10)
+        self.assertEqual(result["missing_channels"], ["arm"])
+        self.assertIsNone(result["within_spread_0_25s"])
+        self.assertIsNone(result["onset_spread_s"])
+
     def test_late_onset_after_expiry_and_history_bound(self):
         r = InteractionRecorder(expire_s=1.0, max_recent=2)
         r.start("response", 0.0, 10.0)
@@ -174,11 +194,35 @@ class ControllerInteractionTests(unittest.TestCase):
         self.assertAlmostEqual(by_channel["face"]["latency_s"], 0.12)
         self.assertAlmostEqual(by_channel["speech"]["latency_s"], 0.20)
         summary = c.interaction.tick(10.5)
-        self.assertIsNone(summary)
-        summary = c.interaction.tick(16.1)
-        self.assertEqual(summary["reason"], "expired")
+        self.assertEqual(summary["reason"], "completed")
+        self.assertIsNone(c.interaction.tick(16.1))
         self.assertTrue(summary["within_response_2s"])
         self.assertAlmostEqual(summary["onset_spread_s"], 0.08)
+
+    def test_speech_respects_explicit_gaze(self):
+        c = fake_controller()
+        c.cancel_pending_dialogue = MagicMock()
+        for direction, angles in HeadMotion.AIM.items():
+            c.dispatch_spoken_text("look " + direction, keyboard=True)
+            self.assertEqual(c.head_motion.aim, (angles, 13.5))
+        c.finish_interaction("trial_end")
+        c.finish_interaction("trial_end")
+        ids = lambda state: [kw["interaction_id"] for args, kw in c.events
+                             if args == ("interaction", state)]
+        self.assertEqual(ids("started"), list(range(1, 6)))
+        self.assertEqual(ids("started"), ids("completed"))
+
+    @patch.object(controller_module, "draw_visor", lambda *args, **kwargs: None)
+    def test_idle_refresh_is_not_a_response(self):
+        c = fake_controller()
+        c.head_motion.look("forward", 10)
+        c.draw_face("neutral", 10)
+        c.say("Testing")
+        c.draw_face("neutral", 10.1)
+        self.assertNotIn("face", c.interaction.active["onset"])
+        c.last_speaker_playback_state = True
+        c.draw_face("neutral", 10.2)
+        self.assertIn("face", c.interaction.active["onset"])
 
     def test_new_emotion_supersedes_previous_interaction(self):
         c = fake_controller()

@@ -290,6 +290,7 @@ class SyntheticEvaluation:
         return None
 
     def finish(self, outcome):
+        self.controller.finish_interaction("trial_end")
         summary = measure(self.run, self.events, outcome)
         self.results[self.run["run_id"]] = summary
         self.failures += int(not summary["passed"])

@@ -497,23 +497,31 @@ class TulparController:
         target = (x, y, z + 0.30)
         self._apply_viewpoint(position, target)
 
+    def finish_interaction(self, reason):
+        recorder = getattr(self, "interaction", None)
+        if recorder is not None and recorder.active is not None:
+            summary = recorder.finish(self.robot.getTime(), time.perf_counter(), reason)
+            self.log("interaction", "completed", **summary)
+
+    def _start_interaction(self, kind, now):
+        self.finish_interaction("superseded")
+        record = self.interaction.start(
+            kind, now, time.perf_counter(), joints=getattr(self, "measured_joints", None),
+            face_signature=getattr(self, "display_signature", ""),
+        )
+        if record is not None:
+            self.log("interaction", "started", interaction_id=record["id"], kind=kind)
+
     def _interaction_dispatch(self, channel, kind="response", **extra):
         """Record one output channel command inside a common interaction."""
         recorder = getattr(self, "interaction", None)
         if recorder is None:
             return None
         now = self.robot.getTime()
-        wall = time.perf_counter()
-        joints = getattr(self, "measured_joints", None)
-        if (recorder.active is None or recorder.active["finished"]
-                or channel in recorder.active["dispatch"]):
-            record = recorder.start(
-                kind, now, wall, joints=joints,
-                face_signature=getattr(self, "display_signature", ""),
-            )
-            if record is not None:
-                self.log("interaction", "started", interaction_id=record["id"], kind=kind)
-        record = recorder.dispatch(channel, now, wall, joints=joints, **extra)
+        if recorder.active is None or channel in recorder.active["dispatch"]:
+            self._start_interaction(kind, now)
+        record = recorder.dispatch(channel, now, time.perf_counter(),
+                                   joints=getattr(self, "measured_joints", None), **extra)
         if record is not None:
             self.log("interaction_channel", "dispatched",
                      interaction_id=record["id"], channel=channel)
@@ -547,6 +555,8 @@ class TulparController:
         }.get(reason, ("thinking", None))
         emotion, gesture = cue
         now = self.robot.getTime()
+        if getattr(self, "interaction", None) is not None:
+            self._start_interaction("recovery", now)
         if gesture and self.action in (None, "wave") and not self.emergency_stop:
             self.head_motion.signal(gesture, now)
             self._interaction_dispatch("gaze", kind="recovery")
@@ -569,14 +579,7 @@ class TulparController:
         if recorder is not None:
             if (recorder.active is None or recorder.active["finished"]
                     or "speech" in recorder.active["dispatch"]):
-                record = recorder.start(
-                    utterance_type, now, time.perf_counter(),
-                    joints=getattr(self, "measured_joints", None),
-                    face_signature=getattr(self, "display_signature", ""),
-                )
-                if record is not None:
-                    self.log("interaction", "started",
-                             interaction_id=record["id"], kind=utterance_type)
+                self._start_interaction(utterance_type, now)
             if "face" not in recorder.active["dispatch"]:
                 self._interaction_dispatch("face", kind=utterance_type,
                                            signature=getattr(self, "display_signature", ""))
@@ -586,7 +589,9 @@ class TulparController:
                     and not getattr(self, "emergency_stop", False)
                     and getattr(self, "action", None) not in ("approach", "search_target")):
                 head = getattr(self, "head_motion", None)
-                if head is not None and getattr(head, "gesture", None) is None:
+                if (head is not None and getattr(head, "gesture", None) is None
+                        and not (head.aim and now < head.aim[1])
+                        and not (getattr(self, "aktobe", False) and self.room.nod_until)):
                     head.glance(now)
                     self._interaction_dispatch("gaze", kind=utterance_type)
         record = self._interaction_dispatch("speech", kind=utterance_type)
@@ -613,7 +618,7 @@ class TulparController:
         draw_visor(self.face, emotion, time_s,
                    speaking=speaking, gaze=gaze, elevation=elevation)
         signature = (
-            f"{emotion}|{time_s:.2f}|{gaze:.2f}|{elevation:.2f}|{int(speaking)}"
+            f"{emotion}|{gaze:.2f}|{elevation:.2f}|{int(speaking)}"
         )
         self.display_signature = signature
         self.last_face_frame_time = time_s
@@ -1357,7 +1362,9 @@ class TulparController:
                 self.log("head", decision.action)
                 return
             direction = decision.action.removeprefix("look_")
+            self._start_interaction("look", now)
             self.head_motion.look(direction, now)
+            self._interaction_dispatch("gaze")
             self.log("head", decision.action)
             self.say(f"Looking {direction}.")
             return

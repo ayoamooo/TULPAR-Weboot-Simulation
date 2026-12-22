@@ -194,12 +194,18 @@ class InteractionRecorder:
                 "latency_s": onset["latency_s"] if onset else None,
                 "wall_latency_s": onset["wall_latency_s"] if onset else None,
             }
-        latencies = [
-            item["latency_s"] for item in record["onset"].values()
-            if item["latency_s"] is not None
-        ]
-        spread = round(max(latencies) - min(latencies), 4) if latencies else None
-        first = round(min(latencies), 4) if latencies else None
+        # A per-channel delay is relative to its own dispatch. Coordination
+        # requires a shared clock, including gaps between dispatches.
+        missing = sorted(record["dispatch"].keys() - record["onset"].keys())
+        def timing(clock, start):
+            times = [event[clock] for event in record["onset"].values()]
+            first = round(min(times) - record[start], 6) if times else None
+            spread = (round(max(times) - min(times), 6)
+                      if not missing and len(times) > 1 else None)
+            return first, spread
+
+        first, spread = timing("sim_time", "started_sim")
+        wall_first, wall_spread = timing("wall_time", "started_wall")
         return {
             "interaction_id": record["id"],
             "kind": record["kind"],
@@ -210,7 +216,10 @@ class InteractionRecorder:
                 if "finished_sim" in record else None
             ),
             "channels": channels,
+            "missing_channels": missing,
             "response_time_s": first,
+            "wall_response_time_s": wall_first,
+            "wall_onset_spread_s": wall_spread,
             "onset_spread_s": spread,
             "within_response_2s": None if first is None else first <= 2.0,
             "within_spread_0_25s": None if spread is None else spread <= 0.25,
@@ -232,6 +241,8 @@ class InteractionRecorder:
         record = self.active
         if record is None:
             return None
+        if record["dispatch"] and record["dispatch"].keys() == record["onset"].keys():
+            return self.finish(sim_time)
         if float(sim_time) - record["started_sim"] >= self.expire_s:
             return self.finish(sim_time, reason="expired")
         return None
