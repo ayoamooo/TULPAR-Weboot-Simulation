@@ -284,13 +284,54 @@ def single(part, previous):
     return None
 
 
+def study_request(text, previous=None):
+    """Compile a terminal request for slide evidence. Never interpret OCR as a skill."""
+    parts = re.split(r" (?:and then|then|and|after that) ", clean(text))
+    if len(parts) > 5:
+        return None
+    final = REQUEST.sub("", parts[-1])
+    explain = bool(re.fullmatch(
+        r"explain (?:it|that|the (?:slide|topic|lecture|lesson|heading)|"
+        r"what (?:today's |the |this )?(?:lecture|class|session|lesson) is about|"
+        r"what (?:we are|they are) (?:learning|studying)(?: today)?)", final
+    ))
+    if not explain and not lecture_request(final):
+        return None
+    if len(parts) == 1 and final in {"explain it", "explain that"}:
+        return None
+    prefix = parts[:-1]
+    if explain and prefix and lecture_request(prefix[-1]):
+        prefix.pop()
+    steps = []
+    for clause in prefix:
+        if NEGATIVE.search(clause) or re.search(r"\bor\b", clause):
+            return None
+        action = single(clause, previous)
+        if not action:
+            return None
+        if action.startswith(("go_", "face_")):
+            previous = action.split("_", 1)[1]
+        steps.append(action)
+    # Move close enough for OCR, avoiding a redundant turn immediately before driving.
+    if steps and steps[-1] == "face_screen":
+        steps.pop()
+    if not steps or steps[-1] != "go_screen":
+        steps.append("go_screen")
+    steps.append("inspect_slide")
+    if explain:
+        steps.append("explain_heading")
+    if len(steps) > 5:
+        return Plan(response="Please split that request into shorter tasks.")
+    return Plan(tuple(steps), confirm=True)
+
+
 def direct_plan(text, previous=None):
     """Only execute a fast path if every clause was resolved unambiguously."""
     text = clean(text)
+    if study := study_request(text, previous):
+        return study
     if NEGATIVE.search(text) or re.search(r"\bor\b", text):
         return None
-    if lecture_request(text):
-        return Plan(("go_screen", "inspect_slide"), confirm=True)
     if re.match(
         r"^(?:what(?:'s| is) (?:written |shown |displayed )?on |(?:can you |please )?read )", text
     ) and not re.search(r"\b(?:and|then)\b", text):
@@ -460,6 +501,8 @@ def describe_steps(steps):
         verb, _, key = step.partition("_")
         if step == "inspect_slide":
             parts.append("read the slide")
+        elif step == "explain_heading":
+            parts.append("explain its heading")
         elif verb in {"go", "face"}:
             parts.append(("go to the " if verb == "go" else "face the ") + (SELECTORS.get(key) or place_name(key)))
         else:

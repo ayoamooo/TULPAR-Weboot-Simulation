@@ -8,7 +8,7 @@ from pathlib import Path
 from queue import Queue
 from unittest.mock import MagicMock, patch
 
-from core.classroom import Classroom, Request, encode_camera, heading_from_lines
+from core.classroom import SLIDE_FOV, Classroom, Request, encode_camera, heading_from_lines
 from core.classroom_drive import scan_obstacles
 from core.classroom_map import (
     FURNITURE,
@@ -41,9 +41,7 @@ def world_nodes():
     for name, _, _ in FURNITURE.values():
         fields = re.search(rf"DEF {name} [^{{]+{{([^}}]+)}}", world)[1]
         x, y = map(float, re.search(r"translation (\S+) (\S+)", fields).groups())
-        # Ignore nested poses on the desk (e.g. a rotated book).
-        top_level = fields.partition("objects [")[0]
-        yaw = float(top_level.partition("rotation 0 0 1 ")[2] or 0)
+        yaw = float(fields.partition("rotation 0 0 1 ")[2] or 0)
         co, si = math.cos(yaw), math.sin(yaw)
         node = MagicMock()
         node.getPosition.return_value = (x, y, 0)
@@ -180,6 +178,14 @@ class PlanningTests(unittest.TestCase):
                 "hold on", True, 0.2, last_utterance="Hold on please."
             )
         )
+
+    def test_corrupt_heading_triggers_same_frame_retry(self):
+        self.assertIsNone(heading_from_lines("21 ( ?ircular orbits"))
+        job = Request(3, "Read the slide", (), "", (2, 2, bytes(16)), slide=True)
+        with patch("core.classroom.read_heading", side_effect=[None, "Clear heading"]) as ocr:
+            self.assertEqual(job.run().heading, "Clear heading")
+            self.assertEqual(ocr.call_count, 2)
+            self.assertNotEqual(ocr.call_args_list[0], ocr.call_args_list[1])
 
     def test_camera_and_heading(self):
         self.assertTrue(encode_camera(1, 1, bytes([40, 30, 20, 255])).startswith(b"\x89PNG"))
@@ -369,6 +375,35 @@ class TaskTests(unittest.TestCase):
         self.assertNotEqual(room.drive.key, first)
         self.assertTrue(room.drive.face_only)
 
+    def test_compound_request_uses_evidence_and_requires_confirmation(self):
+        room, c = self.room, self.c
+        self.move_chair()
+        room.handle("Go to the chair that just moved then turn towards the presentation "
+                    "screen and explain what today's lecture is about")
+        self.assertFalse(room.drive.key)
+        self.assertEqual(room.proposed, ("go_chair_1L_1", "go_screen", "inspect_slide", "explain_heading"))
+        room.handle("no")
+        self.assertFalse(room.proposed)
+        self.assertFalse(room.drive.key)
+        room.current, room.queue = "inspect_slide", ["explain_heading"]
+        room.question = "Read the slide and explain it"
+        job = Request(c.dialogue_epoch, room.question, (), "", (1, 1, bytes(4)), slide=True)
+        room.receive(job, Plan(heading="Gravity"))
+        self.assertEqual(c.dialogue_requests.get_nowait().explain, "Gravity")
+        self.assertFalse(room.queue)
+        self.assertFalse(room.offer)
+        self.assertIsNone(direct_plan("Don't go to the desk and explain the topic"))
+        self.assertIsNone(direct_plan("Imagine going to the desk and read the slide"))
+
+    def test_unreadable_slide_aborts_explanation(self):
+        room = self.room
+        room.current, room.queue = "inspect_slide", ["explain_heading"]
+        job = Request(self.c.dialogue_epoch, "read and explain", (), "", (1, 1, bytes(4)), slide=True)
+        room.receive(job, Plan(response="Unreadable"))
+        self.assertTrue(self.c.dialogue_requests.empty())
+        self.assertFalse(room.queue)
+        self.assertFalse(room.topic)
+
     def test_moved_chair_affects_path(self):
         room = self.room
         room.handle("go to the back of the room")
@@ -396,13 +431,19 @@ class TaskTests(unittest.TestCase):
         room.handle("resume")
         self.assertFalse(room.drive.key)
 
+    def test_slide_heading_inside_camera_frustum(self):
+        # Allow for the front camera offset and 45 mm route tolerance.
+        elevation = math.atan2(2.355 - .55, 1.82 - .15 - .045)
+        vertical_half_angle = math.atan(.75 * math.tan(SLIDE_FOV / 2))
+        self.assertGreater(vertical_half_angle + .18, elevation + .02)
+
     def test_zoom_restored_on_cancel_and_camera_request(self):
         c, room = self.c, self.room
         c.camera.getFov.return_value = 1.95
         c.camera.getWidth.return_value = c.camera.getHeight.return_value = 1
         c.camera.getImage.return_value = bytes(4)
         room.accept(Plan(("inspect_slide",)), "read the slide")
-        c.camera.setFov.assert_called_with(1.40)
+        c.camera.setFov.assert_called_with(SLIDE_FOV)
         room.cancel()
         c.camera.setFov.assert_called_with(1.95)
         room.accept(Plan(("inspect_slide",)), "read the slide")
@@ -475,7 +516,7 @@ class TaskTests(unittest.TestCase):
         room, c = self.room, self.c
         c.camera.getFov.return_value = 1.95
         room.accept(Plan(("inspect_slide",)), "read the slide")
-        c.camera.setFov.assert_called_with(1.40)
+        c.camera.setFov.assert_called_with(SLIDE_FOV)
         # Controller stop calls room.reset() and cancels pending dialogue.
         room.reset()
         c.camera.setFov.assert_called_with(1.95)

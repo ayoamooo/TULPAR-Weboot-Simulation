@@ -1,0 +1,250 @@
+"""Synthetic-only Aktobe checks. Never imported by a normal Webots launch.
+
+Run from the repository root with Python on Windows. Every launch receives an
+isolated copy of the scene, a fresh controller and no microphone model path.
+"""
+from __future__ import annotations
+
+import json
+import os
+from pathlib import Path
+import shutil
+import statistics
+import subprocess
+import time
+from unittest.mock import patch
+from urllib.request import ProxyHandler, build_opener
+from uuid import uuid4
+
+PHRASES = (
+    "wave", "did anybody rearrange the furniture", "go to the chair that just moved and wave",
+    "pause", "resume", "go to the nearest empty seat", "stop",
+    "could you find out what today's session is about", "yes",
+)
+CONDITIONS = (False, True, True, False, False, True)
+
+
+def tick(c, step):
+    if c.robot.step(step) == -1:
+        raise RuntimeError("Webots stopped early")
+    c.update_robot_follow_view()
+    c.update_face_animation()
+    c.refresh_recognition()
+    c.update_stop_measurement()
+    c.process_voice_io()
+    c.room.update()
+    report = c.interaction.tick(c.robot.getTime())
+    if report:
+        c.log("interaction", "completed", **report)
+    if c.action == "wave":
+        c.update_wave()
+    c.update_body_motion()
+    if c.instruments.server:
+        c.instruments.update(c)
+
+
+def paired(c, step, say, folder):
+    client = build_opener(ProxyHandler({}))
+    # Exercise the speech engine and let the first interaction finish before
+    # timing, so a cold greeting cannot contaminate only the first condition.
+    say(0)
+    for _ in range(125):
+        tick(c, step)
+    trials = []
+    for i, enabled in enumerate(CONDITIONS):
+        if enabled:
+            with patch("core.telemetry.webbrowser.open"):
+                c.instruments.open(c)
+        c.set_emotion("neutral")
+        for _ in range(50):
+            tick(c, step)
+        c.finish_interaction("setup")
+        start = time.perf_counter()
+        cpu = time.process_time()
+        sim = c.robot.getTime()
+        say(0)
+        peak = 0
+        samples = []
+        ticks = []
+        for j in range(115):
+            before = time.perf_counter()
+            tick(c, step)
+            ticks.append(1000 * (time.perf_counter() - before))
+            peak = max(peak, abs(c.pose_sensors[3].getValue() - 0.54))
+            if enabled and j % 4 == 0:
+                with client.open(c.instruments.url + "state", timeout=2) as response:
+                    state = json.load(response)
+                assert len(state["joints"]) == 6 and state["image"]
+                samples.append(state["time"])
+        duration = time.perf_counter() - start
+        cpu_ms = (time.process_time() - cpu) * 1000
+        assert not c.action and peak > .7
+        events = [e for e in c.interaction.recent if e["started_sim"] >= sim
+                  and e["kind"] == "greeting"]
+        assert len(events) == 1 and events[0]["reason"] == "completed", events
+        trials.append(dict(pair=i // 2 + 1, panel=enabled, wall_s=round(duration, 4),
+                           cpu_ms=round(cpu_ms, 2), tick_p50_ms=round(statistics.median(ticks), 3),
+                           tick_p95_ms=round(sorted(ticks)[109], 3),
+                           unique_samples=len(set(samples)), peak_arm_rad=round(peak, 3),
+                           events=events))
+        c.instruments.close()
+        print("QA pair", i, enabled, duration, cpu_ms, len(events), flush=True)
+    (folder / "panel.json").write_text(json.dumps(trials, indent=2), encoding="utf8")
+
+
+def run(Controller, step, folder):
+    from core.speech_robustness import decode, synthesise
+    from vosk import Model, SetLogLevel
+
+    os.environ.pop("TULPAR_VOSK_MODEL", None)
+    os.environ.pop("TULPAR_EVALUATION", None)
+    os.environ["TULPAR_AUTO_DEMO"] = "0"
+    with patch("__main__.warm_local_dialogue"), patch.object(Controller, "say"):
+        c = Controller()
+    try:
+        assert c.aktobe and not c.voice_input_active
+        SetLogLevel(-1)
+        path = Path(os.environ["QA_MODEL"])
+        model = Model(str(path))
+        voice, clips = synthesise(PHRASES)
+        turns = [decode("stop_assist", model, path, clips[q]) for q in PHRASES]
+        print("QA synthetic voice", voice, turns, flush=True)
+
+        def wait(count):
+            for _ in range(count):
+                tick(c, step)
+
+        def say(index):
+            # Input has already traversed the synthetic VAD/ASR chain. Wait for
+            # the same echo guard as in interactive operation, except for safety.
+            if index not in (3, 6):
+                for _ in range(400):
+                    if c.last_robot_speech_time is None or (
+                        c.robot.getTime() - c.last_robot_speech_time >
+                        c.robot_speech_suppression_duration_s + .12
+                    ):
+                        break
+                    tick(c, step)
+            assert len(turns[index]) == 1, index
+            c.transcripts.put(turns[index][0])
+
+        wait(24)
+        if os.environ["QA_SUITE"] == "panel":
+            paired(c, step, say, folder)
+        elif os.environ["QA_SUITE"] == "slide":
+            # This optional diagnostic contains only the virtual RGB frame.
+            request = c.room.request
+
+            def observe(text, frame=None, **kwargs):
+                if frame and os.getenv("QA_CAMERA") == "1":
+                    from core.classroom import encode_camera
+                    (folder / "synthetic-frame.png").write_bytes(encode_camera(*frame))
+                return request(text, frame, **kwargs)
+
+            c.room.request = observe
+            say(7)
+            wait(2)
+            assert c.room.proposed == ("go_screen", "inspect_slide") and not c.room.drive.key
+            say(8)
+            wait(2)
+            assert c.room.drive.key == "screen"
+            captured = False
+            for _ in range(1200):
+                tick(c, step)
+                if c.room.waiting_image:
+                    captured = True
+                if c.room.topic or (captured and not c.room.waiting_image):
+                    break
+            print("QA heading", c.room.topic, c.last_utterance, flush=True)
+            assert os.environ["QA_TITLE"].casefold() in c.room.topic.casefold()
+            assert abs(c.camera.getFov() - 1.95) < .001
+        else:
+            r = c.room
+            seat = r.drive.nodes["chair_1L_1"].getField("translation")
+            height = seat.getSFVec3f()[2]
+            seat.setSFVec3f([-1.3, -.39, height])
+            wait(35)
+            say(1)
+            wait(2)
+            assert r.mentioned == "chair_1L_1"
+            say(2)
+            wait(44)
+            assert r.drive.key == "chair_1L_1"
+            seat.setSFVec3f([-1.84, .1, height])
+            wait(18)
+            assert r.drive.replans >= 1
+            say(3)
+            wait(4)
+            assert not r.drive.key and r.saved
+            say(4)
+            wait(3)
+            assert r.drive.key == "chair_1L_1"
+            for _ in range(1100):
+                tick(c, step)
+                if c.action == "wave":
+                    break
+            assert r.last_place == "chair_1L_1" and c.action == "wave"
+            print("QA approach", r.last_place, c.gps.getValues(), flush=True)
+            wait(84)
+            say(5)
+            wait(2)
+            assert not r.drive.key and not r.proposed and "occupied" in c.last_utterance
+            say(2)
+            wait(3)
+            assert r.drive.key
+            say(6)
+            wait(3)
+            assert not r.drive.key and not r.queue
+        print("QA PASSED", flush=True)
+        c.robot.simulationQuit(0)
+    except BaseException:
+        import traceback
+        traceback.print_exc()
+        c.robot.simulationQuit(1)
+    finally:
+        c.instruments.close()
+        c.robot.step(step)
+
+
+def main(suite):
+    root = Path(__file__).resolve().parents[1]
+    model = Path(os.getenv("TULPAR_VOSK_MODEL") or root / "voice-models/vosk-model-small-en-us-0.15")
+    if not model.is_dir():
+        raise SystemExit("Set TULPAR_VOSK_MODEL to a local English Vosk model.")
+    folder = root / ".tmp" / ("check-" + suite + "-" + uuid4().hex[:7])
+    print(folder, flush=True)
+    for name in ("controllers", "core", "worlds", "protos", "scenarios"):
+        shutil.copytree(root / name, folder / name,
+                        ignore=shutil.ignore_patterns("__pycache__", "*.wbproj"))
+    controller = folder / "controllers/tulpar_controller/tulpar_controller.py"
+    shutil.copyfile(__file__, controller.with_name("classroom_checks.py"))
+    original = controller.read_text(encoding="utf8")
+    start = original.index('if __name__ == "__main__":')
+    controller.write_text(original[:start] + 'from classroom_checks import run\n'
+                          'run(TulparController, TIME_STEP, PROJECT_ROOT)\n', encoding="utf8")
+    if suite == "alternate":
+        screen = folder / "protos/AktobeScreen.proto"
+        screen.write_text(screen.read_text(encoding="utf8").replace("lecture.png", "notes.png"),
+                          encoding="utf8")
+    home = Path(os.environ.get("WEBOTS_HOME", r"C:\Program Files\Webots"))
+    env = dict(os.environ, QA_MODEL=str(model.resolve()), WEBOTS_HOME=str(home),
+               QA_TITLE="Circular orbits" if suite == "alternate" else "Gravitation",
+               QA_SUITE="slide" if suite == "alternate" else suite)
+    mode = "realtime" if suite != "seat" else "fast"
+    cmd = [str(home / "msys64/mingw64/bin/webots.exe"), "--minimize", "--batch",
+           "--mode=" + mode, "--port=1241", "--stdout", "--stderr",
+           str(folder / "worlds/tulpar_aktobe.wbt")]
+    result = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            encoding="utf8", errors="replace", timeout=240)
+    (folder / "checks.log").write_text(result.stdout, encoding="utf8")
+    print("\n".join(line for line in result.stdout.splitlines() if line.startswith("QA ")))
+    if result.returncode or "QA PASSED" not in result.stdout:
+        print(result.stdout[-1400:])
+        raise SystemExit("Check failed or missing completion marker.")
+
+
+if __name__ == "__main__":
+    import argparse
+    parser = argparse.ArgumentParser()
+    parser.add_argument("suite", choices=("panel", "seat", "slide", "alternate"))
+    main(parser.parse_args().suite)

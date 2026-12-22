@@ -23,8 +23,9 @@ with no scripted actions and the text overlay hidden.
 
 Ask “What are we studying today?” and wait for the question before answering
 “Yes please”. TULPAR approaches the screen, checks for a recent screen recognition,
-zooms the simulated camera from 1.95 to 1.40 radians, captures a frame and restores
-the field of view. Windows English OCR reads the heading. If it cannot read one,
+zooms the simulated camera from 1.95 to 1.68 radians, captures a frame and restores
+the field of view. Windows English OCR reads the heading. A failed reading gets one more pass
+on an enlarged, higher-contrast version of the same virtual frame. If it cannot read one,
 this task reports uncertainty. Reading errors are still possible.
 
 After a successful reading, try “Can you explain that?”. The local language model
@@ -41,6 +42,15 @@ TULPAR compares the mapped furniture coordinates with stable earlier positions.
 It records a displacement of at least 12 cm once the object settles for 0.5 s.
 The last 12 changes stay in memory for this session. The distance is the straight
 line between positions. Rotations alone and objects outside the registry are not tracked.
+
+The registered chairs can also be destinations. Try “Where is the nearest
+chair?”, “Go to it and wave”, or “Face the chair that just moved”. A chair
+keeps its identity during a pause, confirmation or replan. A reference to
+a moved chair needs a stable observation. The map gives no evidence of
+occupancy. If a chair is boxed in, TULPAR can stop without approaching it.
+For a combined task, try “Go to the chair that just moved and explain what
+today's lecture is about”. The proposed trip to the screen requires a yes.
+The explanation uses only the recognised heading.
 
 Press **J** inside Webots to open the instruments in the default browser.
 Drag the map to rotate it, select **Plan** for a top view and toggle **Lidar**
@@ -146,7 +156,9 @@ All meshes, materials and physics geometry load locally. Run
 `python tools/build_aktobe.py` to regenerate the world and its seven PROTOs.
 It adds the luminous start pad, ceiling light slots, cove strips, display halo
 and corner planters. Run `python tools/build_shells.py` to regenerate the TULPAR
-visual shells with the pearlescent, aurora-teal and solar-orange finish.
+matte shells, dark drive covers and amber wrist details. The same command
+updates the geometry profiles embedded in the instrument panel. Drag the
+robot to rotate the pose view, or double-click it to reset the view.
 For new textures, run `python tools/aktobe_materials.py` with NumPy and Pillow.
 Fonts are resolved from the local Arial and Times families or DejaVu.
 The classroom uses static collision geometry and the existing TULPAR model.

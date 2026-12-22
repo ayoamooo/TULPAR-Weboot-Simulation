@@ -38,6 +38,11 @@ from core.dialogue import (
 from core.room_memory import RoomMemory, place_name
 
 
+# At the normal stop the top of the screen is about 47 degrees above
+# the camera. Leave room for braking tolerance and the 4:3 sensor crop.
+SLIDE_FOV = 1.68
+
+
 def encode_camera(width, height, bgra):
     """Webots supplies BGRA. Encode an RGB PNG entirely in memory."""
     if not bgra or len(bgra) != width * height * 4:
@@ -58,6 +63,24 @@ def encode_camera(width, height, bgra):
         + chunk(b"IDAT", zlib.compress(lines, 2))
         + chunk(b"IEND", b"")
     )
+
+
+def enlarged_camera_frame(width, height, bgra):
+    """Second OCR pass for small text using only the current camera buffer."""
+    if width * height > 1024 * 768 or len(bgra) != width * height * 4:
+        return None
+    # Boost dark-on-light text without depending on an optional imaging library.
+    contrast = bytes(max(0, min(255, (k - 136) * 2 + 112)) for k in range(256))
+    expanded = bytearray(width * height * 16)
+    for y in range(height):
+        row = bgra[4*y*width:4*(y+1)*width].translate(contrast)
+        # Darkest colour channel preserves coloured ink on a bright slide.
+        ink = bytes(map(min, row[0::4], row[1::4], row[2::4]))
+        doubled = bytearray(width * 8)
+        for channel in range(3):
+            doubled[channel::8] = doubled[channel+4::8] = ink
+        expanded[16*y*width:16*(y+1)*width] = doubled * 2
+    return encode_camera(2*width, 2*height, expanded)
 
 
 def read_heading(png):
@@ -92,6 +115,7 @@ def heading_from_lines(lines):
             height.isdecimal()
             and int(height) >= 9
             and 3 <= len(words) <= 100
+            and not re.search(r"^[^a-zA-Z0-9]{2,}", words)
             and re.search(r"[a-zA-Z]{3}", words)
             and not re.search(r"(.)\1{4,}", words)
         ):
@@ -142,6 +166,8 @@ class Request:
         png = encode_camera(*self.frame)
         if self.slide:
             title = read_heading(png)
+            if not title and (large := enlarged_camera_frame(*self.frame)):
+                title = read_heading(large)
             if not title:
                 return Plan(
                     response="I can't read the slide title clearly. Please check the screen."
@@ -322,10 +348,15 @@ class Classroom:
         if job.slide:
             self.topic = plan.heading
             self.topic_until = c.robot.getTime() + 120.0
-            self.offer = bool(self.topic)
+            self.offer = bool(self.topic) and not self.queue
             self.expires = c.robot.getTime() + 25.0
             c.log("slide_read", "readable" if self.topic else "unclear")
+        if job.slide and self.topic and self.queue == ["explain_heading"]:
+            self.queue.clear()
+            self.request(self.question, explain=self.topic)
+            return
         if job.slide and not self.topic:
+            self.queue.clear()
             c.recover("unreadable", plan.response)
             c.log("classroom_model", "answered", image=job.frame is not None)
             return
@@ -595,7 +626,10 @@ class Classroom:
                 text, phrase = obj, obj
         plan = direct_plan(text, self.mentioned or self.drive.key or self.last_place)
         if plan:
-            self.accept(plan, text)
+            if plan.steps:
+                self.accept(plan, text)
+            else:
+                c.say(plan.response)
             return
         if question := clarification(text):
             self.cancel(remember=True)
@@ -675,7 +709,7 @@ class Classroom:
             if step == "inspect_slide":
                 self.topic = ""
                 self.normal_fov = c.camera.getFov()
-                c.camera.setFov(1.40)
+                c.camera.setFov(SLIDE_FOV)
             c.head_motion.aim = ((0.0, -0.18), now + 5.0)
             c.head_motion.gesture = None
             self.wait_until = now + (1.25 if step == "inspect_slide" else 0.85)
