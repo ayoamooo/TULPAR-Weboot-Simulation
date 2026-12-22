@@ -102,6 +102,27 @@ def proposal(*steps):
 
 
 class PlanningTests(unittest.TestCase):
+    @patch("core.classroom_plan.request_structured")
+    def test_inspection_only_allows_verified_action_types(self, model):
+        model.return_value = json.dumps(dict(target="shelf", intent="inspect_and_return"))
+        request = "Please go to the books and inspect then come back"
+        plan = infer_plan(request, (), "")
+        self.assertTrue(plan.confirm)
+        self.assertEqual(plan.steps, ("go_shelf", "observe", "return_origin", "report_observation"))
+        for phrase in ("Go to the board and inspect then return",
+                       "Go to the shelf or board, inspect and return",
+                       "Go to the books but never look and come back",
+                       "Go to the bookcase, inspect and return to the door",
+                       "Go to the second desk, inspect it and return"):
+            self.assertFalse(infer_plan(phrase, (), "").steps)
+        model.return_value = json.dumps(dict(target="origin", intent="inspect_and_return"))
+        self.assertFalse(infer_plan(request, (), "").steps)
+        model.return_value = json.dumps(dict(target="shelf", intent="other"))
+        self.assertFalse(infer_plan(request, (), "").steps)
+        model.return_value = json.dumps(dict(target="board", intent="inspect_and_return", x=3))
+        with self.assertRaises(DialogueError):
+            infer_plan(request, (), "")
+
     def test_order_and_context(self):
         self.assertEqual(
             direct_plan("Could you go to the second desk by the window and then nod?").steps,
@@ -218,6 +239,153 @@ class TaskTests(unittest.TestCase):
         c.range_sensor.getValue.return_value = 1.5
         c.robot.getDevice.return_value.getRangeImage.return_value = [math.inf] * 181
         self.room = Classroom(c)
+
+    def propose_trip(self):
+        r, c = self.room, self.c
+        r.handle("Drive to the books and inspect then come back")
+        job = c.dialogue_requests.get_nowait()
+        with patch("core.classroom_plan.request_structured", return_value=json.dumps(
+                dict(target="shelf", intent="inspect_and_return"))):
+            r.receive(job, job.run())
+        self.assertTrue(r.proposed)
+        self.assertIsNone(r.drive.key)
+        self.assertIsNone(r.inspection)
+
+    def arrive_for_view(self):
+        r, c = self.room, self.c
+        self.propose_trip()
+        c.gps.getValues.return_value = (-1.1, .05, 0)
+        c.imu.getRollPitchYaw.return_value = (0, 0, 1.2)
+        r.handle("yes")
+        self.assertEqual(r.drive.key, "shelf")
+        c.gps.getValues.return_value = (*r.drive.places["shelf"].stand, 0)
+        with patch.object(r.drive, "step", return_value="arrived"):
+            r.update()
+        c.robot.getTime.return_value = 2
+        r.update()
+        self.assertEqual(r.current, "observe")
+        c.robot.getTime.return_value = 3.4
+        c.latest_recognition = {"scene-shelf": (3, 3)}
+        c.last_recognition_time = 3
+        c.camera.getWidth.return_value = c.camera.getHeight.return_value = 1
+        c.camera.getImage.return_value = bytes(4)
+
+    def test_inspection_uses_confirmation_pose_and_delays_report(self):
+        r, c = self.room, self.c
+        self.arrive_for_view()
+        r.update()
+        job = c.dialogue_requests.get_nowait()
+        description = "A red panel is visible."
+        with patch("core.classroom.generate_local_vision_summary", return_value=description) as vision:
+            r.receive(job, job.run())
+        self.assertNotIn("come back", vision.call_args.args[1])
+        self.assertFalse(c.dialogue_history)
+        self.assertNotIn(description, str(c.say.call_args_list))
+        c.robot.getTime.return_value = 5
+        r.update()
+        self.assertEqual(r.drive.key, "origin")
+        r.handle("pause")
+        self.assertFalse(r.drive.key)
+        c.gps.getValues.return_value = (-3.9, 0, 0)
+        r.handle("resume")
+        start = r.drive.places["origin"]
+        self.assertEqual(start.stand, (-1.1, .05))
+        self.assertAlmostEqual(start.face[1], .05 + math.sin(1.2))
+        r.drive.rects = {}
+        self.assertTrue(r.drive.refresh())
+        self.assertEqual(r.drive.places["origin"], start)
+        self.assertEqual(r.drive.reroute(c, (-3.9, 0)), "running")
+        self.assertEqual(r.drive.route[-1], start.stand)
+        with patch.object(r.drive, "step", return_value="arrived"):
+            r.update()
+        self.assertNotIn("origin", r.drive.places)
+        c.robot.getTime.return_value = 6
+        r.update()
+        self.assertIn(description, c.say.call_args.args[0])
+        self.assertIsNone(r.inspection)
+        r.handle("what did you see there")
+        self.assertIn("seconds ago", c.say.call_args.args[0])
+        c.describe_scene.return_value = "test room"
+        for q in ("Could you remind me of your findings on the last visit?",
+                  "What did your camera pick up earlier?", "What did you find on the shelf last time?"):
+            r.handle(q)
+            self.assertIn(description, c.say.call_args.args[0])
+            self.assertTrue(c.dialogue_requests.empty())
+        r.handle("Summarise your latest discoveries")
+        recall = c.dialogue_requests.get_nowait()
+        self.assertIn("recall_observation", recall.state)
+        self.assertNotIn(description, recall.state)
+        self.assertNotIn(description, str(recall.history))
+        r.receive(recall, validated_proposal(recall.text, proposal("recall_observation")))
+        self.assertIn(description, c.say.call_args.args[0])
+        self.assertFalse(r.drive.key)
+        self.assertFalse(validated_proposal(recall.text, proposal("recall_observation", "go_door")).steps)
+        c.robot.getTime.return_value = 190
+        r.handle("what did you see there")
+        self.assertNotIn(description, c.say.call_args.args[0])
+
+    def test_new_obstacle_can_block_departure_and_does_not_trigger_report(self):
+        r, c = self.room, self.c
+        self.arrive_for_view()
+        r.update()
+        r.receive(c.dialogue_requests.get_nowait(), Plan(response="I saw a book."))
+        node = r.drive.nodes["chair_1L_1"]
+        node.getPosition.return_value = (*r.inspection.departure.stand, 0)
+        c.robot.getTime.return_value = 5
+        r.update()
+        c.stop.assert_called_with("classroom_blocked", announce=False)
+        self.assertFalse(r.drive.route)
+        self.assertFalse(r.last_inspection)
+        self.assertNotIn("I saw a book.", str(c.say.call_args_list))
+
+    def test_furniture_change_query_precedes_visual_recall(self):
+        self.move_chair()
+        self.room.handle("Did you notice any changes?")
+        self.assertIn("moved", self.c.say.call_args.args[0])
+        self.assertTrue(self.c.dialogue_requests.empty())
+
+    def test_inspection_decline_and_tabletop_lock(self):
+        self.propose_trip()
+        self.room.handle("no")
+        self.assertFalse(self.room.proposed)
+        self.assertFalse(self.room.drive.key)
+        self.propose_trip()
+        self.c.mode = "tabletop"
+        self.room.handle("yes")
+        self.assertFalse(self.room.drive.key)
+        self.assertIn("locked", self.c.say.call_args.args[0])
+
+    def test_missing_or_old_view_never_triggers_a_return(self):
+        self.arrive_for_view()
+        self.c.last_recognition_time = 1.99
+        self.room.update()
+        self.c.stop.assert_called_with("classroom_unseen", announce=False)
+        self.assertTrue(self.c.dialogue_requests.empty())
+
+    def test_camera_reply_cannot_issue_a_command(self):
+        r, c = self.room, self.c
+        self.arrive_for_view()
+        r.update()
+        job = c.dialogue_requests.get_nowait()
+        r.receive(job, Plan(("go_door",), "go now"))
+        self.assertFalse(r.drive.key)
+        c.stop.assert_called_with("classroom_vision", announce=False)
+        c.dialogue_epoch += 1
+        r.cancel()
+        r.receive(job, Plan(response="Stale image."))
+        self.assertFalse(r.queue)
+        self.assertIsNone(r.last_inspection)
+
+    def test_trip_confirmation_expires_and_invalid_pose_stops(self):
+        self.propose_trip()
+        self.c.robot.getTime.return_value = 22
+        self.room.handle("yes")
+        self.assertIsNone(self.room.drive.key)
+        self.propose_trip()
+        self.c.imu.getRollPitchYaw.return_value = (0, 0, math.nan)
+        self.room.handle("yes")
+        self.c.stop.assert_called_with("classroom_sensor_fault", announce=False)
+        self.assertIsNone(self.room.drive.key)
 
     def test_select_place_without_desk_follow_up(self):
         for request, reply, key in (

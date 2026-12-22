@@ -9,6 +9,8 @@ from core.classroom_map import LABELS, Point
 
 
 def place_name(key):
+    if key == "origin":
+        return "departure point"
     if key.startswith("chair_"):
         return "chair from the " + LABELS[key.split("_")[1]]
     return LABELS[key]

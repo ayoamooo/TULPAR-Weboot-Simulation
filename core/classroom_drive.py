@@ -21,15 +21,23 @@ class ClassroomDrive:
             return False
         self.rects = rects
         self.places = landmarks(rects)
+        if self.key == "origin":
+            self.places["origin"] = self.departure
         return True
 
     def cancel(self):
         self.route.clear()
+        self.places.pop("origin", None)
+        self.departure = None
         self.key = None
 
-    def start(self, c, key, *, face_only=False):
+    def start(self, c, key, *, face_only=False, departure=None):
         self.refresh()
         self.cancel()
+        if key == "origin":
+            if departure is None:
+                return False
+            self.departure = self.places[key] = departure
         self.key = key
         self.face_only = face_only
         self.extra = []
@@ -44,6 +52,7 @@ class ClassroomDrive:
     def plan(self, c, xy):
         c.tracks(0, 0)
         self.route = []
+        self.straight_finish = False
         if not all(math.isfinite(v) for v in xy):
             return False
         grid = None if self.face_only else Grid([*self.rects.values(), *self.extra])
@@ -55,7 +64,18 @@ class ClassroomDrive:
         elif self.key not in self.places:
             return False
         elif grid:
-            self.route = grid.route(xy, self.places[self.key].stand)
+            place = self.places[self.key]
+            if self.key == "origin":
+                # A skid-steer pivot at the goal can displace the chassis.
+                # Prefer a short straight final approach in the saved heading.
+                approach = tuple(s - .95 * (f - s) for s, f in zip(place.stand, place.face))
+                if math.dist(xy, place.stand) > 1.0 and grid.clear(approach, place.stand):
+                    path = grid.route(xy, approach)
+                    if path:
+                        self.straight_finish = True
+                        self.route = [*path, place.stand]
+            if not self.route:
+                self.route = grid.route(xy, place.stand)
         self.best = math.inf
         self.progress_at = c.robot.getTime()
         self.settled = 0
@@ -97,17 +117,33 @@ class ClassroomDrive:
                 return self.reroute(c, xy)
 
         place = self.places[self.key]
-        while self.route and math.dist(xy, self.route[0]) < 0.045:
+        returning = self.key == "origin"
+        while self.route:
+            tolerance = 0.03 if returning and len(self.route) == 1 else 0.045
+            if math.dist(xy, self.route[0]) >= tolerance:
+                break
             self.route.pop(0)
             self.best = math.inf
             self.progress_at = now
         waypoint = self.route[0] if self.route else place.face
-        left, right, error = steering(xy, yaw, waypoint)
+        if returning and not self.route:
+            # Track the original heading independently of residual position error.
+            waypoint = tuple(p + f - s for p, f, s in zip(xy, place.face, place.stand))
+        aim = waypoint
+        if self.straight_finish and len(self.route) == 1:
+            # The forward axle is 13 cm ahead of GPS. Track its goal so that
+            # small cross-track errors do not trigger a pivot over the GPS fix.
+            ahead = sum((s - p) * (f - s) for p, s, f in zip(xy, place.stand, place.face))
+            if ahead > 0.015:
+                aim = tuple(s + .13 * (f - s) for s, f in zip(place.stand, place.face))
+        left, right, error = steering(xy, yaw, aim)
         c.target = waypoint
         if not self.route:
             if abs(error) < 0.045:
                 c.tracks(0, 0)
                 self.settled += 1
+                if self.settled >= 4 and returning and math.dist(xy, place.stand) > 0.055:
+                    return self.reroute(c, xy)
                 return "arrived" if self.settled >= 4 else "running"
             self.settled = 0
             c.tracks(

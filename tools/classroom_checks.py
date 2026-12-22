@@ -6,6 +6,7 @@ isolated copy of the scene, a fresh controller and no microphone model path.
 from __future__ import annotations
 
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -20,6 +21,8 @@ PHRASES = (
     "wave", "did anybody rearrange the furniture", "go to the chair that just moved and wave",
     "pause", "resume", "go to the nearest empty seat", "stop",
     "could you find out what today's session is about", "yes",
+    "go to the bookshelf and look at it then come back and tell me what you saw",
+    "what did you see there",
 )
 CONDITIONS = (False, True, True, False, False, True)
 
@@ -92,6 +95,61 @@ def paired(c, step, say, folder):
     (folder / "panel.json").write_text(json.dumps(trials, indent=2), encoding="utf8")
 
 
+def roundtrip(c, step, say, folder):
+    room = c.room
+    # Start away from spawn, facing a different direction.
+    room.handle("go to the centre and face the board")
+    for _ in range(850):
+        tick(c, step)
+        if not room.current and not room.queue:
+            break
+    assert room.last_place == "board"
+    origin = tuple(c.gps.getValues()[:2])
+    yaw = c.imu.getRollPitchYaw()[2]
+    assert abs(origin[0] + 1.2) < .15
+    request = room.request
+
+    def capture(text, frame=None, **kwargs):
+        if frame:
+            print("QA view", c.latest_recognition, flush=True)
+            if os.getenv("QA_CAMERA") == "1":
+                from core.classroom import encode_camera
+                (folder / "synthetic-frame.png").write_bytes(encode_camera(*frame))
+        return request(text, frame, **kwargs)
+
+    room.request = capture
+    say(9)
+    for _ in range(4000):
+        tick(c, step)
+        assert not room.drive.key
+        if c.dialogue_pending_epoch is None:
+            break
+    print("QA proposed", room.proposed, c.last_utterance, flush=True)
+    assert room.proposed == ("go_shelf", "observe", "return_origin", "report_observation")
+    say(8)
+    trace = []
+    for _ in range(12500):
+        tick(c, step)
+        if room.current and (not trace or trace[-1] != room.current):
+            trace.append(room.current)
+            print("QA step", room.current, c.gps.getValues(), c.latest_recognition, flush=True)
+        if not room.current and not room.queue:
+            break
+    print("QA report", c.last_utterance, flush=True)
+    assert trace == ["go_shelf", "observe", "return_origin"]
+    assert room.last_inspection and room.last_inspection.description in c.last_utterance
+    error = math.dist(origin, c.gps.getValues()[:2])
+    angle = abs(math.remainder(c.imu.getRollPitchYaw()[2] - yaw, math.tau))
+    print("QA return error", error, "metres", math.degrees(angle), "degrees", flush=True)
+    assert error < .06 and angle < .1
+    say(10)
+    for _ in range(4):
+        tick(c, step)
+    print("QA recall", c.last_utterance, flush=True)
+    assert "seconds ago" in c.last_utterance and room.last_inspection.description in c.last_utterance
+    assert not room.drive.key and not c.dialogue_pending_epoch
+
+
 def run(Controller, step, folder):
     from core.speech_robustness import decode, synthesise
     from vosk import Model, SetLogLevel
@@ -118,18 +176,22 @@ def run(Controller, step, folder):
             # Input has already traversed the synthetic VAD/ASR chain. Wait for
             # the same echo guard as in interactive operation, except for safety.
             if index not in (3, 6):
-                for _ in range(400):
+                for _ in range(1800):
                     if c.last_robot_speech_time is None or (
                         c.robot.getTime() - c.last_robot_speech_time >
                         c.robot_speech_suppression_duration_s + .12
                     ):
                         break
                     tick(c, step)
+                else:
+                    raise AssertionError("Speech echo guard did not clear")
             assert len(turns[index]) == 1, index
             c.transcripts.put(turns[index][0])
 
         wait(24)
-        if os.environ["QA_SUITE"] == "panel":
+        if os.environ["QA_SUITE"] == "roundtrip":
+            roundtrip(c, step, say, folder)
+        elif os.environ["QA_SUITE"] == "panel":
             paired(c, step, say, folder)
         elif os.environ["QA_SUITE"] == "slide":
             # This optional diagnostic contains only the virtual RGB frame.
@@ -230,7 +292,7 @@ def main(suite):
     env = dict(os.environ, QA_MODEL=str(model.resolve()), WEBOTS_HOME=str(home),
                QA_TITLE="Circular orbits" if suite == "alternate" else "Gravitation",
                QA_SUITE="slide" if suite == "alternate" else suite)
-    mode = "realtime" if suite != "seat" else "fast"
+    mode = "realtime" if suite not in {"seat", "roundtrip"} else "fast"
     cmd = [str(home / "msys64/mingw64/bin/webots.exe"), "--minimize", "--batch",
            "--mode=" + mode, "--port=1241", "--stdout", "--stderr",
            str(folder / "worlds/tulpar_aktobe.wbt")]
@@ -246,5 +308,5 @@ def main(suite):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("suite", choices=("panel", "seat", "slide", "alternate"))
+    parser.add_argument("suite", choices=("panel", "seat", "slide", "alternate", "roundtrip"))
     main(parser.parse_args().suite)

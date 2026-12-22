@@ -119,6 +119,31 @@ The heading reader uses English Windows OCR on a PNG held in memory. If no
 heading is legible, the optional Ollama vision model can attempt a description.
 OCR and model outputs can be wrong. Neither output is treated as a command.
 
+## Inspecting an object and returning
+
+Try “Go to the bookshelf and look at it, then come back and tell me what you saw.”
+Wait for the proposed route and answer “Yes”. TULPAR saves its current GPS
+position and heading at confirmation. The bookshelf, teacher’s desk, screen and
+board have distinct recognition labels in this world. Other destinations are
+available for navigation but lack that independent check for an inspection.
+
+The controller waits for a recent target recognition after aiming, then asks
+the local vision model to describe a single RGB frame. A missing target, failed
+model request or blocked path stops the task. The return leg uses the current
+map and live obstacle checks. A short straight approach helps the tracks settle
+in the original orientation. “Hold on” and “Resume” preserve the departure pose
+and any completed observation. “Stop” discards the unfinished trip.
+
+After the report, ask “What did you see there?” The latest description stays in
+session memory for three minutes of simulation time after delivery. Recall gives
+the age of the frame. The visual model can misidentify objects. Its answer is
+never interpreted as a movement command or added to planning history.
+
+To exercise the complete path on Windows with local Qwen3, Qwen2.5-VL and Vosk
+installed, run `python -B tools/classroom_checks.py roundtrip`. This launches
+an isolated copy of Webots with synthetic speech and the microphone disabled.
+Set `QA_CAMERA=1` only to inspect the test frame.
+
 ## Navigation
 
 The room has 17 named destinations. Rows 1 to 4 run from the screen towards

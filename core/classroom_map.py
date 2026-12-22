@@ -109,7 +109,9 @@ def landmarks(rects):
         "screen": (-1.82, 0.0),
         "board": (-1.41, -0.18),
         "desk": (-1.03, 1.1),
-        "shelf": (0.31, 1.32),
+        # The open face points along +X. The rear aisle only reveals a
+        # solid end panel. Approach along the door-side aisle instead.
+        "shelf": (1.47, -0.078),
     }
     for key, r in rects.items():
         if key not in LABELS:
