@@ -343,7 +343,7 @@ def generate_local_interaction(transcript: str, history=(), *, scene_state=None,
     return InteractionResponse(reply.response, reply.emotion, "conversation", None)
 
 
-def request_structured(messages, schema, *, limit=128):
+def request_structured(messages, schema, *, limit=128, temperature=None):
     """Constrain model output on either supported loopback backend."""
     backend = os.environ.get("TULPAR_LLM_BACKEND", "ollama").strip().lower()
     if backend in {"llama.cpp", "llamacpp", "llama-server"}:
@@ -357,7 +357,7 @@ def request_structured(messages, schema, *, limit=128):
                 "type": "json_schema",
                 "json_schema": {"name": "tulpar_reply", "strict": True, "schema": schema},
             },
-            "temperature": 0.2,
+            "temperature": 0.2 if temperature is None else temperature,
             "max_tokens": limit,
         }
         url = f"{endpoint}/v1/chat/completions"
@@ -371,7 +371,8 @@ def request_structured(messages, schema, *, limit=128):
             "format": schema,
             "think": False,
             "keep_alive": "5m",
-            "options": {"temperature": 0.1, "num_ctx": 2048, "num_predict": limit},
+            "options": {"temperature": 0.1 if temperature is None else temperature,
+                        "num_ctx": 2048, "num_predict": limit},
         }
         url = f"{endpoint}/api/chat"
     else:

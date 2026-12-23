@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from queue import Full
 
+from core.command_policy import AFFIRMATIONS, RESUMPTIONS
 from core.classroom_drive import ClassroomDrive
 from core.classroom_map import Place, relative_positions
 from core.classroom_plan import (
@@ -170,6 +171,8 @@ class Request:
     slide: bool = False
     explain: str = ""
     observing: str = ""
+    alternative: str = ""
+    referent: str | None = None
 
     def run(self):
         if self.explain:
@@ -198,7 +201,8 @@ class Request:
                 raise DialogueError("Invalid explanation") from exc
             return Plan(response=" ".join(reply.split()), emotion="happy")
         if self.frame is None:
-            return infer_plan(self.text, self.history, self.state)
+            return infer_plan(self.text, self.history, self.state, alternative=self.alternative,
+                              referent=self.referent)
         png = encode_camera(*self.frame)
         if self.observing:
             question = (
@@ -305,6 +309,37 @@ class Classroom:
         return key
 
     def map_answer(self, skill, text=""):
+        c = self.c
+        if skill.startswith("locate_"):
+            self.describe_position(skill.removeprefix("locate_"))
+            return
+        if skill == "route_progress":
+            if self.drive.key and self.drive.route:
+                points = [tuple(c.gps.getValues()[:2]), *self.drive.route]
+                remaining = sum(math.dist(a, b) for a, b in zip(points, points[1:]))
+                c.say(f"About {remaining:.1f} metres left to the {place_name(self.drive.key)}."
+                      if math.isfinite(remaining) else "I can't check my position right now.")
+            elif self.drive.key:
+                c.say("I'm lining up with the " + place_name(self.drive.key) + ".")
+            elif self.saved:
+                c.say("The task is paused.")
+            else:
+                c.say("I don't have an active route.")
+            return
+        if skill == "last_destination":
+            c.say(
+                "My last destination was the " + place_name(self.last_place) + "."
+                if self.last_place
+                else "I haven't reached a destination yet."
+            )
+            return
+        if skill == "capabilities":
+            c.say("I can navigate the room, inspect objects and report back, read the slide, "
+                  "locate furniture, and express myself with gestures.")
+            return
+        if skill in {"current_view", "status"}:
+            c.say(c.describe_scene("visible_objects" if skill == "current_view" else "status"))
+            return
         if skill == "recall_observation":
             self.recall_inspection(self.c.robot.getTime(), clean(text))
             return
@@ -331,6 +366,9 @@ class Classroom:
         key = destination(query[1], self.mentioned or self.drive.key or self.last_place)
         if not key:
             return False
+        return self.describe_position(key)
+
+    def describe_position(self, key):
         key = self.resolve(key)
         if not key:
             self.c.say("I don't have a stable position for that object yet.")
@@ -345,10 +383,12 @@ class Classroom:
         self.mentioned = key
         return True
 
-    def request(self, text, frame=None, *, explain=""):
+    def request(self, text, frame=None, *, explain="", alternative=""):
         c = self.c
         c.cancel_pending_dialogue()
         state = c.describe_scene("status") + " " + c.describe_scene("visible_objects")
+        if self.mentioned:
+            state += " Current referent: " + place_name(self.mentioned) + "."
         if self.last_place:
             state += " Last destination: " + place_name(self.last_place) + "."
         if frame is None:
@@ -371,6 +411,8 @@ class Classroom:
             frame,
             slide=self.current == "inspect_slide" and frame is not None,
             explain=explain,
+            alternative=alternative,
+            referent=self.mentioned or self.drive.key or self.last_place,
             observing=self.inspection.target if frame and self.current == "observe" else "",
         )
         try:
@@ -402,9 +444,19 @@ class Classroom:
                 c.log("classroom_model", "observed", image=True)
                 return
         if not plan:
+            # During a local model outage an unambiguous complete instruction
+            # can still be offered for confirmation. Never execute a partial parse.
+            if not job.frame and not job.explain:
+                fallback = direct_plan(job.text)
+                if fallback and fallback.steps:
+                    self.accept(Plan(fallback.steps, confirm=True), job.text)
+                    return
             c.recover("unclear", "I couldn't interpret that locally. Try naming the place or gesture.")
             return
         if plan.steps:
+            # A map change or arrival during inference must not redirect "it".
+            if job.referent and any(s.endswith("_focus") for s in plan.steps):
+                self.mentioned = job.referent
             self.accept(plan, job.text)
             return
         if job.slide:
@@ -486,38 +538,35 @@ class Classroom:
         c.log("classroom_plan", "accepted", steps=self.queue.copy())
         self.advance()
 
-    def handle(self, text):
+    def handle(self, text, *, alternative="", semantic=False):
         c = self.c
         phrase, now = clean(text), c.robot.getTime()
         if not phrase:
             c.say("Yes?")
             return
+        if re.search(r'["“”‘]|(?:^|\s)\'', text):
+            self.proposed = ()
+            self.clarify = ""
+            self.clarify_tail = ()
+            self.request(text)
+            return
+        affirmative = phrase in AFFIRMATIONS
+        declined = phrase in {"no", "no thanks", "no thank you", "never mind", "cancel"}
         offered = self.offer and now <= self.expires
         self.offer = False
-        if offered and phrase in {"no", "no thanks", "no thank you"}:
+        if offered and declined:
             c.say("Okay.")
             return
-        if (offered and phrase in {"yes", "yes please", "sure", "go ahead", "please do"}) or (
-            self.topic
-            and phrase
-            in {
-                "explain it",
-                "explain that",
-                "tell me more",
-                "what does that mean",
-                "can you explain that",
-                "explain the topic",
-                "can you explain the topic",
-                "could you explain the topic",
-                "give me an example",
-            }
-        ):
+        if (offered and affirmative) or (self.topic and re.fullmatch(
+            r"(?:(?:can|could|would) you )?(?:explain (?:it|that|the topic)|tell me more|"
+            r"what does that mean|give me an example)", phrase
+        )):
             if now > self.topic_until:
                 c.say("That reading is old. Please ask me to check the slide again.")
                 return
             self.request(text, explain=self.topic)
             return
-        if self.clarify and phrase in {"no", "no thanks", "never mind", "cancel"}:
+        if self.clarify and declined:
             self.clarify = ""
             self.clarify_tail = ()
             c.say("Okay, cancelled.")
@@ -530,38 +579,28 @@ class Classroom:
             else:
                 c.say("Could you repeat that in a full sentence?")
             return
-        if not self.proposed and phrase in (
-            "yes",
-            "yes please",
-            "confirm",
-            "do it",
-            "go ahead",
-            "no",
-        ):
-            c.say("There is no pending request.")
-            return
         if self.proposed and now > self.expires:
             self.proposed = ()
-            if phrase in ("yes", "yes please", "do it", "confirm", "go ahead"):
+            if affirmative:
                 c.say("That request has expired. Please tell me the destination again.")
                 return
-        if self.proposed:
-            if phrase in (
-                "yes",
-                "yes please",
-                "correct",
-                "sure",
-                "do it",
-                "go ahead",
-                "that's right",
-                "confirm",
-            ):
+        if affirmative:
+            if self.proposed:
                 self.accept(Plan(self.proposed), self.question)
-                return
-            if phrase in ("no", "no thanks", "never mind", "no thank you"):
-                self.proposed = ()
-                c.say("Okay, cancelled.")
-                return
+            else:
+                c.say("There is no pending request.")
+            return
+        if self.proposed and declined:
+            self.proposed = ()
+            c.say("Okay, cancelled.")
+            return
+        if declined and c.dialogue_pending_epoch is not None:
+            self.cancel(remember=True)
+            c.say("Cancelled.", utterance_type="safety")
+            return
+        if phrase == "no":
+            c.say("There is no pending request.")
+            return
         self.proposed = ()
         if self.clarify and now <= self.expires and not NEGATIVE.search(phrase):
             reply = re.sub(r"^(?:actually |no |i meant |i mean )", "", phrase)
@@ -582,7 +621,7 @@ class Classroom:
                     )
                     return
             if key:
-                self.accept(Plan(("go_" + key, *self.clarify_tail)), text)
+                self.accept(Plan(("go_" + key, *self.clarify_tail), confirm=semantic), text)
                 return
         self.clarify = ""
         self.clarify_tail = ()
@@ -605,15 +644,7 @@ class Classroom:
             self.cancel(remember=True)
             c.say("Paused.", utterance_type="safety")
             return
-        if phrase in (
-            "resume",
-            "continue",
-            "continue the previous task",
-            "continue what you were doing before",
-            "finish the previous task",
-            "resume the previous task",
-            "carry on",
-        ):
+        if phrase in RESUMPTIONS:
             if self.saved:
                 plan, original, inspection = self.saved
                 self.saved = None
@@ -621,35 +652,12 @@ class Classroom:
             else:
                 c.say("I don't have a suspended task.")
             return
-        if phrase in {"how much further", "how much farther", "how far is it now",
-                      "how far left", "how far to go", "are we there yet", "how far away are we"}:
-            if self.drive.key and self.drive.route:
-                points = [tuple(c.gps.getValues()[:2]), *self.drive.route]
-                remaining = sum(math.dist(a, b) for a, b in zip(points, points[1:]))
-                c.say(f"About {remaining:.1f} metres left to the {place_name(self.drive.key)}."
-                      if math.isfinite(remaining) else "I can't check my position right now.")
-            elif self.drive.key:
-                c.say("I'm lining up with the " + place_name(self.drive.key) + ".")
-            elif self.saved:
-                c.say("The task is paused.")
-            else:
-                c.say("I don't have an active route.")
-            return
-        if phrase in ("where were you", "where did you go", "where did you go last"):
-            c.say(
-                "My last destination was the " + place_name(self.last_place) + "."
-                if self.last_place
-                else "I haven't reached a destination yet."
-            )
+        if re.fullmatch(r"(?:how (?:much (?:further|farther)|far (?:is it now|left|to go|away are we))|are we there yet)", phrase):
+            self.map_answer("route_progress")
             return
         if identity := model_identity(phrase):
             c.cancel_pending_dialogue()
             c.say(identity)
-            return
-        if phrase in ("what can you do", "where can you go"):
-            c.say(
-                "I can find chairs, desks, the screen, board, windows, door and bookshelf. I can also look around, read the camera view and wave."
-            )
             return
         if re.search(r"\b(?:empty|free|vacant|occupied|available|unoccupied)\b", phrase) and re.search(
             r"\b(?:chairs?|seats?|desks?|tables?)\b", phrase
@@ -692,10 +700,10 @@ class Classroom:
             previous = self.mentioned or self.drive.key or self.last_place
             plan = direct_plan(obj, previous)
             if plan and plan.steps:
-                self.accept(plan, text)
+                self.accept(Plan(plan.steps, confirm=semantic or plan.confirm), text)
                 return
             if key := destination(obj, self.drive.key or self.last_place):
-                self.accept(Plan(("go_" + key,)), text)
+                self.accept(Plan(("go_" + key,), confirm=semantic), text)
                 return
             # An unresolved correction must not let the previous route continue.
             if re.search(r"\b(?:tables?|desks?)\b", obj):
@@ -710,13 +718,20 @@ class Classroom:
                 self.cancel(remember=True)
                 text, phrase = obj, obj
         plan = direct_plan(text, self.mentioned or self.drive.key or self.last_place)
+        # Keep exact, short controls and local context resolution immediate.
+        # For complete speech turns, interpret the whole request as one proposal.
+        if (semantic and plan and len(phrase.split()) > 3 and not plan.confirm
+                and direct_plan(text) == plan):
+            plan = None
         if plan:
             if plan.steps:
+                if semantic and len(phrase.split()) > 3:
+                    plan = Plan(plan.steps, confirm=True)
                 self.accept(plan, text)
             else:
                 c.say(plan.response)
             return
-        if question := clarification(text):
+        if question := clarification(text, self.mentioned or self.drive.key or self.last_place):
             self.cancel(remember=True)
             # Keep only validated gestures after an ambiguous destination.
             parts = re.split(r" (?:and then|and|then|after that) ", phrase, maxsplit=1)
@@ -744,8 +759,10 @@ class Classroom:
             or self.waiting_image
             or phrase.startswith("actually ")
         ):
+            referent = self.mentioned or self.drive.key or self.last_place
             self.cancel(remember=True)
-        self.request(text)
+            self.mentioned = referent
+        self.request(text, alternative=alternative)
 
     def recall_inspection(self, now, phrase):
         targets = recall_selection(phrase)

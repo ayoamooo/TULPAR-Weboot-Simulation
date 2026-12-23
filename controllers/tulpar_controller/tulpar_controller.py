@@ -28,6 +28,7 @@ from core.diagnostics import format_status_event
 from core.classroom import Classroom, Request as ClassroomRequest
 from core.room_memory import place_name
 from core.classroom_plan import cancels_travel
+from core.free_speech import SpeechTurn
 from core.dialogue import (
     DialogueError,
     generate_local_interaction,
@@ -268,6 +269,8 @@ class TulparController:
                     model_path,
                     self.transcripts.put,
                     self.voice_errors.put,
+                    free_speech_root=(PROJECT_ROOT if self.aktobe and
+                                      os.getenv("TULPAR_ASR", "auto") != "vosk" else None),
                     stop_assist=self.aktobe and os.environ.get("TULPAR_STOP_ASSIST", "1") != "0",
                     on_utterance_quality=lambda confidence, accepted: self.voice_quality.put(
                         (confidence, accepted)
@@ -393,7 +396,8 @@ class TulparController:
                 transcript = self.transcripts.get_nowait()
             except Empty:
                 break
-            self.last_heard_text = " ".join(transcript.split())
+            heard = transcript.text if isinstance(transcript, SpeechTurn) else transcript
+            self.last_heard_text = " ".join(heard.split())
             self.last_heard_time = self.robot.getTime()
             self.dispatch_spoken_text(transcript)
 
@@ -682,6 +686,8 @@ class TulparController:
             motor.setVelocity(right)
 
     def stop(self, reason="command", *, announce=True):
+        if getattr(self, "voice_listener", None):
+            self.voice_listener.interrupt()
         if self.aktobe:
             self.room.reset()
             self.room.saved = None
@@ -1326,8 +1332,11 @@ class TulparController:
             duration_s=float(row["duration_s"]),
         )
 
-    def dispatch_spoken_text(self, text, *, keyboard=False):
+    def dispatch_spoken_text(self, text, *, keyboard=False, shortcut=False):
         """Handle Stop directly; route other speech through policy and local intent."""
+        turn = text if isinstance(text, SpeechTurn) else None
+        if turn:
+            text = turn.text
         addressed_text = strip_conversation_wake_word(text)
         command_text = addressed_text if addressed_text is not None else text
         raw_decision = parse_spoken_command(text)
@@ -1382,7 +1391,10 @@ class TulparController:
             "stop", "mode_floor", "mode_tabletop", "emergency_on", "emergency_off",
             "status", "visible_objects", "approach_operator",
         }:
-            self.room.handle("wave" if decision.action == "greet" else command_text)
+            if decision.action == "greet" and not command_text:
+                command_text = "wave"
+            self.room.handle(command_text, alternative=turn.alternative if turn else "",
+                             semantic=bool(turn) or (keyboard and not shortcut))
             return
         if decision.action.startswith("look_") or decision.action in {"nod", "shake"}:
             if self.action in {"approach", "search_target"}:
@@ -1542,7 +1554,7 @@ class TulparController:
                 return
             destinations = {ord("8"): "screen", ord("9"): "board", ord("0"): "desk"}
             if key in destinations:
-                self.dispatch_spoken_text("go to the " + destinations[key], keyboard=True)
+                self.dispatch_spoken_text("go to the " + destinations[key], keyboard=True, shortcut=True)
                 return
         mapping = {
             ord("1"): "operator", ord("2"): "marker", ord("S"): "stop", ord("G"): "greet",

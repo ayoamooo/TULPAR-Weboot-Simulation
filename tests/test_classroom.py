@@ -573,6 +573,34 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(room.drive.key, "shelf")
         self.assertEqual(room.queue, ["wave"])
 
+    def test_semantic_turn_preserves_referent_and_waits_for_permission(self):
+        r = self.room
+        self.c.describe_scene.return_value = "Floor mode."
+        r.handle("Where is the bookshelf?")
+        r.handle("How far away is it now?", semantic=True)
+        self.assertIn("metres away", self.c.say.call_args.args[0])
+        self.assertFalse(r.drive.key)
+        r.handle("Can you make your way over there for me?", semantic=True)
+        job = self.c.dialogue_requests.get_nowait()
+        self.assertIn("Current referent: red bookshelf", job.state)
+        r.mentioned = "door"  # Simulate a changed focus during inference.
+        with patch("core.classroom_plan.request_structured", return_value=proposal("go_focus")):
+            r.receive(job, job.run())
+        self.assertEqual(r.proposed, ("go_shelf",))
+        self.assertIsNone(r.drive.key)
+        r.handle("yes")
+        self.assertEqual(r.drive.key, "shelf")
+
+    def test_model_outage_offers_complete_task_and_never_follows_a_quote(self):
+        r = self.room
+        for text, expected in (('"go to the screen"', ()),
+                               ("go to the screen and wave", ("go_screen", "wave"))):
+            r.handle(text, semantic=True)
+            job = self.c.dialogue_requests.get_nowait()
+            r.receive(job, None)
+            self.assertEqual(r.proposed, expected)
+            self.assertIsNone(r.drive.key)
+
     def test_rotating_the_robot_changes_the_answer(self):
         self.room.handle("How far is the screen from you?")
         self.assertIn("ahead", self.c.say.call_args.args[0])
