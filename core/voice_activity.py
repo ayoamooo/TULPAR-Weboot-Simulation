@@ -14,6 +14,7 @@ class VoiceActivityUpdate:
     frames: tuple[bytes, ...]
     started: bool = False
     ended: bool = False
+    voiced: bool = False
 
 
 class VoiceActivityGate:
@@ -62,7 +63,7 @@ class VoiceActivityGate:
             self._silence_frames = 0
             buffered = tuple(audio for audio, _ in self._pre_roll)
             self._pre_roll.clear()
-            return VoiceActivityUpdate(buffered, started=True)
+            return VoiceActivityUpdate(buffered, started=True, voiced=True)
 
         if is_speech:
             self._silence_frames = 0
@@ -73,4 +74,4 @@ class VoiceActivityGate:
             self._silence_frames = 0
             self._pre_roll.clear()
             return VoiceActivityUpdate((frame,), ended=True)
-        return VoiceActivityUpdate((frame,))
+        return VoiceActivityUpdate((frame,), voiced=is_speech)

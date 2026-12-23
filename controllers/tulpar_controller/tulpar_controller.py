@@ -27,8 +27,9 @@ from core.command_policy import (
 from core.diagnostics import format_status_event
 from core.classroom import Classroom, Request as ClassroomRequest
 from core.room_memory import place_name
-from core.classroom_plan import cancels_travel
+from core.classroom_plan import cancels_travel, room_count_query
 from core.free_speech import SpeechTurn
+from core.speech_timing import TimedTranscript
 from core.dialogue import (
     DialogueError,
     generate_local_interaction,
@@ -61,6 +62,7 @@ from core.stop_measurement import WheelStopDetector
 from core.trial_recorder import TrialRecorder
 from core.showcase import Showcase
 from core.voice_feedback import (
+    addressed_interruption,
     estimate_robot_speech_duration_s,
     format_recent_transcript,
     should_suppress_during_robot_speech,
@@ -240,6 +242,8 @@ class TulparController:
         self.transcripts = Queue()
         self.voice_errors = Queue()
         self.voice_quality = Queue()
+        self.voice_turn = self.voice_pending = self.voice_playback = None
+        self.last_robot_speech_wall = None
         self.dialogue_epoch = 0
         self.dialogue_pending_epoch = None
         self.dialogue_history = []  # transient conversation context; never written to logs
@@ -269,6 +273,8 @@ class TulparController:
                     model_path,
                     self.transcripts.put,
                     self.voice_errors.put,
+                    time_responses=self.aktobe,
+                    read_only_query=room_count_query if self.aktobe else None,
                     free_speech_root=(PROJECT_ROOT if self.aktobe and
                                       os.getenv("TULPAR_ASR", "auto") != "vosk" else None),
                     stop_assist=self.aktobe and os.environ.get("TULPAR_STOP_ASSIST", "1") != "0",
@@ -341,6 +347,17 @@ class TulparController:
             except DialogueError as error:
                 self.dialogue_results.put(("error", epoch, transcript, str(error)))
 
+    def with_voice_turn(self, timing, call, *args):
+        before = self.dialogue_pending_epoch
+        self.voice_turn = timing
+        try:
+            call(*args)
+        finally:
+            epoch = self.dialogue_pending_epoch
+            if self.voice_turn is not None and epoch is not None and epoch != before:
+                self.voice_pending = (epoch, self.voice_turn)
+            self.voice_turn = None
+
     def process_voice_io(self):
         now = self.robot.getTime()
         reported_speaking = self.speaker.isSpeaking()
@@ -363,6 +380,11 @@ class TulparController:
             self.last_speaker_playback_state = speaker_is_speaking
             if speaker_is_speaking:
                 self.playback_start = now
+                playback = getattr(self, "voice_playback", None)
+                if playback:
+                    timing, dispatched_at = playback
+                    self.voice_playback = None
+                    self.log("voice_latency", "playback", **timing.measurements(dispatched_at, time.monotonic()))
                 self._observe_interaction("observe_speaker", True, now)
 
         while True:
@@ -396,10 +418,16 @@ class TulparController:
                 transcript = self.transcripts.get_nowait()
             except Empty:
                 break
+            timing = transcript if isinstance(transcript, TimedTranscript) else None
+            if timing:
+                transcript = timing.transcript
             heard = transcript.text if isinstance(transcript, SpeechTurn) else transcript
             self.last_heard_text = " ".join(heard.split())
             self.last_heard_time = self.robot.getTime()
-            self.dispatch_spoken_text(transcript)
+            if timing:
+                self.with_voice_turn(timing, self.dispatch_spoken_text, transcript)
+            else:
+                self.dispatch_spoken_text(transcript)
 
         while True:
             try:
@@ -412,7 +440,12 @@ class TulparController:
             if getattr(self, "dialogue_pending_epoch", None) == epoch:
                 self.dialogue_pending_epoch = None
             if status == "classroom":
-                self.room.receive(transcript, result)
+                pending = getattr(self, "voice_pending", None)
+                if pending and pending[0] == epoch:
+                    self.voice_pending = None
+                    self.with_voice_turn(pending[1], self.room.receive, transcript, result)
+                else:
+                    self.room.receive(transcript, result)
                 continue
             if status == "ok":
                 self.dialogue_history.extend((
@@ -435,6 +468,7 @@ class TulparController:
         """Invalidate in-flight answers and discard requests that have not started."""
         self.dialogue_epoch = getattr(self, "dialogue_epoch", 0) + 1
         self.dialogue_pending_epoch = None
+        self.voice_pending = None
         requests = getattr(self, "dialogue_requests", None)
         if requests is None:
             return
@@ -618,6 +652,10 @@ class TulparController:
                     head.glance(now)
                     self._interaction_dispatch("gaze", kind=utterance_type)
         record = self._interaction_dispatch("speech", kind=utterance_type)
+        self.last_robot_speech_wall = time.monotonic()
+        timing = getattr(self, "voice_turn", None)
+        self.voice_playback = (timing, self.last_robot_speech_wall) if timing else None
+        self.voice_turn = None
         self.speaker.speak(message, 1.0)
         extra = {"interaction_id": record["id"]} if record is not None else {}
         self.log(
@@ -1362,10 +1400,30 @@ class TulparController:
         if getattr(self, "aktobe", False) and cancels_travel(command_text):
             self.stop("travel_cancelled")
             return
-        if not keyboard and not getattr(self, "evaluation", None) and should_suppress_during_robot_speech(
+        # Decode can finish after playback. Apply the echo guard to when the
+        # microphone heard the words, too, so old TTS cannot release a plan.
+        timing = getattr(self, "voice_turn", None)
+        last_wall = getattr(self, "last_robot_speech_wall", None)
+        if timing and last_wall is not None:
+            age_at_capture = timing.last_voiced_at - last_wall
+            speech_guard_active = speech_guard_active or (
+                0 <= age_at_capture < self.robot_speech_suppression_duration_s
+            )
+        suppress = not keyboard and not getattr(self, "evaluation", None) and should_suppress_during_robot_speech(
             text, speech_guard_active, seconds_since_speech,
             last_utterance=getattr(self, "last_utterance", None),
-        ):
+        )
+        if (suppress and speech_guard_active and self.aktobe and not self.emergency_stop
+                and addressed_interruption(text, getattr(self, "last_utterance", ""))):
+            self.speaker.stop()
+            self.voice_playback = None
+            self.last_speaker_playback_state = False
+            # Do not hold the microphone closed for the rest of abandoned TTS.
+            self.robot_speech_guard_duration_s = 0.0
+            self.robot_speech_suppression_duration_s = seconds_since_speech + .3
+            self.log("voice_output", "interrupted")
+            suppress = False
+        if suppress:
             self.log(
                 "spoken_text", "ignored_during_robot_speech",
                 speech_guard_active=speech_guard_active,
@@ -1376,6 +1434,10 @@ class TulparController:
                 ),
             )
             return
+        if (self.aktobe and getattr(self, "dialogue_pending_epoch", None) is not None
+                and not self.room.waiting_image):
+            # A quick map answer must also supersede a previous model request.
+            self.cancel_pending_dialogue()
         deadline = getattr(self, "clarify_until", None)
         self.clarify_until = None
         if deadline is not None and now <= deadline and decision.action == "conversation":

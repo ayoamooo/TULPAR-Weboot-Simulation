@@ -564,6 +564,11 @@ class TaskTests(unittest.TestCase):
         room.handle("Actually the other side")
         self.assertEqual(room.drive.key, "2L")
 
+    def test_polite_map_question_does_not_wait_for_the_model(self):
+        self.room.handle("Could you tell me how many chairs are in this room?", semantic=True)
+        self.assertIn("16 chairs", self.c.say.call_args.args[0])
+        self.assertTrue(self.c.dialogue_requests.empty())
+
     def test_question_grounded_in_pose_then_go_there(self):
         room = self.room
         room.handle("Where is the red bookshelf?")

@@ -136,7 +136,7 @@ Vosk handles stops during speech and short, confident commands at the end
 of a turn. A single uninterrupted segment with confidence of at least 0.95
 on every word can enter the same semantic planner immediately. Multiple
 segments or uncertain words go to Whisper Small on a background CPU thread,
-when available. A confidence score is an estimate and can be wrong. The turn ends after 720 ms of silence. Speech longer than 20 seconds
+when available. A confidence score is an estimate and can be wrong. Aktobe closes the turn after approximately 580 ms of silence. Speech longer than 20 seconds
 is discarded. A new turn or stop invalidates outstanding recognition.
 The second transcript can help with a misheard word. Audio stays in memory.
 During warm-up or if Whisper is unavailable, Vosk can still recognise speech.
@@ -161,6 +161,26 @@ the order of the two requests, including when joined by “before” or “after
 It asks for clarification when the sequence is ambiguous. A new turn or a
 failed explanation cancels a return that is still waiting to start.
 
+### Interrupting a reply
+
+Say “Stop” to halt the current action. To interrupt with a new request while
+TULPAR is speaking, start the request with “Tulpar” or “Hey robot” and use a complete phrase,
+for example “Hey robot, how many chairs are in this room?” The controller compares
+recognised words against its outgoing speech and stops playback for a new
+addressed turn. Say confirmations after the robot finishes asking. The regular
+echo guard still applies to unaddressed speech.
+
+The `voice_latency` event records time from the last frame with detected voice
+to the Webots Speaker playback signal. It reports endpoint wait, recognition,
+planning plus dispatch and speaker startup separately. For a stop recognised
+before the end of the turn, the anchor is recognition. The estimate depends on
+voice activity detection and Webots sampling. Event records contain timings
+and decoder names. Audio and recognised words stay in memory.
+
+Complete read-only count questions can use the first decoder if the whole
+utterance matches and passes its confidence check. A request with a second
+action still uses the ordinary recognition and planning pipeline.
+
 ### Optional local speech setup
 
 Use the same Python installation as Webots. Install the existing voice
@@ -181,6 +201,7 @@ None of these checks opens the microphone.
 
 | Command | Scope |
 | --- | --- |
+| `python -B tools/classroom_checks.py latency` | Paced synthetic PCM through recognition and real-time Webots playback, with a spoken interruption |
 | `python -B tools/dialogue_timing.py` | Warm local planning times on 12 fixed texts, without audio or Webots |
 | `python -B tools/classroom_checks.py lesson` | Typed dialogue with local inference, screen capture, a simpler explanation and a measured trip back |
 | `python -B tools/classroom_checks.py lesson_reverse` | Typed dialogue with the trip back before the next example |

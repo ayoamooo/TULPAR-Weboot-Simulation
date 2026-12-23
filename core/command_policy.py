@@ -27,7 +27,7 @@ EMOTIONS = {
     "neutral", "happy", "sad", "surprised", "angry", "sleepy", "wink", "love", "thinking"
 }
 _WAKE_WORD_PREFIX = re.compile(
-    r"^(?:(?:hey|hi|hello|okay|ok|please)\s+)?tulpar\b[\s,.:;!?-]*",
+    r"^(?:(?:(?:hey|hi|hello|okay|ok|please)\s+)?t[ou]ll?\s?par|hey\s+robot)\b[\s,.:;!?-]*",
     re.IGNORECASE,
 )
 

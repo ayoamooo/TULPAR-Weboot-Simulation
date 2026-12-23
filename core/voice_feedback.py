@@ -3,7 +3,9 @@
 import math
 import re
 
-from core.command_policy import parse_spoken_command
+from core.command_policy import (
+    RESUMPTIONS, is_affirmative, parse_spoken_command, strip_conversation_wake_word,
+)
 
 
 SAFETY_ACTIONS_DURING_SPEECH = frozenset({"stop", "emergency_on"})
@@ -104,6 +106,20 @@ def should_suppress_during_robot_speech(
         seconds_since_speech is not None
         and 0 <= seconds_since_speech < quiet_window_s
     )
+
+
+def addressed_interruption(transcript, last_utterance):
+    """Only a new, addressed request can interrupt ordinary Aktobe speech."""
+    body = strip_conversation_wake_word(transcript)
+    if not body:
+        return False
+    phrase = " ".join(re.findall(r"[a-z0-9']+", body.lower()))
+    if len(phrase.split()) < 4 or is_affirmative(phrase) or phrase in RESUMPTIONS:
+        return False
+    if parse_spoken_command(phrase).action in {"emergency_off", "mode_floor", "mode_tabletop",
+                                              "approach_operator"}:
+        return False
+    return not _matches_recent_robot_utterance(body, last_utterance or "")
 
 
 def _matches_recent_robot_utterance(transcript: str, last_utterance: str) -> bool:

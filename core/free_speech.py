@@ -7,6 +7,7 @@ import re
 import sys
 from threading import Lock, Thread
 
+from core.speech_timing import timed
 from core.command_policy import (
     RESUMPTIONS, is_affirmative, parse_spoken_command, strip_conversation_wake_word,
 )
@@ -103,11 +104,11 @@ class SecondPass:
                 self.ready = False
                 self.pending.put_nowait(None)
 
-    def submit(self, generation, audio, alternative):
+    def submit(self, generation, audio, alternative, timestamps=None):
         with self.lock:
             if self.ready and not self.closed and generation == self.generation:
                 try:
-                    self.pending.put_nowait((generation, audio, alternative))
+                    self.pending.put_nowait((generation, audio, alternative, timestamps))
                 except Full:
                     pass
 
@@ -122,12 +123,12 @@ class SecondPass:
                 job = self.pending.get()
                 if job is None:
                     break
-                generation, audio, alternative = job
+                generation, audio, alternative, timestamps = job
                 result = reconcile(transcribe(model, audio), alternative)
                 del audio, job, alternative
                 with self.lock:
                     if not self.closed and generation == self.generation and result:
-                        self.deliver(result)
+                        self.deliver(timed(result, timestamps, "whisper"))
                 del result
         except Exception:
             self.invalidate(close=True)

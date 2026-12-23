@@ -303,6 +303,92 @@ def lesson_dialogue(c, step, *, return_first=False):
     assert error < .08 and not r.queue and r.lesson_origin is None
 
 
+def voice_latency(c, step, path, model):
+    """Pace synthetic PCM through the interactive recogniser and measure Webots playback."""
+    from threading import Thread
+    from core.classroom_plan import room_count_query
+    from core.experiment import frames, synthesise
+    from core.microphone import VoskMicrophone
+    from core.voice_activity import FRAME_BYTES, SAMPLE_RATE
+
+    turns = (
+        ("What is gravity?", False),
+        ("How many chairs are in this room?", False),
+        ("Hey robot, could you tell me how many chairs are in this room?", True),
+        ("Stop", True),
+    )
+    _, clips = synthesise(q for q, _ in turns)
+    results, interrupted = [], []
+    log = c.log
+
+    def record(command, outcome, **fields):
+        if command == "spoken_text" and outcome == "ignored_during_robot_speech":
+            print("QA echo guard ignored the turn", flush=True)
+        if command == "voice_latency":
+            results.append(fields)
+        if command == "voice_output" and outcome == "interrupted":
+            interrupted.append(time.monotonic())
+        log(command, outcome, **fields)
+
+    c.log = record
+    def transmit(timing):
+        from core.free_speech import SpeechTurn
+        value = timing.transcript
+        print("QA decoded (synthetic)", value.text if isinstance(value, SpeechTurn) else value, flush=True)
+        c.transcripts.put(timing)
+
+    mic = VoskMicrophone(path, transmit, print, stop_assist=True,
+                         free_speech_root=Path(os.environ["QA_ROOT"]), time_responses=True,
+                         read_only_query=room_count_query)
+    mic.prepare_decoder(model)
+    assert mic.second_pass
+    mic.second_pass.start()
+
+    def until(predicate, seconds):
+        deadline = time.monotonic() + seconds
+        while not predicate() and time.monotonic() < deadline:
+            tick(c, step)
+        return bool(predicate())
+
+    def feed(clip):
+        deadline = time.monotonic()
+        for frame in frames(clip):
+            deadline += FRAME_BYTES / (2 * SAMPLE_RATE)
+            time.sleep(max(0, deadline - time.monotonic()))
+            mic.feed_frame(frame)
+
+    try:
+        assert until(lambda: mic.second_pass.ready, 60), "Whisper startup"
+        for i, (q, overlapping) in enumerate(turns):
+            if i:
+                until(lambda: c.robot.getTime() - c.last_robot_speech_time >
+                      c.robot_speech_suppression_duration_s + .4, 25)
+            if overlapping:
+                c.say("The Earth rotates once a day, moving different parts of its surface into "
+                      "sunlight and into darkness. As the planet rotates, the Sun appears to "
+                      "rise in the east and set in the west. This explains the cycle of day and night.")
+                assert until(lambda: c.last_speaker_playback_state, 4), "Prior speech did not begin"
+            start_count = len(results)
+            worker = Thread(target=feed, args=(clips[q],), daemon=True)
+            worker.start()
+            received = until(lambda: len(results) > start_count, 65)
+            worker.join(timeout=2)
+            print("QA latency", i, "overlap" if overlapping else "quiet",
+                  results[-1] if received else "missed", c.last_utterance, flush=True)
+            assert received
+            if i == 0:
+                assert "gravity" in c.last_utterance.casefold()
+            if i in (1, 2):
+                assert "16 chairs" in c.last_utterance
+                assert results[-1]["turn_to_dispatch_s"] < .5
+            if i == 2:
+                assert interrupted
+            if i == 3:
+                assert c.last_utterance == "Stopped."
+    finally:
+        mic.stop()
+
+
 def run(Controller, step, folder):
     from core.speech_robustness import decode, synthesise
     from vosk import Model, SetLogLevel
@@ -317,9 +403,11 @@ def run(Controller, step, folder):
         SetLogLevel(-1)
         path = Path(os.environ["QA_MODEL"])
         model = Model(str(path))
-        voice, clips = synthesise(PHRASES)
-        turns = [decode("stop_assist", model, path, clips[q]) for q in PHRASES]
-        print("QA synthetic voice", voice, turns, flush=True)
+        turns = []
+        if os.environ["QA_SUITE"] != "latency":
+            voice, clips = synthesise(PHRASES)
+            turns = [decode("stop_assist", model, path, clips[q]) for q in PHRASES]
+            print("QA synthetic voice", voice, turns, flush=True)
 
         def wait(count):
             for _ in range(count):
@@ -342,7 +430,9 @@ def run(Controller, step, folder):
             c.transcripts.put(turns[index][0])
 
         wait(24)
-        if os.environ["QA_SUITE"] in {"lesson", "lesson_reverse"}:
+        if os.environ["QA_SUITE"] == "latency":
+            voice_latency(c, step, path, model)
+        elif os.environ["QA_SUITE"] in {"lesson", "lesson_reverse"}:
             lesson_dialogue(c, step, return_first=os.environ["QA_SUITE"] == "lesson_reverse")
         elif os.environ["QA_SUITE"] == "free":
             free_speech(c, step, path, model, say)
@@ -449,7 +539,7 @@ def main(suite):
     env = dict(os.environ, QA_MODEL=str(model.resolve()), QA_ROOT=str(root), WEBOTS_HOME=str(home),
                QA_TITLE="Circular orbits" if suite == "alternate" else "Gravitation",
                QA_SUITE="slide" if suite == "alternate" else suite)
-    mode = "realtime" if suite in {"panel", "slide", "alternate"} else "fast"
+    mode = "realtime" if suite in {"latency", "panel", "slide", "alternate"} else "fast"
     cmd = [str(home / "msys64/mingw64/bin/webots.exe"), "--minimize", "--batch",
            "--mode=" + mode, "--port=1241", "--stdout", "--stderr",
            str(folder / "worlds/tulpar_aktobe.wbt")]
@@ -465,5 +555,5 @@ def main(suite):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("suite", choices=("lesson", "lesson_reverse", "free", "panel", "seat", "slide", "alternate", "roundtrip", "memory", "board", "desk"))
+    parser.add_argument("suite", choices=("latency", "lesson", "lesson_reverse", "free", "panel", "seat", "slide", "alternate", "roundtrip", "memory", "board", "desk"))
     main(parser.parse_args().suite)

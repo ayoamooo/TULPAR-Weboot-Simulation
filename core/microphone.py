@@ -3,10 +3,12 @@
 from pathlib import Path
 from queue import Empty, Full, Queue
 from threading import Event, Thread
+from time import monotonic
 import json
 import math
 
 from core.command_policy import parse_spoken_command
+from core.speech_timing import timed
 from core.voice_activity import FRAME_BYTES, SAMPLE_RATE, VoiceActivityGate
 
 
@@ -90,7 +92,13 @@ class VoskMicrophone:
         on_utterance_quality=None,
         stop_assist=False,
         free_speech_root=None,
+        time_responses=False,
+        read_only_query=None,
     ):
+        self.time_responses = time_responses
+        self.read_only_query = read_only_query
+        self.last_voiced_at = None
+        self.endpoint_at = None
         self.model_path = Path(model_path)
         self.on_transcript = on_transcript
         self.stop_assist = stop_assist
@@ -148,7 +156,7 @@ class VoskMicrophone:
     def _audio_callback(self, indata, frames, timing, status):
         if status:
             self.on_error(f"Audio input status: {status}")
-        block = bytes(indata)
+        block = (bytes(indata), monotonic())
         try:
             self._audio.put_nowait(block)
         except Full:
@@ -157,6 +165,14 @@ class VoskMicrophone:
                 self._audio.put_nowait(block)
             except (Empty, Full):
                 pass
+
+    def timestamps(self):
+        if self.time_responses and self.last_voiced_at is not None:
+            return self.last_voiced_at, self.endpoint_at
+        return None
+
+    def deliver(self, transcript):
+        self.on_transcript(timed(transcript, self.timestamps(), "vosk"))
 
     def _handle_result(self, result):
         """Deliver an accepted phrase and report confidence without its content."""
@@ -170,7 +186,7 @@ class VoskMicrophone:
         if accepted:
             if parse_spoken_command(transcript).action in {"stop", "emergency_on"}:
                 self.safety_triggered = True
-            self.on_transcript(transcript)
+            self.deliver(transcript)
 
     def prepare_decoder(self, model):
         """Initialise the same streaming path for live input and synthetic PCM."""
@@ -183,7 +199,7 @@ class VoskMicrophone:
                 KaldiRecognizer(model, SAMPLE_RATE, json.dumps(STOP_VOCAB)))
         self.voice_gate = VoiceActivityGate(
             webrtcvad.Vad(self.vad_aggressiveness),
-            release_silence_frames=36 if self.second_pass else 24,
+            release_silence_frames=(29 if self.time_responses else 36) if self.second_pass else 24,
         )
         self.safety_triggered = False
 
@@ -197,7 +213,7 @@ class VoskMicrophone:
                 rescued = rescue_stop(primary, candidate)
                 if rescued:
                     self.safety_triggered = True
-                    self.on_transcript(rescued)
+                    self.deliver(rescued)
                     return
         if (self.turn_audio is not None and
                 parse_spoken_command(primary.get("text", "")).action not in {"stop", "emergency_on"}):
@@ -205,6 +221,25 @@ class VoskMicrophone:
                 self.fragments.append(primary)
             return
         self._handle_result(primary)
+
+    def _read_only_transcript(self, result):
+        if not self.read_only_query or not should_deliver_transcript(result):
+            return None
+        text = result["text"]
+        if self.read_only_query(text):
+            return text
+        # On a count question Vosk can hear "are in" as "or in". Correct
+        # only that low-confidence connector and revalidate the whole result.
+        words = result.get("result", [])
+        tokens = text.split()
+        if len(words) != len(tokens):
+            return None
+        for index, token in enumerate(tokens[:-1]):
+            if token == "or" and tokens[index + 1] == "in" and words[index]["conf"] < .65:
+                candidate = " ".join(tokens[:index] + tokens[index + 1:])
+                if self.read_only_query(candidate):
+                    return candidate
+        return None
 
     def _finish_turn(self):
         audio, self.turn_audio = self.turn_audio, None
@@ -223,6 +258,12 @@ class VoskMicrophone:
                 and should_deliver_transcript(primary)):
             self._handle_result(primary)
         elif self.second_pass.ready:
+            # A complete map query has no action side effects. The dispatcher
+            # rechecks the whole phrase and echo guard before answering it.
+            if len(fragments) == 1 and (query := self._read_only_transcript(primary)):
+                from core.free_speech import SpeechTurn
+                self.deliver(SpeechTurn(query))
+                return
             # A single uninterrupted turn with a strong score on *every*
             # word rarely benefits from decoding the entire recording twice.
             # Still send it through semantic planning and the same safety gate.
@@ -235,14 +276,27 @@ class VoskMicrophone:
                 if turn:
                     if self.on_utterance_quality:
                         self.on_utterance_quality(average_word_confidence(primary), True)
-                    self.on_transcript(turn)
+                    self.deliver(turn)
                     return
-            self.second_pass.submit(self.turn_generation, bytes(audio), primary["text"])
+            args = (self.turn_generation, bytes(audio), primary["text"])
+            if self.time_responses:
+                self.second_pass.submit(*args, timestamps=self.timestamps())
+            else:
+                self.second_pass.submit(*args)
         else:
             self._handle_result(primary)
 
-    def feed_frame(self, frame):
+    def feed_frame(self, frame, captured_at=None):
+        if captured_at is None:
+            captured_at = monotonic()
         update = self.voice_gate.process(frame)
+        if update.started:
+            self.endpoint_at = None
+            self.last_voiced_at = None
+        if update.voiced:
+            self.last_voiced_at = captured_at
+        if update.ended:
+            self.endpoint_at = captured_at
         if update.started:
             self.safety_triggered = False
             if self.second_pass:
@@ -268,7 +322,7 @@ class VoskMicrophone:
             if partial and parse_spoken_command(partial).action in {"stop", "emergency_on"}:
                 # A second fragment of this utterance must not restart motion.
                 self.safety_triggered = True
-                self.on_transcript(partial)
+                self.deliver(partial)
         if update.ended:
             if not self.safety_triggered:
                 self._finish_segment()
@@ -299,11 +353,12 @@ class VoskMicrophone:
                 self._ready.set()
                 while not self._stop.is_set():
                     try:
-                        block = self._audio.get(timeout=0.2)
+                        block, captured_at = self._audio.get(timeout=0.2)
                     except Empty:
                         continue
                     for offset in range(0, len(block) - FRAME_BYTES + 1, FRAME_BYTES):
-                        self.feed_frame(block[offset:offset + FRAME_BYTES])
+                        queued_audio_s = (len(block) - offset - FRAME_BYTES) / (2 * SAMPLE_RATE)
+                        self.feed_frame(block[offset:offset + FRAME_BYTES], captured_at - queued_audio_s)
         except Exception as error:
             if not self._stop.is_set():
                 if not self._ready.is_set():

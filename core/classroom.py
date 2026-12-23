@@ -31,6 +31,8 @@ from core.classroom_plan import (
     direct_plan,
     infer_plan,
     inspection_candidate,
+    map_question,
+    room_count_query,
     past_observation,
     recall_selection,
     student_desk,
@@ -717,9 +719,8 @@ class Classroom:
                 self.cancel(remember=True)
             c.say("The map doesn't tell me which seats are occupied. I can locate the nearest chair.")
             return
-        if match := re.fullmatch(r"(?:how many|count)(?: the)? (chairs|seats|(?:student )?desks)"
-                                 r"(?: are there| are in (?:the|this) (?:classroom|room))?", phrase):
-            self.map_answer("count_desks" if "desk" in match[1] else "count_chairs")
+        if skill := room_count_query(phrase):
+            self.map_answer(skill)
             return
         if answer := self.memory.answer(phrase):
             if self.memory.focus:
@@ -732,7 +733,7 @@ class Classroom:
         if past_observation(phrase):
             self.recall_inspection(now, phrase)
             return
-        if self.location_question(phrase):
+        if self.location_question(map_question(phrase)):
             return
         if phrase in ("never mind", "forget it", "cancel that", "no thanks"):
             self.cancel()

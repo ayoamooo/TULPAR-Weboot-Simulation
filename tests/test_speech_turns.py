@@ -5,12 +5,29 @@ from threading import Event, Thread
 import unittest
 from unittest.mock import Mock, patch
 
+from core.classroom_plan import room_count_query
 from core.free_speech import SecondPass, SpeechTurn, reconcile
 from core.microphone import VoskMicrophone
 from core.voice_activity import VoiceActivityUpdate
 
 
 class SpeechTests(unittest.TestCase):
+    def test_whisper_carries_the_last_voiced_frame_and_the_endpoint(self):
+        received = []
+        worker = SecondPass(Path("."), Path("."), received.append, self.fail)
+        worker.pending.put((0, b"test", "", (19.0, 19.58)))
+        with patch("core.free_speech.load_model", return_value=object()), patch(
+            "core.free_speech.transcribe", return_value="Could you wave"
+        ):
+            def capture(value):
+                received.append(value)
+                worker.pending.put(None)
+            worker.deliver = capture
+            worker.run()
+        self.assertEqual(received[0].last_voiced_at, 19.0)
+        self.assertEqual(received[0].endpoint_at, 19.58)
+        self.assertEqual(received[0].decoder, "whisper")
+
     def test_delayed_transcript_cannot_unlock_or_remove_negation(self):
         for transcript in ("Yes", "go ahead", "Tulpar go ahead", "Yeah, go ahead", "resume the previous task",
                            "Clear emergency stop!", "switch to floor mode"):
@@ -36,7 +53,7 @@ class SpeechTests(unittest.TestCase):
         with patch("core.free_speech.load_model", return_value=object()), patch(
             "core.free_speech.transcribe", side_effect=decode
         ):
-            worker.pending.put((0, b"first", ""))
+            worker.pending.put((0, b"first", "", None))
             thread = Thread(target=worker.run, daemon=True)
             thread.start()
             try:
@@ -83,6 +100,30 @@ class SpeechTests(unittest.TestCase):
             mic._finish_turn()
         self.assertEqual(out, [SpeechTurn("can you wave please")])
         mic.second_pass.submit.assert_called_once_with(3, b"speech", "can you wave please")
+
+    def test_read_only_count_can_ignore_a_misheard_connector(self):
+        mic = VoskMicrophone(".", self.fail, self.fail, read_only_query=room_count_query)
+        text = "how many chairs or in this room"
+        result = {"text": text, "result": [{"conf": 1.0}] * len(text.split())}
+        self.assertIsNone(mic._read_only_transcript(result))
+        result["result"][3] = {"conf": .53}
+        self.assertEqual(mic._read_only_transcript(result), "how many chairs in this room")
+        result["text"] += " and drive away"
+        self.assertIsNone(mic._read_only_transcript(result))
+
+    def test_read_only_shortcut_rejects_any_trailing_action(self):
+        out = []
+        mic = VoskMicrophone(".", out.append, self.fail, read_only_query=room_count_query)
+        mic.second_pass = Mock(ready=True, generation=3)
+        mic.turn_generation = 3
+        mic.turn_overflow = mic.safety_triggered = False
+        base = "hey robot could you tell me how many chairs are in this room"
+        for request in (base, base + " and drive to the door"):
+            mic.turn_audio = b"speech"
+            mic.fragments = [{"text": request, "result": [{"conf": .82}] * len(request.split())}]
+            mic._finish_turn()
+        self.assertEqual(out, [SpeechTurn(base)])
+        mic.second_pass.submit.assert_called_once_with(3, b"speech", base + " and drive to the door")
 
     def test_fragments_do_not_launch_an_early_action(self):
         mic, output = self.listener(["go to the door", "and then nod"])

@@ -11,6 +11,8 @@ from unittest.mock import MagicMock, patch
 from core.gestures import GestureMotion
 from core.head_motion import HeadMotion
 from core.interaction import InteractionRecorder
+from core.speech_timing import TimedTranscript
+from core.voice_feedback import addressed_interruption
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -158,6 +160,40 @@ def fake_controller():
 
 
 class ControllerInteractionTests(unittest.TestCase):
+    def test_a_new_map_question_invalidates_an_in_flight_answer(self):
+        c = fake_controller()
+        c.aktobe = True
+        c.room = MagicMock(waiting_image=False)
+        c.dialogue_pending_epoch = 4
+        c.cancel_pending_dialogue = MagicMock()
+        c.dispatch_spoken_text("How many chairs are in this room?", keyboard=True)
+        c.cancel_pending_dialogue.assert_called_once_with()
+        c.room.handle.assert_called_once()
+
+    def test_voice_latency_breakdown_uses_wall_clock_and_never_emits_words(self):
+        voice = TimedTranscript("Unlogged speech", 10, 10.58, 11.1, "vosk")
+        measurements = voice.measurements(12.4, 12.44)
+        self.assertEqual(measurements["voice_to_playback_s"], 2.44)
+        self.assertEqual(measurements["endpoint_s"], .58)
+        self.assertEqual(measurements["turn_to_dispatch_s"], 1.3)
+        self.assertNotIn("Unlogged speech", str(measurements))
+        stop = TimedTranscript("Stop", 20, None, 20.1, "vosk")
+        self.assertEqual(stop.measurements(20.15, 20.2)["anchor"], "recognition")
+
+    def test_only_a_fresh_addressed_request_can_interrupt(self):
+        outgoing = "How many chairs are in this room? I can count them."
+        for text in (
+            "How many chairs are in this room?",
+            "Tulpar, how many chairs are in this room?",
+            "Tulpar, turn off emergency stop",
+            "Tulpar, continue what you were doing before",
+            "Tulpar, yes go ahead",
+        ):
+            self.assertFalse(addressed_interruption(text, outgoing))
+        self.assertTrue(addressed_interruption("Tulpar, what's on the screen right now?", outgoing))
+        self.assertTrue(addressed_interruption("Tolpar, could you count the chairs?", outgoing))
+        self.assertTrue(addressed_interruption("Hey robot, what's on the screen right now?", outgoing))
+
     @patch.object(controller_module, "draw_visor", lambda *args, **kwargs: None)
     def test_response_shares_one_event_and_separates_dispatch_from_onset(self):
         c = fake_controller()
