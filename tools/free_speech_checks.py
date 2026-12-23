@@ -68,6 +68,8 @@ def audio_turns(snr=None):
                 raise RuntimeError("Whisper could not start")
             time.sleep(.05)
         old_errors = new_errors = words = 0
+        from statistics import median
+        elapsed = []
         for i, (text, _) in enumerate(PROBES):
             pcm = noisy(clips[text], snr, seed=8100 + i)
             old = " ".join(decode("stop_assist", model, path, pcm))
@@ -83,9 +85,11 @@ def audio_turns(snr=None):
             old_errors += edits(clean(text), clean(old))
             new_errors += edits(clean(text), clean(new))
             words += len(clean(text).split())
-            print(i, round(time.monotonic() - start, 2), old, "->", new, flush=True)
+            elapsed.append(time.monotonic() - start)
+            print(i, round(elapsed[-1], 2), old, "->", new, flush=True)
             assert outputs.empty()
             yield turn
+        print("Median unpaced decode time (seconds)", round(median(elapsed), 3), flush=True)
         print("Word edits Vosk / hybrid / total words", old_errors, new_errors, words, flush=True)
     finally:
         listener.stop()

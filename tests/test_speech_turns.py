@@ -12,7 +12,7 @@ from core.voice_activity import VoiceActivityUpdate
 
 class SpeechTests(unittest.TestCase):
     def test_delayed_transcript_cannot_unlock_or_remove_negation(self):
-        for transcript in ("Yes", "go ahead", "Tulpar go ahead", "resume the previous task",
+        for transcript in ("Yes", "go ahead", "Tulpar go ahead", "Yeah, go ahead", "resume the previous task",
                            "Clear emergency stop!", "switch to floor mode"):
             self.assertIsNone(reconcile(transcript, ""))
         self.assertIsNone(reconcile("Drive to the door", "do not drive to the door"))
@@ -69,6 +69,20 @@ class SpeechTests(unittest.TestCase):
         mic.feed_frame(b"a")
         mic.feed_frame(b"b")
         return mic, output
+
+    def test_strong_single_segment_skips_second_decode_but_keeps_semantic_gate(self):
+        out = []
+        mic = VoskMicrophone(".", out.append, self.fail)
+        mic.second_pass = Mock(ready=True, generation=3)
+        mic.turn_generation = 3
+        mic.turn_overflow = mic.safety_triggered = False
+        for confidence in (1.0, .7):
+            mic.turn_audio = b"speech"
+            mic.fragments = [{"text": "can you wave please",
+                              "result": [{"conf": 1.0}] * 3 + [{"conf": confidence}]}]
+            mic._finish_turn()
+        self.assertEqual(out, [SpeechTurn("can you wave please")])
+        mic.second_pass.submit.assert_called_once_with(3, b"speech", "can you wave please")
 
     def test_fragments_do_not_launch_an_early_action(self):
         mic, output = self.listener(["go to the door", "and then nod"])

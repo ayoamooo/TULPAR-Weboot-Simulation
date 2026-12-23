@@ -223,6 +223,20 @@ class VoskMicrophone:
                 and should_deliver_transcript(primary)):
             self._handle_result(primary)
         elif self.second_pass.ready:
+            # A single uninterrupted turn with a strong score on *every*
+            # word rarely benefits from decoding the entire recording twice.
+            # Still send it through semantic planning and the same safety gate.
+            words = primary["result"]
+            if (len(fragments) == 1 and len(words) == len(primary["text"].split()) > 3
+                    and all(isinstance(w, dict) and isinstance(w.get("conf"), (float, int))
+                            and .95 <= w["conf"] <= 1 for w in words)):
+                from core.free_speech import reconcile
+                turn = reconcile(primary["text"], "")
+                if turn:
+                    if self.on_utterance_quality:
+                        self.on_utterance_quality(average_word_confidence(primary), True)
+                    self.on_transcript(turn)
+                    return
             self.second_pass.submit(self.turn_generation, bytes(audio), primary["text"])
         else:
             self._handle_result(primary)
