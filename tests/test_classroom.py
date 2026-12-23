@@ -714,6 +714,15 @@ class TaskTests(unittest.TestCase):
         self.assertFalse(r.drive.key)
         self.assertEqual(c.dialogue_history, [])
 
+    def test_repeated_explanation_is_retried(self):
+        job = Request(0, "Give me an example", (), "", explain="Gravity",
+                      prior_explanation="Picture a satellite.")
+        with patch("core.classroom.request_structured", side_effect=[
+            '{"answer":"Picture a satellite."}', '{"answer":"Imagine dropping a ball."}',
+        ]) as voice:
+            self.assertEqual(job.run().response, "Imagine dropping a ball.")
+            self.assertEqual(voice.call_count, 2)
+
     def test_teaching_return_needs_consent_and_waits_for_speech(self):
         self.read_lesson()
         r, c = self.room, self.c

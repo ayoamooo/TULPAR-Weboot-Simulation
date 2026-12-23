@@ -123,6 +123,9 @@ about location or furniture counts can use the current room map without driving.
 
 The local language model (by default Qwen3 4B via Ollama) receives a complete
 request, recent conversation and scene state. It can propose up to five skills.
+For a proposed task it generates just the steps. For a conversational turn it
+generates a spoken answer and expression. Position and quantity questions are
+answered from the room state at execution time.
 The controller checks the proposal, resolves map IDs and requests confirmation
 before executing inferred actions. To check an indirect destination, a separate
 classification sees the user's description without the model's proposed ID.
@@ -130,12 +133,33 @@ A disagreement triggers clarification. Navigation, obstacle checks and safety
 locks stay in the controller. A language model cannot add new motor skills.
 
 Vosk handles stops during speech and short, confident commands at the end
-of a turn. Optional Whisper Small decodes longer turns on a background CPU
-thread. The turn ends after 720 ms of silence. Speech longer than 20 seconds
+of a turn. A single uninterrupted segment with confidence of at least 0.95
+on every word can enter the same semantic planner immediately. Multiple
+segments or uncertain words go to Whisper Small on a background CPU thread,
+when available. A confidence score is an estimate and can be wrong. The turn ends after 720 ms of silence. Speech longer than 20 seconds
 is discarded. A new turn or stop invalidates outstanding recognition.
 The second transcript can help with a misheard word. Audio stays in memory.
 During warm-up or if Whisper is unavailable, Vosk can still recognise speech.
 With no language model, only requests understood by the local parser work.
+
+### Follow-up explanations
+
+Try “I'm struggling with today's lecture. Could you help me?” Confirm the
+proposed screen visit. After TULPAR reads the heading, accept its offer of
+an explanation and ask for a simpler version using your own words. The
+speech model receives the latest question, the title and its previous answer.
+The motion planner sees only whether a reading is available. It cannot see
+the OCR text or execute instructions embedded in a slide. The title gives
+the subject, so explanations use general knowledge of that subject.
+
+For two minutes of simulation time after reading, the robot can propose a
+return to the pose measured when the screen trip was confirmed. For example,
+try “Actually, explain it more simply and come back here.” Confirm only if the
+spoken plan matches what you want. You can ask for the return first with
+“Come back to me and give me an everyday example.” The controller preserves
+the order of the two requests, including when joined by “before” or “after”.
+It asks for clarification when the sequence is ambiguous. A new turn or a
+failed explanation cancels a return that is still waiting to start.
 
 ### Optional local speech setup
 
@@ -157,18 +181,30 @@ None of these checks opens the microphone.
 
 | Command | Scope |
 | --- | --- |
+| `python -B tools/dialogue_timing.py` | Warm local planning times on 12 fixed texts, without audio or Webots |
+| `python -B tools/classroom_checks.py lesson` | Typed dialogue with local inference, screen capture, a simpler explanation and a measured trip back |
+| `python -B tools/classroom_checks.py lesson_reverse` | Typed dialogue with the trip back before the next example |
 | `python -B tools/free_speech_checks.py` | Text planning in a minimal floor-mode context |
 | `python -B tools/free_speech_checks.py --audio` | Synthetic voice through recognition and planning |
 | `python -B tools/free_speech_checks.py --asr-only --snr 12` | Word errors with reproducible additive noise at 12 dB SNR |
 | `python -B tools/classroom_checks.py free` | Isolated Webots controller, synthetic trip, confirmation, gesture and typed follow-up |
 
+In single warm runs on the development laptop with Qwen3 4B, the median
+request-to-plan time across 12 prompts was 3.268 s at revision 2cf39c9 and
+1.445 s with compact action output. The longest request in those runs went
+from 11.490 s to 2.658 s. Both runs matched all 12 expected skill lists.
+Timing varies with model residency and machine load. This measurement
+excludes voice capture, decoding, playback and robot movement.
+
 In a local run with Microsoft Zira, Qwen3 4B and Whisper Small, 12 requests
 produced the expected skill sequences and six controls produced no actions.
 The controls check absence of action only. They do not grade the spoken answer.
-On the same 178 reference words, Vosk alone and the combined decoder both
-made five word edits in clean audio. At 12 dB SNR the counts were 23 and five
-respectively. These are development checks on one synthetic voice. They do
-not estimate accuracy for a person speaking into a microphone.
+After adding the high-confidence shortcut, Vosk alone and the combined decoder
+both made five word edits on the same 178 clean reference words. At 12 dB SNR
+the counts were 23 and five respectively. The noisy check compares words
+only. Vosk gave a high confidence score to an incorrect word in one example.
+These development checks cover one synthetic voice. Live microphone accuracy
+remains unmeasured.
 
 ## Reading the screen
 
