@@ -185,6 +185,68 @@ def inspect_trip(c, step, say, folder, key, index):
     assert not room.drive.key and not c.dialogue_pending_epoch
 
 
+def free_speech(c, step, path, model, say):
+    from queue import Queue
+    from core.experiment import frames, synthesise
+    from core.free_speech import SpeechTurn
+    from core.microphone import VoskMicrophone
+
+    prompt = "Can you park by the spot where they keep the books and give me a wave?"
+    _, clips = synthesise([prompt])
+    output = Queue()
+    listener = VoskMicrophone(path, output.put, print, stop_assist=True,
+                              free_speech_root=Path(os.environ["QA_ROOT"]))
+    listener.prepare_decoder(model)
+    assert listener.second_pass, "Install local Whisper Small first"
+    listener.second_pass.start()
+    try:
+        deadline = time.monotonic() + 60
+        while not listener.second_pass.ready:
+            assert not listener.second_pass.closed and time.monotonic() < deadline
+            time.sleep(.05)
+        for frame in frames(clips[prompt]):
+            listener.feed_frame(frame)
+        turn = output.get(timeout=30)
+        assert isinstance(turn, SpeechTurn) and output.empty()
+        c.transcripts.put(turn)
+        print("QA synthetic input", turn.text, flush=True)
+    finally:
+        listener.stop()
+    r = c.room
+    for _ in range(5000):
+        tick(c, step)
+        assert not r.drive.key and not r.current and not r.queue
+        if c.dialogue_pending_epoch is None:
+            break
+    print("QA proposal", r.proposed, c.last_utterance, flush=True)
+    assert r.proposed == ("go_shelf", "wave")
+    say(8)
+    trace = []
+    for _ in range(9000):
+        tick(c, step)
+        if r.current and (not trace or trace[-1] != r.current):
+            trace.append(r.current)
+        if not r.current and not r.queue and not c.action:
+            break
+    print("QA executed", trace, r.last_place, flush=True)
+    assert trace == ["go_shelf", "wave"] and r.last_place == "shelf"
+    assert not (r.current or r.queue or c.action or r.drive.key)
+
+    # Follow up through the same keyboard entry point as the classroom console.
+    c.dispatch_spoken_text("Where is the screen?", keyboard=True)
+    assert r.mentioned == "screen" and r.last_place == "shelf"
+    c.dispatch_spoken_text("Would you mind turning to face it?", keyboard=True)
+    for _ in range(5000):
+        tick(c, step)
+        assert not r.drive.key and not r.current
+        if c.dialogue_pending_epoch is None:
+            break
+    print("QA follow-up", r.proposed, c.last_utterance, flush=True)
+    assert r.proposed == ("face_screen",)
+    c.dispatch_spoken_text("No", keyboard=True)
+    assert not (r.proposed or r.drive.key or r.queue or r.current)
+
+
 def run(Controller, step, folder):
     from core.speech_robustness import decode, synthesise
     from vosk import Model, SetLogLevel
@@ -224,7 +286,9 @@ def run(Controller, step, folder):
             c.transcripts.put(turns[index][0])
 
         wait(24)
-        if os.environ["QA_SUITE"] in {"roundtrip", "memory", "board", "desk"}:
+        if os.environ["QA_SUITE"] == "free":
+            free_speech(c, step, path, model, say)
+        elif os.environ["QA_SUITE"] in {"roundtrip", "memory", "board", "desk"}:
             roundtrip(c, step, say, folder, os.environ["QA_SUITE"])
         elif os.environ["QA_SUITE"] == "panel":
             paired(c, step, say, folder)
@@ -324,7 +388,7 @@ def main(suite):
         screen.write_text(screen.read_text(encoding="utf8").replace("lecture.png", "notes.png"),
                           encoding="utf8")
     home = Path(os.environ.get("WEBOTS_HOME", r"C:\Program Files\Webots"))
-    env = dict(os.environ, QA_MODEL=str(model.resolve()), WEBOTS_HOME=str(home),
+    env = dict(os.environ, QA_MODEL=str(model.resolve()), QA_ROOT=str(root), WEBOTS_HOME=str(home),
                QA_TITLE="Circular orbits" if suite == "alternate" else "Gravitation",
                QA_SUITE="slide" if suite == "alternate" else suite)
     mode = "realtime" if suite in {"panel", "slide", "alternate"} else "fast"
@@ -343,5 +407,5 @@ def main(suite):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("suite", choices=("panel", "seat", "slide", "alternate", "roundtrip", "memory", "board", "desk"))
+    parser.add_argument("suite", choices=("free", "panel", "seat", "slide", "alternate", "roundtrip", "memory", "board", "desk"))
     main(parser.parse_args().suite)

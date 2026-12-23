@@ -111,10 +111,67 @@ model. Wait for the robot to finish speaking before replying. Stop and emergency
 are prioritised during playback. Confirmation and clarification expire after 20 seconds
 of simulation time. Avoid fast-forward when speaking.
 
-Explicit instructions can compose up to five known actions without a model.
-Unresolved language goes to local Ollama or llama.cpp. The model can suggest
-skills, never wheel speeds. Inferred chassis movement needs verbal confirmation.
-A missing model limits free-form conversation. Familiar movements still work.
+## Free speech in the classroom
+
+Speak in English or press K to type. You can describe the purpose of a place,
+combine a trip with a gesture or ask a follow-up question. For example, try
+“Can you park by the spot where they keep the books and give me a wave?”
+Listen to the proposed destination and action before saying “yes” or “no”.
+Ask “Where is the screen?” and follow up with “Would you mind turning to face it?”
+The controller binds the reference to the object under discussion. Questions
+about location or furniture counts can use the current room map without driving.
+
+The local language model (by default Qwen3 4B via Ollama) receives a complete
+request, recent conversation and scene state. It can propose up to five skills.
+The controller checks the proposal, resolves map IDs and requests confirmation
+before executing inferred actions. To check an indirect destination, a separate
+classification sees the user's description without the model's proposed ID.
+A disagreement triggers clarification. Navigation, obstacle checks and safety
+locks stay in the controller. A language model cannot add new motor skills.
+
+Vosk handles stops during speech and short, confident commands at the end
+of a turn. Optional Whisper Small decodes longer turns on a background CPU
+thread. The turn ends after 720 ms of silence. Speech longer than 20 seconds
+is discarded. A new turn or stop invalidates outstanding recognition.
+The second transcript can help with a misheard word. Audio stays in memory.
+During warm-up or if Whisper is unavailable, Vosk can still recognise speech.
+With no language model, only requests understood by the local parser work.
+
+### Optional local speech setup
+
+Use the same Python installation as Webots. Install the existing voice
+dependencies first, then run `python -m pip install -e ".[free-speech]"`
+or `python -m pip install --target voice-models/whisper-runtime faster-whisper==1.2.1`.
+Place a complete CTranslate2 copy of `Systran/faster-whisper-small` in
+`voice-models/whisper-small` or point `TULPAR_WHISPER_MODEL` to its directory.
+The default Hugging Face cache is also checked. The directory must include
+`model.bin`, `config.json`, `tokenizer.json` and `vocabulary.txt`.
+The controller never downloads weights. Set `TULPAR_ASR=vosk` before launch
+to disable the second pass. The original lab world keeps its existing decoder.
+
+### Reproducible checks
+
+Run from the repository root with a local model server. Audio checks need
+Windows SAPI, an English voice, pywin32, Vosk and local Whisper Small.
+None of these checks opens the microphone.
+
+| Command | Scope |
+| --- | --- |
+| `python -B tools/free_speech_checks.py` | Text planning in a minimal floor-mode context |
+| `python -B tools/free_speech_checks.py --audio` | Synthetic voice through recognition and planning |
+| `python -B tools/free_speech_checks.py --asr-only --snr 12` | Word errors with reproducible additive noise at 12 dB SNR |
+| `python -B tools/classroom_checks.py free` | Isolated Webots controller, synthetic trip, confirmation, gesture and typed follow-up |
+
+In a local run with Microsoft Zira, Qwen3 4B and Whisper Small, 12 requests
+produced the expected skill sequences and six controls produced no actions.
+The controls check absence of action only. They do not grade the spoken answer.
+On the same 178 reference words, Vosk alone and the combined decoder both
+made five word edits in clean audio. At 12 dB SNR the counts were 23 and five
+respectively. These are development checks on one synthetic voice. They do
+not estimate accuracy for a person speaking into a microphone.
+
+## Reading the screen
+
 The heading reader uses English Windows OCR on a PNG held in memory. If no
 heading is legible, the optional Ollama vision model can attempt a description.
 OCR and model outputs can be wrong. Neither output is treated as a command.
