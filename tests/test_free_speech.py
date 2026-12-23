@@ -11,6 +11,25 @@ def proposal(*steps):
 
 
 class MeaningTests(unittest.TestCase):
+    def test_compact_proposals_and_spoken_answers_are_distinct(self):
+        p = validated_proposal("Greet me", '{"steps":["wave"]}')
+        self.assertTrue(p.confirm)
+        self.assertEqual(p.steps, ("wave",))
+        p = validated_proposal("Tell me something", '{"steps":[],"response":"Hi!","emotion":"happy"}')
+        self.assertFalse(p.steps)
+        self.assertEqual(p.response, "Hi!")
+
+    def test_lesson_return_is_bounded(self):
+        from core.dialogue import DialogueError
+        raw = '{"steps":["discuss_topic","return_origin"]}'
+        with self.assertRaises(DialogueError):
+            validated_proposal("Return", raw)
+        for question in ("Explain it", "Don't come back", "Return to the piano", "Imagine coming back"):
+            self.assertFalse(validated_proposal(question, raw, lesson=True, can_return=True).steps)
+        p = validated_proposal("Explain it more simply and come back", raw, lesson=True, can_return=True)
+        self.assertEqual(p.steps, ("discuss_topic", "return_origin"))
+        self.assertTrue(p.confirm)
+
     def test_unseen_verbs_do_not_block_an_explicitly_confirmed_proposal(self):
         p = validated_proposal("Would you mind positioning yourself beside the entrance?", proposal("go_door"))
         self.assertEqual(p.steps, ("go_door",))
@@ -45,7 +64,7 @@ class MeaningTests(unittest.TestCase):
         model.return_value = proposal("go_3R")
         plan = infer_plan("Make your way over there for me", (), "", referent="shelf")
         self.assertFalse(plan.steps)
-        allowed = model.call_args.args[1]["properties"]["steps"]["items"]["enum"]
+        allowed = model.call_args.args[1]["oneOf"][0]["properties"]["steps"]["items"]["enum"]
         self.assertIn("go_focus", allowed)
         self.assertNotIn("go_3R", allowed)
 

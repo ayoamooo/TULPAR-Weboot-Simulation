@@ -680,6 +680,97 @@ class TaskTests(unittest.TestCase):
         self.assertIsNone(direct_plan("Don't go to the desk and explain the topic"))
         self.assertIsNone(direct_plan("Imagine going to the desk and read the slide"))
 
+    def read_lesson(self):
+        r, c = self.room, self.c
+        c.describe_scene.return_value = "Floor mode"
+        c.last_speaker_playback_state = False
+        r.accept(Plan(("go_screen", "inspect_slide"), confirm=True), "Read the slide")
+        r.handle("yeah go ahead")
+        self.assertEqual(r.drive.key, "screen")
+        r.drive.cancel()
+        r.current, r.queue, c.action = "inspect_slide", [], None
+        job = Request(c.dialogue_epoch, "read", (), "", (1, 1, bytes(4)), slide=True)
+        r.receive(job, Plan(response="Would you like an explanation?", heading="Orbital mechanics"))
+
+    def test_follow_up_is_grounded_and_cannot_leak_into_planner(self):
+        self.read_lesson()
+        r, c = self.room, self.c
+        r.handle("Yes please")
+        job = c.dialogue_requests.get_nowait()
+        r.receive(job, Plan(response="Picture a satellite."))
+        r.handle("Could you put that in simpler words?", semantic=True)
+        follow = c.dialogue_requests.get_nowait()
+        with patch("core.classroom_plan.request_structured", return_value='{"steps":[]}') as model:
+            r.receive(follow, follow.run())
+            self.assertNotIn("Orbital mechanics", str(model.call_args))
+            self.assertNotIn("Picture a satellite", str(model.call_args))
+        answer = c.dialogue_requests.get_nowait()
+        with patch("core.classroom.request_structured", return_value='{"answer":"A falling ball."}') as voice:
+            self.assertEqual(answer.run().response, "A falling ball.")
+            context = json.loads(voice.call_args.args[0][-1]["content"])
+            self.assertEqual(context["previous"], "Picture a satellite.")
+            self.assertEqual(context["heading"], "Orbital mechanics")
+            self.assertEqual(context["question"], follow.text)
+        self.assertFalse(r.drive.key)
+        self.assertEqual(c.dialogue_history, [])
+
+    def test_teaching_return_needs_consent_and_waits_for_speech(self):
+        self.read_lesson()
+        r, c = self.room, self.c
+        r.offer = False
+        r.accept(Plan(("discuss_topic", "return_origin"), confirm=True), "Explain and come back")
+        self.assertFalse(r.drive.key)
+        r.handle("Yes")
+        job = c.dialogue_requests.get_nowait()
+        r.update()
+        self.assertFalse(r.drive.key)
+        c.gps.getValues.return_value = (1.65, 0.0, 0.0)
+        r.receive(job, Plan(response="Imagine a ball."))
+        c.robot.getTime.return_value = 3
+        c.last_speaker_playback_state = True
+        r.update()
+        self.assertFalse(r.drive.key)
+        c.last_speaker_playback_state = False
+        r.update()
+        self.assertEqual(r.drive.key, "origin")
+        self.assertEqual(r.drive.departure.stand, START)
+
+    def test_countermand_while_speaking_clears_travel_and_late_reply(self):
+        self.read_lesson()
+        r, c = self.room, self.c
+        c.cancel_pending_dialogue.side_effect = lambda: setattr(c, "dialogue_epoch", c.dialogue_epoch + 1)
+        r.offer = False
+        r.accept(Plan(("discuss_topic", "return_origin"), confirm=True), "Explain and return")
+        r.handle("Yes")
+        job = c.dialogue_requests.get_nowait()
+        self.assertEqual(r.queue, ["return_origin"])
+        r.handle("Never mind")
+        r.receive(job, Plan(response="Superseded answer"))
+        r.update()
+        self.assertFalse(r.drive.key or r.current or r.queue)
+        self.assertFalse(r.last_explanation)
+
+    def test_semantic_slide_request_and_follow_up_do_not_replay_navigation(self):
+        r, c = self.room, self.c
+        r.handle("What are we studying today?", semantic=True)
+        self.assertFalse(r.proposed)
+        self.assertEqual(c.dialogue_requests.get_nowait().text, "What are we studying today?")
+        self.read_lesson()
+        r.handle("Explain the topic", semantic=True)
+        self.assertTrue(c.dialogue_requests.get_nowait().explain)
+        self.assertFalse(r.proposed or r.drive.key)
+
+    def test_stale_lesson_never_releases_a_return(self):
+        self.read_lesson()
+        r, c = self.room, self.c
+        r.offer = False
+        c.robot.getTime.return_value = r.topic_until - 1
+        r.accept(Plan(("return_origin",), confirm=True), "Come back")
+        c.robot.getTime.return_value += 2
+        r.handle("Yes")
+        self.assertFalse(r.proposed)
+        self.assertFalse(r.drive.key)
+
     def test_unreadable_slide_aborts_explanation(self):
         room = self.room
         room.current, room.queue = "inspect_slide", ["explain_heading"]

@@ -7,9 +7,16 @@ from core.scene_targets import TARGET_ALIASES
 
 
 # Only an immediate controller turn may unlock a pending or suspended action.
-AFFIRMATIONS = frozenset((
-    "yes", "yes please", "correct", "sure", "do it", "go ahead", "that's right", "confirm", "please do",
-))
+def is_affirmative(phrase):
+    """Only a whole, unqualified acknowledgement can release a pending plan."""
+    return bool(re.fullmatch(
+        r"(?:yes|yeah|yep|sure|correct|that's right|confirm)|"
+        r"(?:(?:yes|yeah|yep|sure|okay|ok) )?(?:please )?(?:go ahead|do it|please do)|"
+        r"(?:yes|yeah|yep|sure) please",
+        phrase,
+    ))
+
+
 RESUMPTIONS = frozenset((
     "resume", "continue", "continue the previous task", "continue what you were doing before",
     "finish the previous task", "resume the previous task", "carry on",

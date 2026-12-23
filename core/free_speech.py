@@ -8,7 +8,7 @@ import sys
 from threading import Lock, Thread
 
 from core.command_policy import (
-    AFFIRMATIONS, RESUMPTIONS, parse_spoken_command, strip_conversation_wake_word,
+    RESUMPTIONS, is_affirmative, parse_spoken_command, strip_conversation_wake_word,
 )
 
 
@@ -68,7 +68,7 @@ def reconcile(text, alternative):
         return primary
     addressed = strip_conversation_wake_word(primary) or primary
     if (action in {"emergency_off", "mode_tabletop", "mode_floor", "approach_operator"}
-            or addressed in AFFIRMATIONS or addressed in RESUMPTIONS or len(tokens) < 3):
+            or is_affirmative(addressed) or addressed in RESUMPTIONS or len(tokens) < 3):
         return None
     negatives = {"not", "never", "don't", "dont", "without", "stop", "cancel", "avoid"}
     if negatives.intersection(words(alternative)) and not negatives.intersection(tokens):

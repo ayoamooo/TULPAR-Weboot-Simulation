@@ -34,8 +34,8 @@ CONDITIONS = (False, True, True, False, False, True)
 
 def tick(c, step):
     # Do not age short-term memory at fast-forward speed while waiting for a
-    # wall-clock model request. Cap only the two-visit test at real time here.
-    if os.environ["QA_SUITE"] == "memory" and c.dialogue_pending_epoch is not None:
+    # wall-clock model request during tests of session memory.
+    if os.environ["QA_SUITE"] in {"memory", "lesson"} and c.dialogue_pending_epoch is not None:
         time.sleep(step / 1000)
     if c.robot.step(step) == -1:
         raise RuntimeError("Webots stopped early")
@@ -247,6 +247,50 @@ def free_speech(c, step, path, model, say):
     assert not (r.proposed or r.drive.key or r.queue or r.current)
 
 
+def lesson_dialogue(c, step):
+    """Interactive controller path with typed turns, fresh OCR and no microphone."""
+    r = c.room
+    origin = tuple(c.gps.getValues()[:2])
+
+    def speak(text):
+        c.dispatch_spoken_text(text, keyboard=True)
+
+    def until(done, *, stationary=False):
+        for _ in range(5000):
+            tick(c, step)
+            if stationary:
+                assert not r.drive.key
+            if done():
+                return
+        raise AssertionError((r.current, r.queue, c.last_utterance))
+
+    speak("I am struggling with today's lecture, could you help me?")
+    until(lambda: c.dialogue_pending_epoch is None, stationary=True)
+    print("QA lesson proposal", r.proposed, c.last_utterance, flush=True)
+    assert r.proposed == ("go_screen", "inspect_slide")
+    speak("Yeah, go ahead")
+    until(lambda: bool(r.topic))
+    print("QA read", r.topic, flush=True)
+    assert os.environ["QA_TITLE"].casefold() in r.topic.casefold()
+    speak("Yes please")
+    until(lambda: c.dialogue_pending_epoch is None, stationary=True)
+    first = r.last_explanation
+    print("QA explanation", first, flush=True)
+    assert first
+    speak("Actually, explain it more simply and come back here.")
+    until(lambda: c.dialogue_pending_epoch is None, stationary=True)
+    print("QA lesson follow-up", r.proposed, c.last_utterance, flush=True)
+    assert r.proposed == ("discuss_topic", "return_origin")
+    speak("Yes")
+    until(lambda: r.last_explanation != first, stationary=True)
+    print("QA simpler", r.last_explanation, flush=True)
+    until(lambda: r.drive.key == "origin")
+    until(lambda: not r.drive.key)
+    error = math.dist(origin, c.gps.getValues()[:2])
+    print("QA lesson return error", error, flush=True)
+    assert error < .08 and not r.queue and r.lesson_origin is None
+
+
 def run(Controller, step, folder):
     from core.speech_robustness import decode, synthesise
     from vosk import Model, SetLogLevel
@@ -286,7 +330,9 @@ def run(Controller, step, folder):
             c.transcripts.put(turns[index][0])
 
         wait(24)
-        if os.environ["QA_SUITE"] == "free":
+        if os.environ["QA_SUITE"] == "lesson":
+            lesson_dialogue(c, step)
+        elif os.environ["QA_SUITE"] == "free":
             free_speech(c, step, path, model, say)
         elif os.environ["QA_SUITE"] in {"roundtrip", "memory", "board", "desk"}:
             roundtrip(c, step, say, folder, os.environ["QA_SUITE"])
@@ -407,5 +453,5 @@ def main(suite):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("suite", choices=("free", "panel", "seat", "slide", "alternate", "roundtrip", "memory", "board", "desk"))
+    parser.add_argument("suite", choices=("lesson", "free", "panel", "seat", "slide", "alternate", "roundtrip", "memory", "board", "desk"))
     main(parser.parse_args().suite)
