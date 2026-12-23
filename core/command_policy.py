@@ -6,6 +6,16 @@ import re
 from core.scene_targets import TARGET_ALIASES
 
 
+# Only an immediate controller turn may unlock a pending or suspended action.
+AFFIRMATIONS = frozenset((
+    "yes", "yes please", "correct", "sure", "do it", "go ahead", "that's right", "confirm", "please do",
+))
+RESUMPTIONS = frozenset((
+    "resume", "continue", "continue the previous task", "continue what you were doing before",
+    "finish the previous task", "resume the previous task", "carry on",
+))
+
+
 EMOTIONS = {
     "neutral", "happy", "sad", "surprised", "angry", "sleepy", "wink", "love", "thinking"
 }

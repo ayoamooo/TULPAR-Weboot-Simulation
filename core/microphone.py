@@ -89,11 +89,23 @@ class VoskMicrophone:
         vad_aggressiveness=3,
         on_utterance_quality=None,
         stop_assist=False,
+        free_speech_root=None,
     ):
         self.model_path = Path(model_path)
         self.on_transcript = on_transcript
         self.stop_assist = stop_assist
         self.stop_decoder = None
+        self.second_pass = None
+        self.turn_audio = None
+        self.fragments = []
+        if free_speech_root:
+            from core.free_speech import SecondPass, model_path as whisper_path
+            try:
+                path = whisper_path(free_speech_root)
+                if path:
+                    self.second_pass = SecondPass(free_speech_root, path, on_transcript, on_error)
+            except OSError:
+                on_error("Whisper model is unavailable. Continuing with Vosk.")
         self.on_error = on_error
         self.on_utterance_quality = on_utterance_quality
         self.vad_aggressiveness = vad_aggressiveness
@@ -111,17 +123,25 @@ class VoskMicrophone:
         self._stop.clear()
         self._ready.clear()
         self._startup_error = None
+        if self.second_pass:
+            self.second_pass.start()
         self._thread = Thread(target=self._listen, name="tulpar-microphone", daemon=True)
         self._thread.start()
         if not self._ready.wait(timeout=30.0):
-            self._stop.set()
-            self._thread.join(timeout=1.0)
+            self.stop()
             raise RuntimeError("Microphone startup timed out before audio capture became ready.")
         if self._startup_error:
+            self.stop()
             raise RuntimeError(self._startup_error)
+
+    def interrupt(self):
+        if self.second_pass:
+            self.second_pass.invalidate()
 
     def stop(self):
         self._stop.set()
+        if self.second_pass:
+            self.second_pass.invalidate(close=True)
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=1.0)
 
@@ -161,7 +181,10 @@ class VoskMicrophone:
         if self.stop_assist:
             self.stop_decoder = configure_vosk_recognizer(
                 KaldiRecognizer(model, SAMPLE_RATE, json.dumps(STOP_VOCAB)))
-        self.voice_gate = VoiceActivityGate(webrtcvad.Vad(self.vad_aggressiveness))
+        self.voice_gate = VoiceActivityGate(
+            webrtcvad.Vad(self.vad_aggressiveness),
+            release_silence_frames=36 if self.second_pass else 24,
+        )
         self.safety_triggered = False
 
     def _finish_segment(self):
@@ -176,15 +199,52 @@ class VoskMicrophone:
                     self.safety_triggered = True
                     self.on_transcript(rescued)
                     return
+        if (self.turn_audio is not None and
+                parse_spoken_command(primary.get("text", "")).action not in {"stop", "emergency_on"}):
+            if not self.turn_overflow and primary.get("text"):
+                self.fragments.append(primary)
+            return
         self._handle_result(primary)
+
+    def _finish_turn(self):
+        audio, self.turn_audio = self.turn_audio, None
+        fragments, self.fragments = self.fragments, []
+        if audio is None or self.safety_triggered or self.turn_overflow:
+            return
+        if self.turn_generation != self.second_pass.generation:
+            return
+        primary = {
+            "text": " ".join(item["text"] for item in fragments),
+            "result": [word for item in fragments for word in item.get("result", [])],
+        }
+        # Short control responses keep their original confidence gate. Longer
+        # sentences are decoded as one unit even if Vosk emitted partial finals.
+        if (len(primary["text"].split()) <= 3 and len(audio) <= SAMPLE_RATE * 2 * 3
+                and should_deliver_transcript(primary)):
+            self._handle_result(primary)
+        elif self.second_pass.ready:
+            self.second_pass.submit(self.turn_generation, bytes(audio), primary["text"])
+        else:
+            self._handle_result(primary)
 
     def feed_frame(self, frame):
         update = self.voice_gate.process(frame)
         if update.started:
             self.safety_triggered = False
+            if self.second_pass:
+                self.interrupt()
+                self.turn_generation = self.second_pass.generation
+                self.turn_audio = bytearray()
+                self.turn_overflow = False
+                self.fragments = []
         for audio in update.frames:
             if self.safety_triggered:
                 break
+            if self.turn_audio is not None:
+                if len(self.turn_audio) + len(audio) <= 20 * SAMPLE_RATE * 2:
+                    self.turn_audio.extend(audio)
+                else:
+                    self.turn_overflow = True
             if self.stop_decoder is not None:
                 self.stop_decoder.AcceptWaveform(audio)
             if self.recognizer.AcceptWaveform(audio):
@@ -205,6 +265,8 @@ class VoskMicrophone:
                 if self.stop_decoder is not None:
                     self.stop_decoder.Reset()
             self.recognizer.Reset()
+            if self.second_pass:
+                self._finish_turn()
 
     def _listen(self):
         try:

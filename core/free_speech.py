@@ -1,0 +1,134 @@
+"""Optional, offline second pass for complete classroom utterances."""
+from dataclasses import dataclass
+import os
+from pathlib import Path
+from queue import Empty, Full, Queue
+import re
+import sys
+from threading import Lock, Thread
+
+from core.command_policy import (
+    AFFIRMATIONS, RESUMPTIONS, parse_spoken_command, strip_conversation_wake_word,
+)
+
+
+@dataclass(frozen=True)
+class SpeechTurn:
+    text: str
+    alternative: str = ""
+
+
+def model_path(root):
+    configured = os.environ.get("TULPAR_WHISPER_MODEL")
+    if configured:
+        candidates = [Path(configured).expanduser()]
+    else:
+        cache = Path.home() / ".cache/huggingface/hub/models--Systran--faster-whisper-small"
+        candidates = [Path(root) / "voice-models/whisper-small"]
+        if (cache / "refs/main").is_file():
+            revision = (cache / "refs/main").read_text(encoding="ascii").strip()
+            if re.fullmatch("[0-9a-f]{40}", revision):
+                candidates.append(cache / "snapshots" / revision)
+    return next((p for p in candidates if all((p / name).is_file()
+                 for name in ("model.bin", "tokenizer.json", "config.json", "vocabulary.txt"))), None)
+
+
+def load_model(root, path):
+    runtime = Path(root) / "voice-models/whisper-runtime"
+    if runtime.is_dir() and str(runtime) not in sys.path:
+        sys.path.append(str(runtime))
+    from faster_whisper import WhisperModel
+    return WhisperModel(str(path), device="cpu", compute_type="int8", cpu_threads=4,
+                        local_files_only=True)
+
+
+def transcribe(model, pcm):
+    import numpy as np
+    samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
+    segments, _ = model.transcribe(samples, language="en", beam_size=1,
+                                   condition_on_previous_text=False, without_timestamps=True)
+    segments = list(segments)
+    if not segments or any(s.avg_logprob < -0.85 or s.no_speech_prob > .65
+                           or s.compression_ratio > 2.4 for s in segments):
+        return ""
+    return " ".join(" ".join(s.text for s in segments).split())[:501]
+
+
+def reconcile(text, alternative):
+    """A delayed decode must never confirm, unlock, resume or drop a negation."""
+    def words(value):
+        return re.findall(r"[a-z0-9']+", value.lower().replace("’", "'"))
+
+    tokens = words(text)
+    if not tokens or len(text) > 500:
+        return None
+    primary = " ".join(tokens)
+    action = parse_spoken_command(primary).action
+    if action in {"stop", "emergency_on"}:
+        return primary
+    addressed = strip_conversation_wake_word(primary) or primary
+    if (action in {"emergency_off", "mode_tabletop", "mode_floor", "approach_operator"}
+            or addressed in AFFIRMATIONS or addressed in RESUMPTIONS or len(tokens) < 3):
+        return None
+    negatives = {"not", "never", "don't", "dont", "without", "stop", "cancel", "avoid"}
+    if negatives.intersection(words(alternative)) and not negatives.intersection(tokens):
+        return None
+    return SpeechTurn(text, alternative if words(alternative) != tokens else "")
+
+
+class SecondPass:
+    """One worker, one pending utterance. A new turn invalidates older audio."""
+    def __init__(self, root, path, deliver, error):
+        self.root, self.path = root, path
+        self.deliver, self.error = deliver, error
+        self.lock = Lock()
+        self.generation = 0
+        self.pending = Queue(maxsize=1)
+        self.ready = self.closed = False
+
+    def start(self):
+        Thread(target=self.run, name="tulpar-whisper", daemon=True).start()
+
+    def invalidate(self, close=False):
+        with self.lock:
+            self.generation += 1
+            if self.closed:
+                return
+            try:
+                self.pending.get_nowait()
+            except Empty:
+                pass
+            if close:
+                self.closed = True
+                self.ready = False
+                self.pending.put_nowait(None)
+
+    def submit(self, generation, audio, alternative):
+        with self.lock:
+            if self.ready and not self.closed and generation == self.generation:
+                try:
+                    self.pending.put_nowait((generation, audio, alternative))
+                except Full:
+                    pass
+
+    def run(self):
+        try:
+            model = load_model(self.root, self.path)
+            with self.lock:
+                if self.closed:
+                    return
+                self.ready = True
+            while True:
+                job = self.pending.get()
+                if job is None:
+                    break
+                generation, audio, alternative = job
+                result = reconcile(transcribe(model, audio), alternative)
+                del audio, job, alternative
+                with self.lock:
+                    if not self.closed and generation == self.generation and result:
+                        self.deliver(result)
+                del result
+        except Exception:
+            self.invalidate(close=True)
+            self.error("Local Whisper unavailable. Continuing with Vosk.")
