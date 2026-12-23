@@ -277,6 +277,12 @@ def lesson_dialogue(c, step):
     first = r.last_explanation
     print("QA explanation", first, flush=True)
     assert first
+    speak("Come back to me and give me an everyday example.")
+    until(lambda: c.dialogue_pending_epoch is None, stationary=True)
+    print("QA lesson reverse order", r.proposed, flush=True)
+    assert r.proposed == ("return_origin", "discuss_topic")
+    speak("No")
+    assert not r.proposed and not r.drive.key
     speak("Actually, explain it more simply and come back here.")
     until(lambda: c.dialogue_pending_epoch is None, stationary=True)
     print("QA lesson follow-up", r.proposed, c.last_utterance, flush=True)

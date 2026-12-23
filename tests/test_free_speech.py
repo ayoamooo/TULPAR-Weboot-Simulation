@@ -30,6 +30,36 @@ class MeaningTests(unittest.TestCase):
         self.assertEqual(p.steps, ("discuss_topic", "return_origin"))
         self.assertTrue(p.confirm)
 
+    @patch("core.classroom_plan.request_structured", return_value='{"steps":["discuss_topic"]}')
+    def test_return_leg_cannot_replace_an_explanation_or_swap_its_order(self, model):
+        for phrase, first in (
+            ("Explain it and then come back", "discuss_topic"),
+            ("Give me an analogy before you return", "discuss_topic"),
+            ("Come back and give me a different example", "return_origin"),
+            ("Put it in plain terms after you come back", "return_origin"),
+            ("Before you come back, give me an example", "discuss_topic"),
+            ("After you return, could you explain it?", "return_origin"),
+            ("Come back and describe that idea", "return_origin"),
+        ):
+            with self.subTest(phrase=phrase):
+                p = infer_plan(phrase, (), "", lesson=True, can_return=True)
+                self.assertEqual(p.steps[0], first)
+                self.assertCountEqual(p.steps, ("discuss_topic", "return_origin"))
+                self.assertTrue(p.confirm)
+        # Explicitly speech-only clauses never need a trip through the planner.
+        self.assertLess(model.call_count, 7)
+        self.assertEqual(infer_plan("Please come back", (), "", lesson=True,
+                                    can_return=True).steps, ("return_origin",))
+        self.assertFalse(infer_plan("Return to the piano", (), "", lesson=True,
+                                    can_return=True).steps)
+        self.assertNotIn("return_origin", infer_plan("Never come back and explain it", (), "",
+                                                     lesson=True, can_return=True).steps)
+
+    @patch("core.classroom_plan.request_structured", return_value='{"steps":["go_door"]}')
+    def test_unrelated_travel_is_not_a_lesson_follow_up(self, model):
+        p = infer_plan("Come back and drive to the door", (), "", lesson=True, can_return=True)
+        self.assertFalse(p.steps)
+
     def test_unseen_verbs_do_not_block_an_explicitly_confirmed_proposal(self):
         p = validated_proposal("Would you mind positioning yourself beside the entrance?", proposal("go_door"))
         self.assertEqual(p.steps, ("go_door",))

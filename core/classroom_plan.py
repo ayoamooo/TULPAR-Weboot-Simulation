@@ -482,8 +482,10 @@ VISIT_SCHEMA = {
 
 
 def inspection_candidate(phrase):
-    return bool(TRAVEL.match(REQUEST.sub("", phrase)) and OBSERVE_CUE.search(phrase)
-                and RETURN_CUE.search(phrase))
+    observe = OBSERVE_CUE.search(phrase)
+    return bool(TRAVEL.match(REQUEST.sub("", phrase)) and observe
+                and RETURN_CUE.search(phrase, observe.end())
+                and not RETURN_CUE.match(REQUEST.sub("", phrase)))
 
 
 def named_places(phrase, keys):
@@ -643,14 +645,12 @@ def references_focus(phrase):
                 and re.search(REFERENCE.pattern + r"(?: for (?:me|us)| please| now)?(?:$| (?:and|then)\b)", phrase))
 
 
-def plan_schema(*, focus, lesson, can_return):
+def plan_schema(*, focus, lesson):
     """Offer only meaningful skills and skip speech generation for actions."""
     allowed = [s for s in sorted(SKILLS) if not focus or s.endswith("_focus")
                or not s.startswith(("go_", "face_", "locate_"))]
     if lesson:
         allowed.append("discuss_topic")
-        if can_return:
-            allowed.append("return_origin")
 
     def record(**fields):
         return {"type": "object", "properties": fields, "required": list(fields),
@@ -666,6 +666,45 @@ def plan_schema(*, focus, lesson, can_return):
     return {"oneOf": [actions, spoken]}, allowed
 
 
+def lesson_return(text, history, state, referent):
+    """Bind the known return leg and plan the other clause independently.
+
+    The model only sees the remaining request. It cannot reorder the route,
+    silently drop the explanation, authorise another destination or change
+    the captured pose. Leave unsupported combinations for clarification.
+    """
+    phrase = clean(text)
+    if re.match(r"^(?:before|after)\b", phrase):
+        opening = re.fullmatch(r"\s*(before|after)\s+([^,]+),\s*(.+)", text, re.IGNORECASE)
+        if not opening:
+            return Plan(response="Which should I do first? I'll wait here.")
+        connector, first, second = opening.groups()
+        parts = [clean(second), connector.lower(), clean(first)]
+    else:
+        parts = re.split(r"\s+(and then|and|then|before|after that|after)\s+", phrase)
+    unclear = Plan(response="Could you give me one request at a time? I'll stay here.")
+    if len(parts) not in (1, 3) or len(RETURN_CUE.findall(phrase)) != 1:
+        return unclear
+    steps = ["return_origin"]
+    if len(parts) == 3:
+        first, connector, second = parts
+        returning_first = bool(RETURN_CUE.search(first))
+        other = second if returning_first else first
+        # Distinguish a temporal subordinate clause from two successive requests.
+        if connector == "after":
+            returning_first = not returning_first
+        other_plan = infer_plan(other, history, state, lesson=True, referent=referent)
+        if other_plan.steps != ("discuss_topic",):
+            return unclear
+        steps.insert(1 if returning_first else 0, "discuss_topic")
+    if re.match(r"^(?:what|why|who|when|where|how|is|are|did|do i|can i)\b", phrase):
+        return Plan(("discuss_topic",))
+    result = validated_proposal(text, json.dumps({"steps": steps}), lesson=True, can_return=True)
+    if not result.steps and NEGATIVE.search(phrase):
+        return Plan(("discuss_topic",))
+    return result
+
+
 def infer_plan(text, history, state, *, alternative="", referent=None, lesson=False, can_return=False):
     if past_observation(clean(text)):
         return Plan(("recall_observation",))
@@ -677,6 +716,14 @@ def infer_plan(text, history, state, *, alternative="", referent=None, lesson=Fa
     # negate a gesture or treat two names for one place as two destinations.
     if len(text) > 500:
         return Plan(response="Please split that request into shorter tasks.")
+    if lesson:
+        phrase = clean(text)
+        if can_return and RETURN_CUE.search(phrase):
+            return lesson_return(text, history, state, referent)
+        # If the independent gate already forbids actuation (including a
+        # request to explain or illustrate), bypass action selection entirely.
+        if NEGATIVE.search(phrase):
+            return Plan(("discuss_topic",))
     use_focus = bool(referent and references_focus(clean(text)))
     system = SYSTEM + "\nCurrent state: " + state[:520]
     if use_focus:
@@ -688,11 +735,6 @@ def infer_plan(text, history, state, *, alternative="", referent=None, lesson=Fa
                    "For all spoken answers, including examples and requests to explain in "
                    "simpler terms, use discuss_topic. It has the title and previous answer. "
                    "Do not invent a topic or read it again.")
-        if can_return:
-            system += (" If also asked to come back, include return_origin in the requested order. "
-                       "It returns to the actual departure point. Do not use go_home for this. "
-                       "A request for both travel and an example or explanation needs TWO "
-                       "steps, e.g. [\"return_origin\",\"discuss_topic\"] if travel comes first.")
     else:
         system += ("\nNo slide has been read yet. If the student needs help with the current "
                    "lecture, use steps=[\"inspect_slide\"] to obtain the missing context.")
@@ -712,7 +754,7 @@ def infer_plan(text, history, state, *, alternative="", referent=None, lesson=Fa
     else:
         content = text
     messages.append({"role": "user", "content": content})
-    wire, allowed = plan_schema(focus=use_focus, lesson=lesson, can_return=can_return)
+    wire, allowed = plan_schema(focus=use_focus, lesson=lesson)
     raw = request_structured(messages, wire, limit=112, temperature=0.0)
     try:
         plan = validated_proposal(text, raw, lesson=lesson, can_return=can_return)
@@ -722,7 +764,7 @@ def infer_plan(text, history, state, *, alternative="", referent=None, lesson=Fa
                        "\nReturn compact JSON. Keep the response under 25 words.")
         retry = request_structured([concise, messages[-1]], wire, limit=112, temperature=0.0)
         plan = validated_proposal(text, retry, lesson=lesson, can_return=can_return)
-    if use_focus and any(s not in allowed for s in plan.steps):
+    if use_focus and "inspect_slide" not in plan.steps and any(s not in allowed for s in plan.steps):
         return Plan(response="Which object should I use?")
     if plan.steps and "inspect_slide" not in plan.steps and not supported_targets(clean(text), plan.steps):
         if alternative:
