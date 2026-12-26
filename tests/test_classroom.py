@@ -866,19 +866,69 @@ class TaskTests(unittest.TestCase):
         r.receive(job, Plan(response="Picture a satellite."))
         r.handle("Could you put that in simpler words?", semantic=True)
         follow = c.dialogue_requests.get_nowait()
-        with patch("core.classroom_plan.request_structured", return_value='{"steps":[]}') as model:
-            r.receive(follow, follow.run())
-            self.assertNotIn("Orbital mechanics", str(model.call_args))
-            self.assertNotIn("Picture a satellite", str(model.call_args))
-        answer = c.dialogue_requests.get_nowait()
-        with patch("core.classroom.request_structured", return_value='{"answer":"A falling ball."}') as voice:
-            self.assertEqual(answer.run().response, "A falling ball.")
+        with patch("core.classroom_plan.request_structured") as model, patch(
+            "core.classroom.request_structured", return_value='{"answer":"A falling ball."}'
+        ) as voice:
+            self.assertEqual(follow.run().response, "A falling ball.")
+            model.assert_not_called()
+            voice.assert_called_once()
             context = json.loads(voice.call_args.args[0][-1]["content"])
             self.assertEqual(context["previous"], "Picture a satellite.")
             self.assertEqual(context["heading"], "Orbital mechanics")
             self.assertEqual(context["question"], follow.text)
         self.assertFalse(r.drive.key)
         self.assertEqual(c.dialogue_history, [])
+
+    def test_topic_switch_follow_up_uses_recent_context_without_stale_slide(self):
+        self.read_lesson()
+        r, c = self.room, self.c
+        r.handle("Why is the sky blue?", semantic=True)
+        first = c.dialogue_requests.get_nowait()
+        self.assertEqual(first.explain, "Orbital mechanics")
+        r.receive(first, Plan(response="Air scatters blue light."))
+        r.handle("Can you say that more simply?", semantic=True)
+        follow = c.dialogue_requests.get_nowait()
+        with patch("core.classroom.request_structured", return_value='{"answer":"Blue light spreads."}') as model:
+            r.receive(follow, follow.run())
+            context = json.loads(model.call_args.args[0][-1]["content"])
+            self.assertFalse(context["heading"])
+            self.assertEqual(context["prior_question"], first.text)
+            self.assertEqual(context["previous"], "Air scatters blue light.")
+        self.assertEqual(r.topic, "Orbital mechanics")
+        self.assertFalse(c.dialogue_history or r.proposed or r.drive.key)
+        r.handle("Why is it red at sunset?", semantic=True)
+        next_question = c.dialogue_requests.get_nowait()
+        self.assertEqual(next_question.prior_question, "Why is the sky blue?")
+        self.assertEqual(next_question.prior_explanation, "Blue light spreads.")
+
+    def test_open_question_only_accepts_a_spoken_reply(self):
+        h = (("user", "How do clouds form?"), ("assistant", "Water condenses."))
+        job = Request(0, "What about rain?", h, "")
+        with patch("core.classroom.request_structured", return_value='{"answer":"Rain falls."}') as model:
+            self.assertEqual(job.run().response, "Rain falls.")
+            messages, schema = model.call_args.args
+            self.assertEqual(set(schema["properties"]), {"answer"})
+            self.assertEqual(json.loads(messages[-1]["content"])["previous"], h[1][1])
+            model.return_value = '{"answer":"Okay.","steps":["go_door"]}'
+            self.assertFalse(job.run().steps)
+            model.side_effect = ['{"answer":"truncated', '{"answer":"Rain falls."}']
+            self.assertEqual(job.run().response, "Rain falls.")
+
+    @patch("core.classroom.request_structured")
+    def test_reversed_comparison_in_a_second_example_is_retried(self, model):
+        job = Request(0, "Another example please", (), "", explain="Motion",
+                      prior_explanation="A heavier load takes more force to accelerate at the same rate.")
+        bad = '{"answer":"The heavier cart requires less force."}'
+        model.side_effect = [bad, '{"answer":"A loaded truck needs more force."}']
+        self.assertIn("more force", job.run().response)
+        retry = json.loads(model.call_args.args[0][-1]["content"])
+        self.assertEqual(retry["required_phrase"], "more force")
+        model.side_effect = [bad, bad]
+        self.assertNotIn("less force", job.run().response)
+        model.side_effect = [bad]
+        question = Request(1, "And for a lighter cart?", (), "", explain="Motion",
+                           prior_explanation=job.prior_explanation)
+        self.assertIn("less force", question.run().response)
 
     def test_repeated_explanation_is_retried(self):
         job = Request(0, "Give me an example", (), "", explain="Gravity",
@@ -897,6 +947,7 @@ class TaskTests(unittest.TestCase):
         self.assertFalse(r.drive.key)
         r.handle("Yes")
         job = c.dialogue_requests.get_nowait()
+        self.assertEqual(job.text, "explain")
         r.update()
         self.assertFalse(r.drive.key)
         c.gps.getValues.return_value = (1.65, 0.0, 0.0)

@@ -792,6 +792,27 @@ def plan_schema(*, focus, lesson):
     return {"oneOf": [actions, spoken]}, allowed
 
 
+def lesson_clauses(text):
+    """Return the same clause boundaries for planning and for spoken teaching."""
+    phrase = clean(text)
+    if re.match(r"^(?:before|after)\b", phrase):
+        opening = re.fullmatch(r"\s*(before|after)\s+([^,]+),\s*(.+)", text, re.IGNORECASE)
+        if not opening:
+            return ()
+        connector, first, second = opening.groups()
+        parts = [clean(second), connector.lower(), clean(first)]
+    else:
+        parts = re.split(r"\s+(and then|and|then|before|after that|after)\s+", phrase)
+    return parts
+
+
+def discussion_clause(text):
+    parts = lesson_clauses(text)
+    if len(parts) != 3:
+        return text
+    return parts[2] if RETURN_CUE.search(parts[0]) else parts[0]
+
+
 def lesson_return(text, history, state, referent):
     """Bind the known return leg and plan the other clause independently.
 
@@ -800,14 +821,9 @@ def lesson_return(text, history, state, referent):
     the captured pose. Leave unsupported combinations for clarification.
     """
     phrase = clean(text)
-    if re.match(r"^(?:before|after)\b", phrase):
-        opening = re.fullmatch(r"\s*(before|after)\s+([^,]+),\s*(.+)", text, re.IGNORECASE)
-        if not opening:
-            return Plan(response="Which should I do first? I'll wait here.")
-        connector, first, second = opening.groups()
-        parts = [clean(second), connector.lower(), clean(first)]
-    else:
-        parts = re.split(r"\s+(and then|and|then|before|after that|after)\s+", phrase)
+    parts = lesson_clauses(text)
+    if not parts:
+        return Plan(response="Which should I do first? I'll wait here.")
     unclear = Plan(response="Could you give me one request at a time? I'll stay here.")
     if len(parts) not in (1, 3) or len(RETURN_CUE.findall(phrase)) != 1:
         return unclear
@@ -843,6 +859,30 @@ COMMON_WORDS = frozenset(
     "what which were have that this from about earlier could remind remember mentioned mention "
     "discuss discussed talking talk said tell told last before please again first just already".split()
 )
+
+
+def conversation_question(text):
+    """A narrow speech-only path. Leave scene evidence and mixed intents to the planner."""
+    if len(text) > 500:
+        return False
+    phrase = clean(text)
+    if (RECALL_QUESTION.match(phrase) or RETURN_CUE.search(phrase) or TRAVEL.search(phrase)
+            or lecture_request(phrase)):
+        return False
+    if (re.search(r"\b(?:here|there|room|classroom|slides?|lecture|lesson|presentation|"
+                  r"tables?|chairs?|seats?|desks?|screen|camera|visible|seeing|see|look|read|"
+                  r"inspect|shown|written|route|heading|robot|your|model|wave|nod|gesture|"
+                  r"turn|pause|cancel|stop|instead|then|where|moved|behind|nearby|front)\b", phrase)
+            or named_places(phrase, ALIASES) or past_observation(phrase)):
+        return False
+    body = REQUEST.sub("", phrase)
+    return bool(re.match(
+        r"^(?:why|how (?:do|does|did|is|are|would|can)|what (?:is|are|was|were|does|makes|about|"
+        r"happens|causes|did we just)|what's|who (?:is|was)|when (?:is|was|did)|"
+        r"(?:tell me |explain |describe |say |put |give (?:me|us) |break ).*"
+        r"\b(?:example|analogy|simpler|simply|simple|terms|words|detail|again|down)|"
+        r"another (?:example|analogy))\b", body
+    ))
 
 
 def recall_conversation(text, history):

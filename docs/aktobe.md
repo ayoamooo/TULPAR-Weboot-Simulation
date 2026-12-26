@@ -47,6 +47,17 @@ destination clears the old task, even if you decline the replacement.
 During an announcement, name the destination you are cancelling or address
 TULPAR directly to distinguish the new request from speaker echo.
 
+### Following a change of subject
+
+After reading a slide, try “Why is the sky blue?” and “Can you say that more
+simply?”. The robot can answer a factual question in one local generation.
+A follow-up uses the preceding exchange. The robot keeps the slide title and
+return position available separately. Questions about the room still use the
+scene and camera paths. When an example reverses an explicit comparison such
+as “more force” to “less force”, the controller retries once and can decline
+to give that example. This check covers a few English word pairs. Generated
+explanations can still contain factual errors.
+
 ### Conversation memory
 
 Ask “What did I say about my astronomy project?” after mentioning it in an
@@ -241,6 +252,7 @@ None of these checks opens the microphone.
 | `python -B tools/noise_checks.py` | Count gate activations, repeat requests and delivered transcripts on 40 one-second inputs without speech |
 | `python -B tools/classroom_checks.py latency` | Paced synthetic PCM through recognition and real-time Webots playback, with a spoken interruption |
 | `python -B tools/dialogue_timing.py` | Warm local planning times on 12 fixed texts, without audio or Webots |
+| `python -B tools/classroom_checks.py conversation` | Read a slide, change topic and check six typed questions, including a recap. Reports wall time to dispatch and checks topic words and absence of motion, without grading scientific accuracy. |
 | `python -B tools/classroom_checks.py lesson` | Typed dialogue with local inference, screen capture, a simpler explanation and a measured trip back |
 | `python -B tools/classroom_checks.py lesson_reverse` | Typed dialogue with the trip back before the next example |
 | `python -B tools/free_speech_checks.py` | Text planning in a minimal floor-mode context |

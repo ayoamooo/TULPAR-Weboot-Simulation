@@ -35,7 +35,7 @@ CONDITIONS = (False, True, True, False, False, True)
 def tick(c, step):
     # Keep the Webots clock close to wall time during inference. Otherwise a
     # cold vision request can consume the entire simulated return journey.
-    paced = {"memory", "lesson", "lesson_reverse", "roundtrip", "board", "desk", "trip", "trip_reverse", "trip_voice"}
+    paced = {"memory", "lesson", "lesson_reverse", "roundtrip", "board", "desk", "trip", "trip_reverse", "trip_voice", "conversation"}
     if os.environ["QA_SUITE"] in paced and c.dialogue_pending_epoch is not None:
         time.sleep(step / 1000)
     if c.robot.step(step) == -1:
@@ -315,6 +315,37 @@ def lesson_trip(c, step, *, return_first, spoken=None):
     assert error < .08 and r.lesson_origin is None and not r.queue and not r.saved
 
 
+def check_topic_change(c, speak, until):
+    """Keep real camera evidence separate from a new, spoken topic."""
+    r = c.room
+    title, departure = r.topic, r.lesson_origin
+    checks = (
+        ("Why is the sky blue?", ("blue", "scatter")),
+        ("Can you say that more simply?", ("blue", "sky", "scatter")),
+        ("Why is it red at sunset?", ("scatter", "longer path", "more atmosphere", "more air")),
+        ("Could you give me another example?", ("light", "scatter", "sun", "red", "blue", "air")),
+        ("How does a rainbow form?", ("light", "rain", "water", "droplet")),
+        ("What did we just talk about?", ("light", "rain", "water", "droplet")),
+    )
+    durations = []
+    for question, related in checks:
+        before = c.last_utterance
+        start = time.perf_counter()
+        speak(question)
+        until(lambda: c.dialogue_pending_epoch is None, stationary=True)
+        durations.append(time.perf_counter() - start)
+        answer = c.last_utterance.casefold()
+        print("QA topic", question, round(durations[-1], 3), c.last_utterance, flush=True)
+        assert not (r.proposed or r.queue or r.current or r.drive.key)
+        assert title == r.topic and departure is r.lesson_origin
+        assert before != c.last_utterance and "gravit" not in answer and "slide" not in answer
+        assert any(term in answer for term in related), question
+        # A topic match alone missed a reversed explanation of low-angle sunlight.
+        if any(word in answer for word in ("dawn", "sunrise", "sunset")):
+            assert not any(error in answer for error in ("less atmosphere", "less air", "shorter path")), answer
+    print("QA topic median to dispatch", round(statistics.median(durations), 3), flush=True)
+
+
 def lesson_dialogue(c, step, *, return_first=False):
     """Interactive controller path with typed turns, fresh OCR and no microphone."""
     r = c.room
@@ -345,6 +376,9 @@ def lesson_dialogue(c, step, *, return_first=False):
     first = r.last_explanation
     print("QA explanation", first, flush=True)
     assert first
+    if os.environ["QA_SUITE"] == "conversation":
+        check_topic_change(c, speak, until)
+        return
     speak("Come back to me and give me an everyday example.")
     until(lambda: c.dialogue_pending_epoch is None, stationary=True)
     print("QA lesson reverse order", r.proposed, flush=True)
@@ -494,7 +528,7 @@ def run(Controller, step, folder):
         path = Path(os.environ["QA_MODEL"])
         model = Model(str(path))
         turns = []
-        if os.environ["QA_SUITE"] not in {"latency", "trip", "trip_reverse"}:
+        if os.environ["QA_SUITE"] not in {"latency", "trip", "trip_reverse", "conversation"}:
             prompts = (PHRASES[8],) if os.environ["QA_SUITE"] == "trip_voice" else PHRASES
             voice, clips = synthesise(prompts)
             turns = [decode("stop_assist", model, path, clips[q]) if q in clips else [] for q in PHRASES]
@@ -528,7 +562,7 @@ def run(Controller, step, folder):
             lesson_trip(c, step, return_first=True, spoken=(synthetic_turn(path, model, prompt), say))
         elif os.environ["QA_SUITE"] in {"trip", "trip_reverse"}:
             lesson_trip(c, step, return_first=os.environ["QA_SUITE"] == "trip")
-        elif os.environ["QA_SUITE"] in {"lesson", "lesson_reverse"}:
+        elif os.environ["QA_SUITE"] in {"lesson", "lesson_reverse", "conversation"}:
             lesson_dialogue(c, step, return_first=os.environ["QA_SUITE"] == "lesson_reverse")
         elif os.environ["QA_SUITE"] == "free":
             free_speech(c, step, path, model, say)
@@ -693,5 +727,5 @@ def main(suite):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("suite", choices=("latency", "trip_voice", "trip", "trip_reverse", "lesson", "lesson_reverse", "free", "panel", "seat", "slide", "alternate", "roundtrip", "memory", "board", "desk"))
+    parser.add_argument("suite", choices=("latency", "conversation", "trip_voice", "trip", "trip_reverse", "lesson", "lesson_reverse", "free", "panel", "seat", "slide", "alternate", "roundtrip", "memory", "board", "desk"))
     main(parser.parse_args().suite)

@@ -3,7 +3,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from core.classroom_plan import infer_plan, validated_proposal
+from core.classroom_plan import conversation_question, infer_plan, validated_proposal
 
 
 def proposal(*steps):
@@ -11,6 +11,27 @@ def proposal(*steps):
 
 
 class MeaningTests(unittest.TestCase):
+    def test_teaching_request_excludes_the_travel_clause(self):
+        from core.classroom_plan import discussion_clause
+        for text, expected in (
+            ("Come back to me and give me an everyday example", "give me an everyday example"),
+            ("Before you return, explain it more simply", "explain it more simply"),
+            ("Explain the topic then return", "explain the topic"),
+            ("After explaining the topic, come back here", "explaining the topic"),
+        ):
+            self.assertEqual(discussion_clause(text), expected)
+
+    def test_factual_shortcut_excludes_classroom_evidence_and_action_requests(self):
+        for phrase in ("How do tides form?", "What about eclipses?", "Could you put it in simple words?",
+                       "Why is it red at sunset?", "Give us another example", "What did we just talk about?"):
+            self.assertTrue(conversation_question(phrase), phrase)
+        for phrase in ("What are we studying today?", "What did I say about astronomy?",
+                       "What's on the slide?", "Could you explain gravity and then return?",
+                       "What is behind me?", "Why did you go to the desk?", "What is your model?",
+                       "Why are the chairs near the board?", "Could you bring me back an example?",
+                       "Can you describe the classroom in simple words?", "What does the camera see?"):
+            self.assertFalse(conversation_question(phrase), phrase)
+
     @patch("core.classroom_plan.request_structured")
     def test_recall_attributes_each_quote_and_never_executes_it(self, model):
         history = (("user", "My astronomy project is about Europa."), ("assistant", "Europa orbits Jupiter."))
