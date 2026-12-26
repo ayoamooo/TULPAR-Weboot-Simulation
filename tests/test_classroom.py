@@ -9,7 +9,7 @@ from queue import Queue
 from unittest.mock import MagicMock, patch
 
 from core.classroom import (
-    SLIDE_FOV, Classroom, Request, crop_camera_frame, encode_camera, heading_from_lines, qualitative_caption,
+    SLIDE_FOV, Classroom, Request, crop_camera_frame, encode_camera, heading_from_lines, inspection_caption, qualitative_caption,
 )
 from core.classroom_drive import scan_obstacles
 from core.classroom_map import (
@@ -210,6 +210,19 @@ class PlanningTests(unittest.TestCase):
             self.assertEqual(job.run().heading, "Clear heading")
             self.assertEqual(ocr.call_count, 2)
             self.assertNotEqual(ocr.call_args_list[0], ocr.call_args_list[1])
+
+    @patch("core.classroom.read_heading")
+    def test_inspection_requires_independent_lettering_evidence(self, read):
+        guess = 'Books with titles like "Campus Library".'
+        read.return_value = "CAMPUS LIBRARY"
+        self.assertEqual(inspection_caption(guess, b"png"), "In the image I can read CAMPUS LIBRARY")
+        read.assert_called_once_with(b"png")
+        for line in ("LIB", None, "EXIT"):
+            read.return_value = line
+            self.assertIn("couldn't verify", inspection_caption(guess, b"png"))
+        read.reset_mock()
+        self.assertEqual(inspection_caption("Wooden shelves.", b"png"), "Wooden shelves.")
+        read.assert_not_called()
 
     def test_inspection_caption_does_not_assert_unverified_counts(self):
         self.assertEqual(
