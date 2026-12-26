@@ -34,6 +34,28 @@ from this call. The first detected speech playback can trigger a nod. The offer 
 explain expires after 25 simulated seconds. A direct follow-up can refer to the
 reading for 120 simulated seconds. Stop cancels pending work and restores the camera.
 
+Try a complete request while TULPAR is driving to the bookshelf.
+
+> Forget about the bookshelf, read the slide and explain it after you come back.
+
+Listen to the proposed order, then say “yes” or “no”. For the opposite order,
+ask TULPAR to explain the slide **before returning**. The controller records
+the departure position and heading on confirmation. It checks a new camera
+frame on arrival. If it cannot read the heading it stops at the screen.
+A pause preserves the point of departure. Explicitly withdrawing the current
+destination clears the old task, even if you decline the replacement.
+During an announcement, name the destination you are cancelling or address
+TULPAR directly to distinguish the new request from speaker echo.
+
+### Conversation memory
+
+Ask “What did I say about my astronomy project?” after mentioning it in an
+ordinary conversation. TULPAR selects one exchange by matching topic words
+in up to 12 recent exchanges held in memory. It can miss synonyms. Requests
+for a speaker’s words quote that speaker directly. For a recap of a discussion,
+the local model receives the matched exchange through a speech-only request. Camera
+readings and movement plans stay separate. Restarting clears the history.
+
 ## Spatial memory and instruments
 
 Drag a chair partway into the aisle in Webots. Wait about one simulated second,
@@ -224,6 +246,9 @@ None of these checks opens the microphone.
 | `python -B tools/free_speech_checks.py` | Text planning in a minimal floor-mode context |
 | `python -B tools/free_speech_checks.py --audio` | Synthetic voice through recognition and planning |
 | `python -B tools/free_speech_checks.py --asr-only --snr 12` | Word errors with reproducible additive noise at 12 dB SNR |
+| `python -B tools/classroom_checks.py trip` | Replace an active route, read the slide, return and explain |
+| `python -B tools/classroom_checks.py trip_reverse` | Replace an active route, explain at the screen and then return |
+| `python -B tools/classroom_checks.py trip_voice` | In-memory synthetic speech through local recognition during a route announcement, with a spoken confirmation and camera check |
 | `python -B tools/classroom_checks.py free` | Isolated Webots controller, synthetic trip, confirmation, gesture and typed follow-up |
 
 In single warm runs on the development laptop with Qwen3 4B, the median

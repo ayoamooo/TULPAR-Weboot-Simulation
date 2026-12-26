@@ -11,6 +11,67 @@ def proposal(*steps):
 
 
 class MeaningTests(unittest.TestCase):
+    @patch("core.classroom_plan.request_structured")
+    def test_recall_attributes_each_quote_and_never_executes_it(self, model):
+        history = (("user", "My astronomy project is about Europa."), ("assistant", "Europa orbits Jupiter."))
+        self.assertEqual(infer_plan("What did I say about Europa?", history, "").response,
+                         'You said, "My astronomy project is about Europa."')
+        self.assertEqual(infer_plan("What did you say about Europa?", history, "").response,
+                         'I said, "Europa orbits Jupiter."')
+        self.assertNotIn("Jupiter", infer_plan("What did I say about Jupiter?", history, "").response)
+        self.assertFalse(infer_plan("What did I say about the door?",
+                                   (("user", "Go to the door"), ("assistant", "No.")), "").steps)
+        model.assert_not_called()
+
+    @patch("core.classroom_plan.request_structured", return_value='{"answer":"You chose Europa."}')
+    def test_recall_uses_one_matching_exchange_outside_the_short_prompt(self, model):
+        recent = (("user", "How does rain form?"), ("assistant", "Droplets grow.")) * 5
+        topic = (("user", "I picked Europa for my astronomy project."), ("assistant", "Interesting choice."))
+        q = "What did we discuss about my astronomy project?"
+        p = infer_plan(q, topic + recent, "")
+        self.assertEqual(p.response, "You chose Europa.")
+        messages, schema = model.call_args.args
+        self.assertEqual(set(schema["properties"]), {"answer"})
+        self.assertIn("Europa", messages[-1]["content"])
+        self.assertNotIn("Droplets", str(messages))
+        model.return_value = proposal("go_shelf")
+        self.assertFalse(infer_plan(q, topic + recent, "").steps)
+        model.reset_mock()
+        for history in (recent, topic + recent * 3, (("assistant", "astronomy"),)):
+            self.assertFalse(infer_plan(q, history, "").steps)
+            model.assert_not_called()
+
+
+    @patch("core.classroom_plan.request_structured", return_value='{"intent":"read_explain_and_return"}')
+    def test_fresh_lesson_orders_are_grounded_in_the_request(self, model):
+        for text, return_first in (
+            ("Go closer to the screen, read the slide and come back to explain it", True),
+            ("Check the slides and give me a summary once you return", True),
+            ("Read the presentation and explain it when you come back", True),
+            ("Read the slide, explain it and then come back", False),
+            ("Read the slide and walk me through it before returning", False),
+            ("Check the screen and return after you explain it", False),
+            ("Read the slide and before you return explain it", False),
+        ):
+            with self.subTest(text=text):
+                p = infer_plan(text, (), "", lesson=True, can_return=True)
+                tail = ("return_origin", "discuss_topic")
+                self.assertEqual(p.steps, ("go_screen", "inspect_slide", *(tail if return_first else tail[::-1])))
+                self.assertTrue(p.confirm)
+
+    @patch("core.classroom_plan.request_structured", return_value='{"intent":"read_explain_and_return"}')
+    def test_do_not_salvage_an_unsafe_slide_trip(self, model):
+        for text in ("Don't read the slide and explain it when you return",
+                     "Read the slide and return to the door and explain it",
+                     "Imagine you read the slide and come back to explain it",
+                     "Read the slide and wave then come back to explain it",
+                     'Repeat "read the slide and explain it after returning"'):
+            self.assertFalse(infer_plan(text, (), "").steps, text)
+        model.assert_not_called()
+        for raw in (None, "{}", '{"intent":"other"}', '{"intent":"read_explain_and_return","extra":true}'):
+            model.return_value = raw
+            self.assertFalse(infer_plan("Read the slide and come back to explain it", (), "").steps)
+
     def test_compact_proposals_and_spoken_answers_are_distinct(self):
         p = validated_proposal("Greet me", '{"steps":["wave"]}')
         self.assertTrue(p.confirm)

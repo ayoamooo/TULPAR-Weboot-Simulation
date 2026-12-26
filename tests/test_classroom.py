@@ -16,6 +16,7 @@ from core.classroom_map import (
     FURNITURE,
     LABELS,
     START,
+    Place,
     Grid,
     Rect,
     landmarks,
@@ -273,6 +274,125 @@ class TaskTests(unittest.TestCase):
         c.range_sensor.getValue.return_value = 1.5
         c.robot.getDevice.return_value.getRangeImage.return_value = [math.inf] * 181
         self.room = Classroom(c)
+
+    def test_dialogue_window_is_bounded_and_recall_does_not_reenter_history(self):
+        r, c = self.room, self.c
+        for i in range(14):
+            r.receive(Request(1, f"My project number is {i}", (), ""), Plan(response="All right."))
+        self.assertEqual(len(c.dialogue_history), 24)
+        self.assertEqual(c.dialogue_history[0], ("user", "My project number is 2"))
+        before = list(c.dialogue_history)
+        r.handle("What did I say about my project?", semantic=True)
+        job = c.dialogue_requests.get_nowait()
+        r.receive(job, job.run())
+        self.assertEqual(c.dialogue_history, before)
+        self.assertIn("number is 13", c.say.call_args.args[0])
+
+    def propose_lesson(self):
+        r, c = self.room, self.c
+        r.handle("Go to the bookshelf")
+        self.assertEqual(r.drive.key, "shelf")
+        r.handle("Actually, forget about the bookshelf. Read the slide and explain it when you come back.",
+                 semantic=True)
+        self.assertFalse(r.drive.key or r.saved)
+        job = c.dialogue_requests.get_nowait()
+        self.assertNotIn("bookshelf", job.text)
+        with patch("core.classroom_plan.request_structured", return_value='{"intent":"read_explain_and_return"}'):
+            r.receive(job, job.run())
+        self.assertEqual(r.proposed, ("go_screen", "inspect_slide", "return_origin", "discuss_topic"))
+        self.assertFalse(r.drive.key or r.saved)
+
+    def test_decline_replacement_does_not_revive_cancelled_trip(self):
+        self.propose_lesson()
+        self.room.handle("No")
+        self.room.handle("Resume")
+        self.assertFalse(self.room.drive.key or self.room.queue or self.room.proposed)
+
+    def test_pause_retains_confirmed_departure(self):
+        self.propose_lesson()
+        r, c = self.room, self.c
+        c.gps.getValues.return_value = (1.25, -.02, 0)
+        r.handle("Yes")
+        c.gps.getValues.return_value = (1.8, 0, 0)
+        r.handle("Pause")
+        self.assertIsNone(r.drive.key)
+        r.lesson_origin = None
+        r.handle("Resume")
+        self.assertEqual(r.drive.key, "screen")
+        self.assertEqual(r.lesson_origin.stand, (1.25, -.02))
+
+    def capture_lesson(self):
+        self.propose_lesson()
+        r, c = self.room, self.c
+        r.topic, r.topic_until = "Previous slide", 0
+        r.handle("Yes")
+        self.assertFalse(r.topic)
+        c.gps.getValues.return_value = (*r.drive.places["screen"].stand, 0)
+        with patch.object(r.drive, "step", return_value="arrived"):
+            r.update()
+        c.robot.getTime.return_value = 2
+        r.update()
+        self.assertEqual(r.current, "inspect_slide")
+        c.robot.getTime.return_value = 4
+        c.last_speaker_playback_state = False
+        c.latest_recognition = {"scene-screen": (3, 3)}
+        c.last_recognition_time = 4
+        c.camera.getWidth.return_value = c.camera.getHeight.return_value = 1
+        c.camera.getImage.return_value = bytes(4)
+        r.update()
+        self.assertEqual(r.queue, ["return_origin", "discuss_topic"])
+        return c.dialogue_requests.get_nowait()
+
+    def test_no_expiry_check_before_capture_or_premature_explanation(self):
+        job = self.capture_lesson()
+        r, c = self.room, self.c
+        c.say.reset_mock()
+        r.receive(job, Plan(heading="Gravitation", response="Would you like an explanation?"))
+        c.say.assert_not_called()
+        c.robot.getTime.return_value = 6
+        r.update()
+        self.assertEqual(r.drive.key, "origin")
+        self.assertEqual(r.drive.departure.stand, START)
+        self.assertEqual(r.queue, ["discuss_topic"])
+
+    def test_unreadable_slide_invalidates_whole_itinerary(self):
+        job = self.capture_lesson()
+        r, c = self.room, self.c
+        r.receive(job, Plan(response="Unreadable"))
+        c.robot.getTime.return_value = 6
+        r.update()
+        self.assertFalse(r.queue or r.drive.key or r.lesson_origin or r.topic)
+        c.recover.assert_called_once()
+
+    def test_near_miss_aligns_with_saved_heading_without_orbiting(self):
+        r, c = self.room, self.c
+        place = Place((1.25, 0), (2.25, 0))
+        self.assertTrue(r.drive.start(c, "origin", departure=place))
+        r.drive.route = [place.stand]
+        r.drive.straight_finish = True
+        c.gps.getValues.return_value = (1.24, .04, 0)
+        for _ in range(3):
+            self.assertEqual(r.drive.step(c), "running")
+            c.tracks.assert_called_with(0, 0)
+        self.assertEqual(r.drive.step(c), "arrived")
+
+    def test_replacement_ignores_a_late_slide_result(self):
+        job = self.capture_lesson()
+        r, c = self.room, self.c
+        c.cancel_pending_dialogue.side_effect = lambda: setattr(c, "dialogue_epoch", c.dialogue_epoch + 1)
+        r.handle("Forget the slide and go to the door")
+        r.receive(job, Plan(heading="Old topic", response="Stale"))
+        self.assertFalse(r.topic or r.drive.key or r.queue or r.saved)
+
+    def test_oblique_departure_uses_shorter_clear_approach(self):
+        r, c = self.room, self.c
+        with patch("core.classroom_drive.Grid") as grid:
+            grid.return_value.clear.side_effect = [False, True]
+            grid.return_value.route.side_effect = lambda start, end: [end]
+            place = Place((1.61, 0), (2.61, 0))
+            self.assertTrue(r.drive.start(c, "origin", departure=place))
+        self.assertTrue(r.drive.straight_finish)
+        self.assertAlmostEqual(math.dist(*r.drive.route), .70)
 
     def propose_trip(self):
         r, c = self.room, self.c

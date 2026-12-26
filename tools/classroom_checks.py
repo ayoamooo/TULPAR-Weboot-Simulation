@@ -35,7 +35,7 @@ CONDITIONS = (False, True, True, False, False, True)
 def tick(c, step):
     # Keep the Webots clock close to wall time during inference. Otherwise a
     # cold vision request can consume the entire simulated return journey.
-    paced = {"memory", "lesson", "lesson_reverse", "roundtrip", "board", "desk"}
+    paced = {"memory", "lesson", "lesson_reverse", "roundtrip", "board", "desk", "trip", "trip_reverse", "trip_voice"}
     if os.environ["QA_SUITE"] in paced and c.dialogue_pending_epoch is not None:
         time.sleep(step / 1000)
     if c.robot.step(step) == -1:
@@ -186,13 +186,12 @@ def inspect_trip(c, step, say, folder, key, index):
     assert not room.drive.key and not c.dialogue_pending_epoch
 
 
-def free_speech(c, step, path, model, say):
+def synthetic_turn(path, model, prompt):
     from queue import Queue
     from core.experiment import frames, synthesise
     from core.free_speech import SpeechTurn
     from core.microphone import VoskMicrophone
 
-    prompt = "Can you park by the spot where they keep the books and give me a wave?"
     _, clips = synthesise([prompt])
     output = Queue()
     listener = VoskMicrophone(path, output.put, print, stop_assist=True,
@@ -209,10 +208,15 @@ def free_speech(c, step, path, model, say):
             listener.feed_frame(frame)
         turn = output.get(timeout=30)
         assert isinstance(turn, SpeechTurn) and output.empty()
-        c.transcripts.put(turn)
         print("QA synthetic input", turn.text, flush=True)
+        return turn
     finally:
         listener.stop()
+
+
+def free_speech(c, step, path, model, say):
+    prompt = "Can you park by the spot where they keep the books and give me a wave?"
+    c.transcripts.put(synthetic_turn(path, model, prompt))
     r = c.room
     for _ in range(5000):
         tick(c, step)
@@ -246,6 +250,69 @@ def free_speech(c, step, path, model, say):
     assert r.proposed == ("face_screen",)
     c.dispatch_spoken_text("No", keyboard=True)
     assert not (r.proposed or r.drive.key or r.queue or r.current)
+
+
+def lesson_trip(c, step, *, return_first, spoken=None):
+    """Change a live assignment and verify fresh evidence and both possible orders."""
+    r = c.room
+
+    def until(done, *, stationary=False):
+        for _ in range(6000):
+            tick(c, step)
+            if stationary:
+                assert not r.drive.key
+            if done():
+                return
+        raise AssertionError((r.current, r.queue, c.last_utterance))
+
+    r.handle("Go to the bookshelf")
+    assert r.drive.key == "shelf"
+    for _ in range(70):
+        tick(c, step)
+    assert r.drive.key == "shelf"
+    question = (
+        "Actually, forget about the bookshelf. Go somewhere where you can see the "
+        "presentation better, read it and explain it to me when you come back."
+        if return_first else
+        "Forget about the bookshelf. Could you read the slide and explain it to me before returning?"
+    )
+    if spoken:
+        turn, say = spoken
+        assert c.robot.getTime() - c.last_robot_speech_time < c.robot_speech_suppression_duration_s
+        c.transcripts.put(turn)
+        tick(c, step)
+        assert c.dialogue_pending_epoch is not None and r.last_place != "shelf"
+    else:
+        c.dispatch_spoken_text(question, keyboard=True)
+    assert not r.drive.key and not r.saved
+    until(lambda: c.dialogue_pending_epoch is None, stationary=True)
+    tail = ("return_origin", "discuss_topic") if return_first else ("discuss_topic", "return_origin")
+    print("QA trip proposal", r.proposed, c.last_utterance, flush=True)
+    assert r.proposed == ("go_screen", "inspect_slide", *tail)
+    if spoken:
+        say(8)
+    origin = tuple(c.gps.getValues()[:2])
+    if spoken:
+        tick(c, step)
+    else:
+        c.dispatch_spoken_text("Yes", keyboard=True)
+    assert r.drive.key == "screen"
+    until(lambda: bool(r.topic))
+    print("QA trip title", r.topic, flush=True)
+    assert os.environ["QA_TITLE"].casefold() in r.topic.casefold()
+    until(lambda: r.drive.key == "origin")
+    print("QA trip return path", origin, r.drive.route, flush=True)
+    assert bool(r.last_explanation) != return_first
+    until(lambda: not r.drive.key)
+    assert r.lesson_origin is None, "Return failed before arrival"
+    if return_first:
+        assert not r.last_explanation
+        until(lambda: bool(r.last_explanation), stationary=True)
+    error = math.dist(origin, c.gps.getValues()[:2])
+    print("QA trip explanation", r.last_explanation, flush=True)
+    assert "gravit" in r.last_explanation.casefold() and "can't physically move" not in r.last_explanation
+    print("QA trip position error", error, flush=True)
+    assert error < .08 and r.lesson_origin is None and not r.queue and not r.saved
 
 
 def lesson_dialogue(c, step, *, return_first=False):
@@ -427,9 +494,10 @@ def run(Controller, step, folder):
         path = Path(os.environ["QA_MODEL"])
         model = Model(str(path))
         turns = []
-        if os.environ["QA_SUITE"] != "latency":
-            voice, clips = synthesise(PHRASES)
-            turns = [decode("stop_assist", model, path, clips[q]) for q in PHRASES]
+        if os.environ["QA_SUITE"] not in {"latency", "trip", "trip_reverse"}:
+            prompts = (PHRASES[8],) if os.environ["QA_SUITE"] == "trip_voice" else PHRASES
+            voice, clips = synthesise(prompts)
+            turns = [decode("stop_assist", model, path, clips[q]) if q in clips else [] for q in PHRASES]
             print("QA synthetic voice", voice, turns, flush=True)
 
         def wait(count):
@@ -455,6 +523,11 @@ def run(Controller, step, folder):
         wait(24)
         if os.environ["QA_SUITE"] == "latency":
             voice_latency(c, step, path, model)
+        elif os.environ["QA_SUITE"] == "trip_voice":
+            prompt = "Forget about the bookshelf, read the slide and explain it after you come back."
+            lesson_trip(c, step, return_first=True, spoken=(synthetic_turn(path, model, prompt), say))
+        elif os.environ["QA_SUITE"] in {"trip", "trip_reverse"}:
+            lesson_trip(c, step, return_first=os.environ["QA_SUITE"] == "trip")
         elif os.environ["QA_SUITE"] in {"lesson", "lesson_reverse"}:
             lesson_dialogue(c, step, return_first=os.environ["QA_SUITE"] == "lesson_reverse")
         elif os.environ["QA_SUITE"] == "free":
@@ -620,5 +693,5 @@ def main(suite):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("suite", choices=("latency", "lesson", "lesson_reverse", "free", "panel", "seat", "slide", "alternate", "roundtrip", "memory", "board", "desk"))
+    parser.add_argument("suite", choices=("latency", "trip_voice", "trip", "trip_reverse", "lesson", "lesson_reverse", "free", "panel", "seat", "slide", "alternate", "roundtrip", "memory", "board", "desk"))
     main(parser.parse_args().suite)

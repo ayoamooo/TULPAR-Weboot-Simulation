@@ -108,9 +108,14 @@ def should_suppress_during_robot_speech(
     )
 
 
-def addressed_interruption(transcript, last_utterance):
-    """Only a new, addressed request can interrupt ordinary Aktobe speech."""
+def addressed_interruption(transcript, last_utterance, *, active_destination=None):
+    """Allow a new address or an explicit withdrawal of the active destination."""
     body = strip_conversation_wake_word(transcript)
+    if not body and active_destination and not any(q in transcript for q in '"“”‘'):
+        from core.classroom_plan import clean, revised_request
+
+        if revised_request(clean(transcript), required_target=active_destination) is not None:
+            return not _matches_recent_robot_utterance(transcript, last_utterance or "")
     if not body:
         return False
     phrase = " ".join(re.findall(r"[a-z0-9']+", body.lower()))

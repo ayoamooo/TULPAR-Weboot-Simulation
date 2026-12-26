@@ -18,8 +18,10 @@ from core.classroom_plan import (
     FACE,
     NEGATIVE,
     QUERIES,
+    RECALL_QUESTION,
     REQUEST,
     SELECTORS,
+    SESSION_MESSAGES,
     TRAVEL,
     Plan,
     bind_inspection,
@@ -31,6 +33,9 @@ from core.classroom_plan import (
     direct_plan,
     infer_plan,
     inspection_candidate,
+    lesson_trip_candidate,
+    revised_request,
+    TRIP_TAILS,
     map_question,
     room_count_query,
     past_observation,
@@ -333,7 +338,7 @@ class Classroom:
         c = self.c
         if remember and (self.current or self.queue):
             steps = (self.current, *self.queue) if self.current else tuple(self.queue)
-            self.saved = (Plan(steps), self.question, self.inspection)
+            self.saved = (Plan(steps), self.question, self.inspection, self.lesson_origin)
         elif not remember:
             self.saved = None
         self.reset()
@@ -511,7 +516,7 @@ class Classroom:
         if not plan:
             # During a local model outage an unambiguous complete instruction
             # can still be offered for confirmation. Never execute a partial parse.
-            if not job.frame and not job.explain:
+            if not job.frame and not job.explain and not lesson_trip_candidate(clean(job.text)):
                 fallback = direct_plan(job.text)
                 if fallback and fallback.steps:
                     self.accept(Plan(fallback.steps, confirm=True), job.text)
@@ -531,32 +536,45 @@ class Classroom:
             self.offer = bool(self.topic) and not self.queue
             self.expires = c.robot.getTime() + 25.0
             c.log("slide_read", "readable" if self.topic else "unclear")
+        if job.slide and self.topic and tuple(self.queue) in TRIP_TAILS:
+            # The rest of the confirmed plan owns when to speak. Do not offer
+            # a separate lesson or reveal the reading before a requested return.
+            # Pass only the outstanding teaching task to the local tutor.
+            self.question = "Explain the topic in plain language with one everyday example."
+            return
         if job.slide and self.topic and self.queue == ["explain_heading"]:
             self.queue.clear()
             self.request(self.question, explain=self.topic)
             return
         if job.slide and not self.topic:
+            self.lesson_origin = None
             self.queue.clear()
             c.recover("unreadable", plan.response)
             c.log("classroom_model", "answered", image=job.frame is not None)
             return
         if job.explain or plan.heading:
             self.nod_until = c.robot.getTime() + 4.0
-        # Keep camera text out of the action-planning conversation.
-        if job.frame is None and not job.explain:
+        # Never replay a camera reading or a recalled quote into action selection.
+        if job.frame is None and not job.explain and not RECALL_QUESTION.match(clean(job.text)):
             c.dialogue_history.extend((("user", job.text), ("assistant", plan.response)))
-        c.dialogue_history = c.dialogue_history[-8:]
+            c.dialogue_history = c.dialogue_history[-SESSION_MESSAGES:]
         c.set_emotion(plan.emotion)
         c.say(plan.response)
         c.log("classroom_model", "answered", image=job.frame is not None)
 
-    def accept(self, plan, text, *, inspection=None):
+    def accept(self, plan, text, *, inspection=None, resuming=False):
         c = self.c
         if c.emergency_stop:
             return
-        if "discuss_topic" in plan.steps or (
+        fresh_lesson = (
+            plan.steps[:2] == ("go_screen", "inspect_slide") and plan.steps[2:] in TRIP_TAILS
+        ) or (
+            resuming and self.lesson_origin is not None and plan.steps[:1] == ("inspect_slide",)
+            and plan.steps[1:] in TRIP_TAILS
+        )
+        if not fresh_lesson and ("discuss_topic" in plan.steps or (
             "return_origin" in plan.steps and not inspection and "observe" not in plan.steps
-        ):
+        )):
             if (not self.topic or c.robot.getTime() > self.topic_until
                     or ("return_origin" in plan.steps and not self.lesson_origin)):
                 self.proposed = ()
@@ -603,7 +621,7 @@ class Classroom:
         self.cancel(remember=True)
         self.question = text
         self.inspection = inspection
-        if any(s.startswith("go_") for s in plan.steps):
+        if not resuming and any(s.startswith("go_") for s in plan.steps):
             self.lesson_origin = None
         if ("observe" in plan.steps and not inspection) or "inspect_slide" in plan.steps:
             x, y = c.gps.getValues()[:2]
@@ -614,7 +632,8 @@ class Classroom:
             start = Place((x, y), (x + math.cos(yaw), y + math.sin(yaw)))
             if "inspect_slide" in plan.steps:
                 self.topic = self.last_explanation = ""
-                self.lesson_origin = start
+                if not resuming or self.lesson_origin is None:
+                    self.lesson_origin = start
             else:
                 self.inspection = Inspection(plan.steps[0][3:], start)
         self.queue = list(plan.steps)
@@ -627,6 +646,17 @@ class Classroom:
         if not phrase:
             c.say("Yes?")
             return
+        if phrase in (
+            "pause",
+            "hold on",
+            "wait",
+            "pause the task",
+            "pause for a moment",
+            "wait a second",
+        ):
+            self.cancel(remember=True)
+            c.say("Paused.", utterance_type="safety")
+            return
         if self.current == "discuss_topic" or (
             self.queue[:1] == ["return_origin"] and not self.inspection and not self.current
         ):
@@ -637,6 +667,19 @@ class Classroom:
             self.clarify = ""
             self.clarify_tail = ()
             self.request(text)
+            return
+        revised = revised_request(phrase)
+        if revised is not None:
+            self.lesson_origin = None
+        if revised == "":
+            self.cancel()
+            c.say("Cancelled.", utterance_type="safety")
+            return
+        if revised or lesson_trip_candidate(phrase):
+            # A withdrawn task must never come back on Resume, even if
+            # interpreting the new request fails or the operator declines it.
+            self.cancel(remember=not revised)
+            self.request(revised or text, alternative="" if revised else alternative)
             return
         affirmative = is_affirmative(phrase)
         declined = phrase in {"no", "no thanks", "no thank you", "never mind", "cancel"}
@@ -732,22 +775,17 @@ class Classroom:
             self.cancel(remember=True)
             c.say("I heard an unfinished instruction. Can you repeat the whole request?")
             return
-        if phrase in (
-            "pause",
-            "hold on",
-            "wait",
-            "pause the task",
-            "pause for a moment",
-            "wait a second",
-        ):
-            self.cancel(remember=True)
-            c.say("Paused.", utterance_type="safety")
-            return
         if phrase in RESUMPTIONS:
             if self.saved:
-                plan, original, inspection = self.saved
+                plan, original, inspection, origin = self.saved
                 self.saved = None
-                self.accept(plan, original, inspection=inspection)
+                if "inspect_slide" in plan.steps:
+                    # An intervening task may have reset the current lesson pose.
+                    self.lesson_origin = origin
+                elif not inspection and "return_origin" in plan.steps and origin is not self.lesson_origin:
+                    c.say("That return point is no longer current. Please ask for a new trip.")
+                    return
+                self.accept(plan, original, inspection=inspection, resuming=True)
             else:
                 c.say("I don't have a suspended task.")
             return
@@ -1041,7 +1079,7 @@ class Classroom:
             self.wait_until = now + 0.32
         if c.action or now < self.wait_until:
             return
-        if self.queue[:1] == ["return_origin"] and not self.inspection:
+        if self.queue[:1] == ["return_origin"] and not self.inspection and self.current is None:
             if now > self.topic_until or not self.lesson_origin:
                 self.queue.clear()
                 c.say("That return request has expired. I'll stay here.")

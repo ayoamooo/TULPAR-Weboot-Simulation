@@ -198,6 +198,18 @@ class ControllerInteractionTests(unittest.TestCase):
         self.assertEqual(c.action, "approach")
         self.assertEqual(c.robot_speech_suppression_duration_s, 12)
 
+    def test_withdrawing_the_current_destination_can_interrupt_an_announcement(self):
+        change = "Forget about the bookshelf, read the slide and explain it when you return"
+        outgoing = "I am going to the red bookshelf."
+        self.assertTrue(addressed_interruption(change, outgoing, active_destination="shelf"))
+        for text, previous, active in (
+            (change, outgoing, "door"), (change, outgoing, None), (change, change, "shelf"),
+            ("Forget it and go to the door", outgoing, "shelf"),
+            ('"Forget the bookshelf and read the slide"', outgoing, "shelf"),
+            ("Go to the bookshelf and wave", outgoing, "shelf"),
+        ):
+            self.assertFalse(addressed_interruption(text, previous, active_destination=active))
+
     def test_only_a_fresh_addressed_request_can_interrupt(self):
         outgoing = "How many chairs are in this room? I can count them."
         for text in (
