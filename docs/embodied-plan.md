@@ -25,6 +25,13 @@ An operator can ask what the class is studying. TULPAR identifies a plausible so
 - Keep the controller thread responsible for all Webots calls. Model workers may only return validated plans or observations. Discard stale responses after cancellation. A sensor or model failure must never authorise new travel.
 - Each change gets unit tests, a Webots smoke check when applicable, a separate Git commit and CI verification. Report checks still outstanding. See [current controls](aktobe.md), [design sources](classroom-references.md) and [D1 protocol](d1-evaluation.md).
 
+## Latest validation
+
+The [Webots validation report](webots-validation.md) covers the unchanged
+144-trial lab catalogue, separate Aktobe speech checks, camera inspection,
+route replacement and paired panel measurements. The checkpoints below
+describe earlier builds. For current behaviour see the [Aktobe guide](aktobe.md).
+
 ## First integration checkpoint
 
 Stages 1–3 have a working implementation. Stage 4 has a playback-triggered nod. The body twin, broader speech comparison and formal evaluation remain open.
