@@ -8,7 +8,7 @@ import json
 import math
 
 from core.command_policy import parse_spoken_command
-from core.speech_timing import timed
+from core.speech_timing import AddressCue, timed
 from core.voice_activity import FRAME_BYTES, SAMPLE_RATE, VoiceActivityGate
 
 
@@ -105,7 +105,10 @@ class VoskMicrophone:
         free_speech_root=None,
         time_responses=False,
         read_only_query=None,
+        on_address=None,
     ):
+        self.on_address = on_address
+        self.address_sent = False
         self.time_responses = time_responses
         self.read_only_query = read_only_query
         self.last_voiced_at = None
@@ -304,6 +307,7 @@ class VoskMicrophone:
             captured_at = monotonic()
         update = self.voice_gate.process(frame)
         if update.started:
+            self.address_sent = False
             self.endpoint_at = None
             self.last_voiced_at = None
         if update.voiced:
@@ -332,6 +336,16 @@ class VoskMicrophone:
                 self._finish_segment()
                 continue
             partial = json.loads(self.recognizer.PartialResult()).get("partial", "").strip()
+            if partial and self.on_address and not self.address_sent:
+                # A mixed speaker/mic stream can hide the initial "hey".
+                # A partial address can only mute playback. Full recognition
+                # and the normal echo checks still decide what is actionable.
+                words = partial.split()
+                for name in ("robot", "tulpar", "tolpar"):
+                    if name in words[:6]:
+                        self.address_sent = True
+                        self.on_address(AddressCue(captured_at, name))
+                        break
             if partial and parse_spoken_command(partial).action in {"stop", "emergency_on"}:
                 # A second fragment of this utterance must not restart motion.
                 self.safety_triggered = True

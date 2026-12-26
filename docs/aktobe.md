@@ -177,6 +177,13 @@ echo guard still applies to unaddressed speech. A correction such as “Hey
 robot, go to the door instead of the bookshelf” brakes the old route before
 offering the new one for confirmation. Declining the offer discards the trip.
 
+During playback, an early name cue from Vosk can silence TULPAR before
+the question ends. This lets the detector hear the silence at the end of
+the new turn. A partial cue cannot drive the robot, approve a trip, release
+a lock or bypass the echo guard. Mentioning a robot in background speech
+can also cause a pause. For a reliable interruption, start with “Hey robot”
+and ask a complete question. Stop remains independent of the name cue.
+
 The `voice_latency` event records time from the last frame with detected voice
 to the Webots Speaker playback signal. It reports endpoint wait, recognition,
 planning plus dispatch and speaker startup separately. For a stop recognised
@@ -209,6 +216,7 @@ None of these checks opens the microphone.
 | Command | Scope |
 | --- | --- |
 | `python -B tools/voice_gate_checks.py` | Compare onset detection at three speech rates, in quiet and with additive noise |
+| `python -B tools/noise_checks.py` | Count gate activations, repeat requests and delivered transcripts on 40 one-second inputs without speech |
 | `python -B tools/classroom_checks.py latency` | Paced synthetic PCM through recognition and real-time Webots playback, with a spoken interruption |
 | `python -B tools/dialogue_timing.py` | Warm local planning times on 12 fixed texts, without audio or Webots |
 | `python -B tools/classroom_checks.py lesson` | Typed dialogue with local inference, screen capture, a simpler explanation and a measured trip back |

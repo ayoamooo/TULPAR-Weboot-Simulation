@@ -180,6 +180,24 @@ class ControllerInteractionTests(unittest.TestCase):
         stop = TimedTranscript("Stop", 20, None, 20.1, "vosk")
         self.assertEqual(stop.measurements(20.15, 20.2)["anchor"], "recognition")
 
+    def test_partial_address_can_only_quiet_current_speech(self):
+        c = fake_controller()
+        c.aktobe = c.last_speaker_playback_state = True
+        c.last_robot_speech_wall = 9.5
+        c.robot_speech_suppression_duration_s = 12
+        c.last_utterance = "I am a robot."
+        c.action = "approach"
+        with patch.object(controller_module.time, "monotonic", return_value=10):
+            c.quiet_for_address(controller_module.AddressCue(9.9, "robot"))
+            c.last_utterance = "The Earth rotates around its axis."
+            c.quiet_for_address(controller_module.AddressCue(9.3, "robot"))
+            c.speaker.stop.assert_not_called()
+            c.quiet_for_address(controller_module.AddressCue(9.9, "robot"))
+            c.quiet_for_address(controller_module.AddressCue(9.9, "robot"))
+        c.speaker.stop.assert_called_once()
+        self.assertEqual(c.action, "approach")
+        self.assertEqual(c.robot_speech_suppression_duration_s, 12)
+
     def test_only_a_fresh_addressed_request_can_interrupt(self):
         outgoing = "How many chairs are in this room? I can count them."
         for text in (

@@ -29,7 +29,7 @@ from core.classroom import Classroom, Request as ClassroomRequest
 from core.room_memory import place_name
 from core.classroom_plan import cancels_travel, room_count_query
 from core.free_speech import SpeechTurn, UnclearSpeech
-from core.speech_timing import TimedTranscript
+from core.speech_timing import AddressCue, TimedTranscript
 from core.dialogue import (
     DialogueError,
     generate_local_interaction,
@@ -275,6 +275,7 @@ class TulparController:
                     self.transcripts.put,
                     self.voice_errors.put,
                     time_responses=self.aktobe,
+                    on_address=self.transcripts.put if self.aktobe else None,
                     read_only_query=room_count_query if self.aktobe else None,
                     free_speech_root=(PROJECT_ROOT if self.aktobe and
                                       os.getenv("TULPAR_ASR", "auto") != "vosk" else None),
@@ -372,6 +373,22 @@ class TulparController:
         self.last_voice_retry = time.monotonic()
         self.with_voice_turn(timing, self.say, "I didn't quite catch that. Could you repeat it?")
 
+    def quiet_for_address(self, cue):
+        """Stop an overlapping reply early, retaining the guard on the full turn."""
+        started = self.last_robot_speech_wall
+        if (not self.aktobe or self.emergency_stop or started is None
+                or cue.captured_at < started or time.monotonic() - cue.captured_at > .8
+                or not self.last_speaker_playback_state):
+            return
+        words = self.last_utterance.casefold()
+        if ("robot" in words or "tulpar" in words or "tolpar" in words):
+            return
+        self.speaker.stop()
+        self.voice_playback = None
+        self.last_speaker_playback_state = False
+        self.robot_speech_guard_duration_s = 0.0
+        self.log("voice_output", "quiet_for_address")
+
     def process_voice_io(self):
         now = self.robot.getTime()
         reported_speaking = self.speaker.isSpeaking()
@@ -432,6 +449,9 @@ class TulparController:
                 transcript = self.transcripts.get_nowait()
             except Empty:
                 break
+            if isinstance(transcript, AddressCue):
+                self.quiet_for_address(transcript)
+                continue
             timing = transcript if isinstance(transcript, TimedTranscript) else None
             if timing:
                 transcript = timing.transcript

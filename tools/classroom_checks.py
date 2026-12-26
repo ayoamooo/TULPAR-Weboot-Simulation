@@ -342,7 +342,7 @@ def voice_latency(c, step, path, model):
 
     mic = VoskMicrophone(path, transmit, print, stop_assist=True,
                          free_speech_root=Path(os.environ["QA_ROOT"]), time_responses=True,
-                         read_only_query=room_count_query)
+                         read_only_query=room_count_query, on_address=c.transcripts.put)
     mic.prepare_decoder(model)
     assert mic.second_pass
     mic.second_pass.start()

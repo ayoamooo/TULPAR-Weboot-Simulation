@@ -4,6 +4,13 @@ from time import monotonic
 
 
 @dataclass(frozen=True)
+class AddressCue:
+    """An early playback-only hint. This event cannot authorise an action."""
+    captured_at: float
+    name: str
+
+
+@dataclass(frozen=True)
 class TimedTranscript:
     transcript: object
     last_voiced_at: float

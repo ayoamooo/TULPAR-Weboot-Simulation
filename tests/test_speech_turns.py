@@ -84,6 +84,20 @@ class SpeechTests(unittest.TestCase):
                 thread.join(3)
             self.assertFalse(thread.is_alive())
 
+    def test_mixed_partial_sends_one_playback_cue_without_dispatch(self):
+        out, cues = [], []
+        mic = VoskMicrophone(".", out.append, self.fail, on_address=cues.append)
+        mic.voice_gate = Mock()
+        mic.voice_gate.process.return_value = VoiceActivityUpdate(
+            (b"a", b"b"), started=True, voiced=True)
+        mic.recognizer = Mock()
+        mic.recognizer.AcceptWaveform.return_value = False
+        mic.recognizer.PartialResult.return_value = '{"partial":"a robot how many"}'
+        mic.feed_frame(b"test", captured_at=2)
+        self.assertEqual(len(cues), 1)
+        self.assertEqual(cues[0].captured_at, 2)
+        self.assertEqual(out, [])
+
     def listener(self, results):
         output = []
         mic = VoskMicrophone(".", output.append, self.fail)
