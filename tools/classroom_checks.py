@@ -319,7 +319,8 @@ def voice_latency(c, step, path, model):
         ("Stop", True),
     )
     replacement = "Hey robot, could you go to the door instead of the bookshelf?"
-    _, clips = synthesise([*(q for q, _ in turns), replacement, "Yes"])
+    voice, clips = synthesise([*(q for q, _ in turns), replacement, "Yes"])
+    print("QA synthetic voice", voice, flush=True)
     results, interrupted = [], []
     log = c.log
 
@@ -537,6 +538,37 @@ def run(Controller, step, folder):
         c.robot.step(step)
 
 
+def check_manifest(root, folder, suite, mode, model):
+    """Describe the isolated copy before Webots mutates it. Omit local paths and URLs."""
+    import hashlib
+
+    def digest(path):
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    try:
+        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True,
+                                           stderr=subprocess.DEVNULL).strip()
+        changed = bool(subprocess.check_output(
+            ["git", "status", "--porcelain", "--", "controllers", "core", "worlds",
+             "protos", "scenarios", "tools/classroom_checks.py"], cwd=root))
+    except (OSError, subprocess.CalledProcessError):
+        revision = changed = None
+    files = {name: digest(folder / name) for name in (
+        "worlds/tulpar_aktobe.wbt", "controllers/tulpar_controller/tulpar_controller.py",
+        "controllers/tulpar_controller/classroom_checks.py", "core/microphone.py",
+        "core/classroom.py", "core/classroom_plan.py", "core/free_speech.py",
+    )}
+    return {
+        "suite": suite, "mode": mode, "revision": revision, "sources_modified": changed,
+        "source_sha256": files, "microphone": False, "vosk": model.name,
+        "backend": os.getenv("TULPAR_LLM_BACKEND", "ollama"),
+        "ollama_model": os.getenv("TULPAR_OLLAMA_MODEL", "qwen3:4b"),
+        "vision_model": os.getenv("TULPAR_VISION_MODEL", "qwen2.5vl:3b"),
+        "paced_audio": suite == "latency",
+        "panel_order": CONDITIONS if suite == "panel" else None,
+    }
+
+
 def main(suite):
     root = Path(__file__).resolve().parents[1]
     model = Path(os.getenv("TULPAR_VOSK_MODEL") or root / "voice-models/vosk-model-small-en-us-0.15")
@@ -562,14 +594,25 @@ def main(suite):
                QA_TITLE="Circular orbits" if suite == "alternate" else "Gravitation",
                QA_SUITE="slide" if suite == "alternate" else suite)
     mode = "realtime" if suite in {"latency", "panel", "slide", "alternate"} else "fast"
+    manifest = check_manifest(root, folder, suite, mode, model)
+    (folder / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf8")
     cmd = [str(home / "msys64/mingw64/bin/webots.exe"), "--minimize", "--batch",
            "--mode=" + mode, "--port=1241", "--stdout", "--stderr",
            str(folder / "worlds/tulpar_aktobe.wbt")]
-    result = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                            encoding="utf8", errors="replace", timeout=240)
+    try:
+        result = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                encoding="utf8", errors="replace", timeout=240)
+    except subprocess.TimeoutExpired as error:
+        (folder / "checks.log").write_bytes(error.stdout or b"")
+        (folder / "outcome.json").write_text(
+            json.dumps({"passed": False, "timeout_s": error.timeout}), encoding="utf8")
+        raise
     (folder / "checks.log").write_text(result.stdout, encoding="utf8")
     print("\n".join(line for line in result.stdout.splitlines() if line.startswith("QA ")))
-    if result.returncode or "QA PASSED" not in result.stdout:
+    passed = result.returncode == 0 and "QA PASSED" in result.stdout.splitlines()
+    (folder / "outcome.json").write_text(
+        json.dumps({"passed": passed, "exit_code": result.returncode}), encoding="utf8")
+    if not passed:
         print(result.stdout[-1400:])
         raise SystemExit("Check failed or missing completion marker.")
 

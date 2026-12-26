@@ -331,6 +331,17 @@ The classroom uses static collision geometry and the existing TULPAR model.
 ## Verification
 
 Run `python -m unittest discover -s tests -q` from the project root.
+
+Each `tools/classroom_checks.py` run prints its own directory under `.tmp`.
+Before Webots starts, `manifest.json` records the suite, mode, source revision,
+checksums of the copied test harness and selected simulation files, and the
+configured model names. Model names alone do not verify the weights in use.
+The panel suite also records the condition order. Inspect `checks.log` and
+`outcome.json` together. A pass requires a zero exit code and an explicit
+completion marker. A timeout preserves the partial log and counts as a failure.
+An absent result is incomplete. Keep these runs separate from the D1 lab.
+
+
 The classroom tests load the exported world and check routes to all registered
 destinations, interruptions, invalid proposals, sensor faults, map updates and
 camera handling. For a live routing check, order a trip to the back and drag a
