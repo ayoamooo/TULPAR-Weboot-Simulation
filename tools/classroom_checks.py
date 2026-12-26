@@ -33,9 +33,10 @@ CONDITIONS = (False, True, True, False, False, True)
 
 
 def tick(c, step):
-    # Do not age short-term memory at fast-forward speed while waiting for a
-    # wall-clock model request during tests of session memory.
-    if os.environ["QA_SUITE"] in {"memory", "lesson", "lesson_reverse"} and c.dialogue_pending_epoch is not None:
+    # Keep the Webots clock close to wall time during inference. Otherwise a
+    # cold vision request can consume the entire simulated return journey.
+    paced = {"memory", "lesson", "lesson_reverse", "roundtrip", "board", "desk"}
+    if os.environ["QA_SUITE"] in paced and c.dialogue_pending_epoch is not None:
         time.sleep(step / 1000)
     if c.robot.step(step) == -1:
         raise RuntimeError("Webots stopped early")
@@ -317,7 +318,8 @@ def voice_latency(c, step, path, model):
         ("Hey robot, could you tell me how many chairs are in this room?", True),
         ("Stop", True),
     )
-    _, clips = synthesise(q for q, _ in turns)
+    replacement = "Hey robot, could you go to the door instead of the bookshelf?"
+    _, clips = synthesise([*(q for q, _ in turns), replacement, "Yes"])
     results, interrupted = [], []
     log = c.log
 
@@ -385,6 +387,26 @@ def voice_latency(c, step, path, model):
                 assert interrupted
             if i == 3:
                 assert c.last_utterance == "Stopped."
+
+        from core.classroom_plan import Plan
+        assert until(lambda: c.robot.getTime() - c.last_robot_speech_time >
+                     c.robot_speech_suppression_duration_s + .4, 10)
+        c.room.accept(Plan(("go_shelf",)), "Set up the initial route")
+        assert c.room.drive.key == "shelf"
+        worker = Thread(target=feed, args=(clips[replacement],), daemon=True)
+        worker.start()
+        assert until(lambda: bool(c.room.proposed), 40), "No replacement proposal"
+        worker.join(timeout=2)
+        print("QA replacement", c.room.proposed, c.room.drive.key, flush=True)
+        assert c.room.proposed == ("go_door",) and not c.room.drive.key and not c.room.saved
+        assert until(lambda: c.robot.getTime() - c.last_robot_speech_time >
+                     c.robot_speech_suppression_duration_s + .4, 10)
+        worker = Thread(target=feed, args=(clips["Yes"],), daemon=True)
+        worker.start()
+        assert until(lambda: c.room.drive.key == "door", 8), "Unheard confirmation"
+        worker.join(timeout=2)
+        assert until(lambda: c.room.last_place == "door", 60), "Did not reach the new goal"
+        print("QA replacement arrived", c.room.last_place, flush=True)
     finally:
         mic.stop()
 

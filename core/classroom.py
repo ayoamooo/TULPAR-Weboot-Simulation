@@ -35,6 +35,7 @@ from core.classroom_plan import (
     room_count_query,
     past_observation,
     recall_selection,
+    replacement_request,
     student_desk,
 )
 from core.dialogue import (
@@ -71,6 +72,26 @@ def encode_camera(width, height, bgra):
         + chunk(b"IDAT", zlib.compress(lines, 2))
         + chunk(b"IEND", b"")
     )
+
+
+def crop_camera_frame(frame, box):
+    """Keep the recognised object and margin in view for a local caption."""
+    if not box:
+        return frame
+    width, height, image = frame
+    x, y, w, h = box
+    if not all(math.isfinite(v) for v in box) or min(w, h) < 16:
+        return frame
+    margin = max(12, round(max(w, h) * .2))
+    left = max(0, math.floor(x - w / 2) - margin)
+    right = min(width, math.ceil(x + w / 2) + margin)
+    top = max(0, math.floor(y - h / 2) - margin)
+    bottom = min(height, math.ceil(y + h / 2) + margin)
+    if right <= left or bottom <= top or len(image) != width * height * 4:
+        return frame
+    crop = b"".join(image[4 * (row * width + left):4 * (row * width + right)]
+                    for row in range(top, bottom))
+    return right - left, bottom - top, crop
 
 
 def enlarged_camera_frame(width, height, bgra):
@@ -632,6 +653,20 @@ class Classroom:
             else:
                 c.say("Could you repeat that in a full sentence?")
             return
+        if semantic and (self.proposed or self.current or self.queue or self.saved):
+            replacement = replacement_request(text)
+            if replacement:
+                previous = self.mentioned or self.drive.key or self.last_place
+                self.cancel()
+                self.mentioned = previous
+                plan = direct_plan(replacement, previous)
+                if not plan and (key := destination(replacement, previous)):
+                    plan = Plan(("go_" + key,))
+                if plan and plan.steps:
+                    self.accept(Plan(plan.steps, confirm=True), replacement)
+                else:
+                    self.request(replacement)
+                return
         if self.proposed and now > self.expires:
             self.proposed = ()
             if affirmative:
@@ -1026,6 +1061,10 @@ class Classroom:
                 self.fail("vision")
                 return
             frame = (c.camera.getWidth(), c.camera.getHeight(), bytes(image))
+            if self.current == "observe":
+                boxes = getattr(c, "recognition_boxes", None)
+                if isinstance(boxes, dict):
+                    frame = crop_camera_frame(frame, boxes.get("scene-" + self.inspection.target))
             self.restore_view()
             self.request(self.question, frame)
             return

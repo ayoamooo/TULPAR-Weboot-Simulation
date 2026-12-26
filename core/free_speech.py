@@ -19,6 +19,11 @@ class SpeechTurn:
     alternative: str = ""
 
 
+@dataclass(frozen=True)
+class UnclearSpeech:
+    """The recogniser heard a turn and could not safely resolve it."""
+
+
 def model_path(root):
     configured = os.environ.get("TULPAR_WHISPER_MODEL")
     if configured:
@@ -69,7 +74,11 @@ def reconcile(text, alternative):
         return primary
     addressed = strip_conversation_wake_word(primary) or primary
     if (action in {"emergency_off", "mode_tabletop", "mode_floor", "approach_operator"}
-            or is_affirmative(addressed) or addressed in RESUMPTIONS or len(tokens) < 3):
+            or is_affirmative(addressed) or addressed in RESUMPTIONS):
+        return None
+    if len(tokens) < 3 and not (
+        action in {"greet", "nod", "shake", "emotion"} or action.startswith(("wave_", "look_"))
+    ):
         return None
     negatives = {"not", "never", "don't", "dont", "without", "stop", "cancel", "avoid"}
     if negatives.intersection(words(alternative)) and not negatives.intersection(tokens):
@@ -125,6 +134,10 @@ class SecondPass:
                     break
                 generation, audio, alternative, timestamps = job
                 result = reconcile(transcribe(model, audio), alternative)
+                # Request a repeat only with evidence that Vosk also heard
+                # words. Never fall back to a guessed action from a weak decode.
+                if result is None and timestamps is not None and len(alternative.split()) >= 2:
+                    result = UnclearSpeech()
                 del audio, job, alternative
                 with self.lock:
                     if not self.closed and generation == self.generation and result:

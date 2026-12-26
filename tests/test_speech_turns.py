@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from core.classroom_plan import room_count_query
-from core.free_speech import SecondPass, SpeechTurn, reconcile
+from core.free_speech import SecondPass, SpeechTurn, UnclearSpeech, reconcile
 from core.microphone import VoskMicrophone
 from core.voice_activity import VoiceActivityUpdate
 
@@ -28,12 +28,28 @@ class SpeechTests(unittest.TestCase):
         self.assertEqual(received[0].endpoint_at, 19.58)
         self.assertEqual(received[0].decoder, "whisper")
 
+    def test_weak_second_decode_requests_a_repeat_instead_of_guessing(self):
+        received = []
+        worker = SecondPass(Path("."), Path("."), received.append, self.fail)
+        worker.pending.put((0, b"test", "head over there", (1.0, 1.58)))
+        with patch("core.free_speech.load_model", return_value=object()), patch(
+            "core.free_speech.transcribe", return_value=""
+        ):
+            def capture(value):
+                received.append(value)
+                worker.pending.put(None)
+            worker.deliver = capture
+            worker.run()
+        self.assertIsInstance(received[0].transcript, UnclearSpeech)
+
     def test_delayed_transcript_cannot_unlock_or_remove_negation(self):
         for transcript in ("Yes", "go ahead", "Tulpar go ahead", "Yeah, go ahead", "resume the previous task",
                            "Clear emergency stop!", "switch to floor mode"):
             self.assertIsNone(reconcile(transcript, ""))
         self.assertIsNone(reconcile("Drive to the door", "do not drive to the door"))
         self.assertEqual(reconcile("Stop!", ""), "stop")
+        self.assertEqual(reconcile("Wave", ""), SpeechTurn("Wave"))
+        self.assertIsNone(reconcile("Move", ""))
         self.assertIsInstance(reconcile("Could you greet me", "could you great me"), SpeechTurn)
 
     def test_cancelled_worker_drops_old_decode(self):

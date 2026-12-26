@@ -10,7 +10,8 @@ class HeadMotion:
     AIM = {"left": (0.48, 0), "right": (-0.48, 0), "up": (0, -0.18),
            "down": (0, 0.17), "forward": (0, 0)}
 
-    def __init__(self):
+    def __init__(self, *, natural_cues=False):
+        self.natural_cues = natural_cues
         self.angles = (0., 0.)
         self.velocities = (0., 0.)
         self.last_time = None
@@ -40,7 +41,7 @@ class HeadMotion:
                      for goal, angle, limit in zip(self.aim[0], self.angles, self.LIMITS))
 
     def sample(self, now, emotion, *, speaking=False, waving=False, locked=False,
-               navigating=False, bearing=None, thinking=False):
+               navigating=False, bearing=None, thinking=False, emphasis=0.0):
         if not math.isfinite(now):
             return self.angles
         dt = 0 if self.last_time is None else min(0.064, max(0, now - self.last_time))
@@ -60,6 +61,8 @@ class HeadMotion:
         elif self.gesture and 0 <= now - self.gesture[1] < 1.65:
             elapsed = now - self.gesture[1]
             beat = math.sin(elapsed * 2 * math.pi / 0.825)
+            if self.natural_cues:
+                beat *= min(1., elapsed / .18, max(0., (1.65 - elapsed) / .25))
             if self.gesture[0] == "nod":
                 yaw, pitch = 0., 0.04 + 0.15 * beat
             else:
@@ -75,7 +78,11 @@ class HeadMotion:
                 yaw, pitch = 0.02, -0.105
             elif thinking or emotion == "thinking":
                 yaw, pitch = -0.23, -0.14
-            if speaking:
+            if speaking and self.natural_cues:
+                # Match the arm emphasis to the speech cues, with smaller
+                # head movements than the separate nod gesture.
+                pitch += .045 * max(0., min(1., emphasis))
+            elif speaking:
                 t = now - self.speech_start
                 pitch += 0.086 * math.sin(6.1 * t) * math.exp(-1.25 * t) + 0.026 * math.sin(4.4 * t)
                 yaw += 0.08 * math.sin(2.15 * t)

@@ -28,7 +28,7 @@ from core.diagnostics import format_status_event
 from core.classroom import Classroom, Request as ClassroomRequest
 from core.room_memory import place_name
 from core.classroom_plan import cancels_travel, room_count_query
-from core.free_speech import SpeechTurn
+from core.free_speech import SpeechTurn, UnclearSpeech
 from core.speech_timing import TimedTranscript
 from core.dialogue import (
     DialogueError,
@@ -113,7 +113,7 @@ class TulparController:
         ]
         self.left_arm = self.robot.getDevice("left shoulder")
         self.right_arm = self.robot.getDevice("right shoulder")
-        self.head_motion = HeadMotion()
+        self.head_motion = HeadMotion(natural_cues=self.aktobe)
         self.gestures = GestureMotion()
         self.interaction = InteractionRecorder()
         self.measured_joints = None
@@ -244,6 +244,7 @@ class TulparController:
         self.voice_quality = Queue()
         self.voice_turn = self.voice_pending = self.voice_playback = None
         self.last_robot_speech_wall = None
+        self.last_voice_retry = float("-inf")
         self.dialogue_epoch = 0
         self.dialogue_pending_epoch = None
         self.dialogue_history = []  # transient conversation context; never written to logs
@@ -358,6 +359,19 @@ class TulparController:
                 self.voice_pending = (epoch, self.voice_turn)
             self.voice_turn = None
 
+    def report_unclear_speech(self, timing):
+        if timing is None:
+            return
+        self.log("microphone", "unclear_turn", decoder=timing.decoder)
+        recent_tts = self.last_robot_speech_wall
+        if (self.emergency_stop or self.room.drive.key or self.dialogue_pending_epoch is not None
+                or time.monotonic() - self.last_voice_retry < 5
+                or recent_tts is not None and
+                abs(timing.last_voiced_at - recent_tts) < self.robot_speech_suppression_duration_s):
+            return
+        self.last_voice_retry = time.monotonic()
+        self.with_voice_turn(timing, self.say, "I didn't quite catch that. Could you repeat it?")
+
     def process_voice_io(self):
         now = self.robot.getTime()
         reported_speaking = self.speaker.isSpeaking()
@@ -421,6 +435,9 @@ class TulparController:
             timing = transcript if isinstance(transcript, TimedTranscript) else None
             if timing:
                 transcript = timing.transcript
+            if isinstance(transcript, UnclearSpeech):
+                self.report_unclear_speech(timing)
+                continue
             heard = transcript.text if isinstance(transcript, SpeechTurn) else transcript
             self.last_heard_text = " ".join(heard.split())
             self.last_heard_time = self.robot.getTime()
@@ -830,10 +847,11 @@ class TulparController:
             self.pose_locked = False
         state = dict(speaking=bool(self.last_speaker_playback_state),
                      waving=self.action == "wave", locked=self.emergency_stop)
-        head = self.head_motion.sample(now, self.emotion, navigating=navigating,
+        emphasis = self.speech_aperture(now)
+        head = self.head_motion.sample(now, self.emotion, emphasis=emphasis, navigating=navigating,
                                        bearing=bearing, thinking=self.dialogue_pending_epoch is not None,
                                        **state)
-        arms = self.gestures.sample(now, self.emotion, emphasis=self.speech_aperture(now), **state)
+        arms = self.gestures.sample(now, self.emotion, emphasis=emphasis, **state)
         self.commanded_joints = head + arms + self.gestures.wrists
         for motor, angle in zip(self.pose_motors, self.commanded_joints):
             motor.setPosition(angle)
@@ -994,11 +1012,15 @@ class TulparController:
             return
         self.last_recognition_refresh = now
         self.latest_recognition = {}
+        self.recognition_boxes = {}
         for item in self.camera.getRecognitionObjects():
             label = item.getModel()
             if label:
                 x, y = item.getPositionOnImage()
                 self.latest_recognition[label] = (float(x), float(y))
+                if self.aktobe and label.startswith("scene-"):
+                    w, h = item.getSizeOnImage()
+                    self.recognition_boxes[label] = (x, y, w, h)
         self.last_recognition_time = now
         recognised_models = sorted(self.latest_recognition)
         if recognised_models != self.last_recognised_models:

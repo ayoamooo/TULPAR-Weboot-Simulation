@@ -363,6 +363,29 @@ AMBIGUOUS = re.compile(
 )
 
 
+def replacement_request(text):
+    """Recognise the scope of an explicit correction before planning it."""
+    if re.search(r'["“”‘]|(?:^|\s)\'', text):
+        return None
+    phrase = clean(text)
+    directive = re.match(
+        r"^(?:actually|on second thought|change of plans|scratch that|"
+        r"i meant|i mean|no)(?: and| then)? (.+)", phrase
+    )
+    proposed = directive[1] if directive else phrase
+    parts = re.split(r"\s+(?:instead of|rather than)\s+", proposed, maxsplit=1)
+    if NEGATIVE.search(parts[0]):
+        return None
+    if len(parts) == 2:
+        if not (TRAVEL.search(parts[0]) or FACE.search(parts[0])) or NEGATIVE.search(parts[1]):
+            return None
+        return parts[0]
+    if directive and (TRAVEL.search(proposed) or FACE.search(proposed)
+                      or destination(proposed.removesuffix(" instead"))):
+        return proposed.removesuffix(" instead")
+    return None
+
+
 def cancels_travel(text):
     phrase = clean(text.replace("’", "'"))
     return bool(re.match(

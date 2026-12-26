@@ -72,7 +72,7 @@ def fingerprint(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
-def synthesise(prompts):
+def synthesise(prompts, *, rate=0):
     """SAPI SAFT16kHz16BitMono (18), in memory only, with trailing endpoint silence."""
     from win32com.client import Dispatch
 
@@ -81,7 +81,7 @@ def synthesise(prompts):
     if not voices.Count:
         raise RuntimeError("Install a US English Windows SAPI voice.")
     voice.Voice = voices.Item(0)
-    voice.Rate = 0
+    voice.Rate = rate
     clips = {}
     for prompt in dict.fromkeys(prompts):
         stream = Dispatch("SAPI.SpMemoryStream")

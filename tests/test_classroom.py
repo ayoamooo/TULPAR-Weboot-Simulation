@@ -9,7 +9,7 @@ from queue import Queue
 from unittest.mock import MagicMock, patch
 
 from core.classroom import (
-    SLIDE_FOV, Classroom, Request, encode_camera, heading_from_lines, qualitative_caption,
+    SLIDE_FOV, Classroom, Request, crop_camera_frame, encode_camera, heading_from_lines, qualitative_caption,
 )
 from core.classroom_drive import scan_obstacles
 from core.classroom_map import (
@@ -219,6 +219,15 @@ class PlanningTests(unittest.TestCase):
         self.assertEqual(qualitative_caption("5 books are visible."), "Books are visible.")
         self.assertIn("couldn't verify", qualitative_caption("I counted four."))
         self.assertEqual(qualitative_caption("An empty whiteboard."), "An empty whiteboard.")
+
+    def test_inspection_crop_clamps_to_the_edges_and_preserves_pixels(self):
+        pixels = bytes(range(200)) * 512
+        frame = (160, 160, pixels)
+        w, h, image = crop_camera_frame(frame, (8, 8, 24, 26))
+        self.assertEqual((w, h, len(image)), (32, 33, 32 * 33 * 4))
+        self.assertEqual(image[:128], pixels[:128])
+        self.assertEqual(image[128:256], pixels[640:768])
+        self.assertEqual(crop_camera_frame(frame, (20, 20, 1, 1)), frame)
 
     def test_camera_and_heading(self):
         self.assertTrue(encode_camera(1, 1, bytes([40, 30, 20, 255])).startswith(b"\x89PNG"))
@@ -563,6 +572,25 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(room.drive.key, "2R")
         room.handle("Actually the other side")
         self.assertEqual(room.drive.key, "2L")
+
+    def test_explicit_replacement_brakes_then_confirms_a_new_destination(self):
+        r = self.room
+        r.handle("Go to the screen")
+        self.assertEqual(r.drive.key, "screen")
+        r.handle("On second thought, could you go to the door rather than the screen?", semantic=True)
+        self.assertIsNone(r.drive.key)
+        self.assertEqual(r.proposed, ("go_door",))
+        self.assertIsNone(r.saved)
+        r.handle("No")
+        r.handle("Resume")
+        self.assertIsNone(r.drive.key)
+
+    def test_hypothetical_replacement_cannot_redirect_a_route(self):
+        r = self.room
+        r.handle("Go to the screen")
+        r.handle("If you go to the door instead of the screen what would happen?", semantic=True)
+        self.assertEqual(r.drive.key, "screen")
+        self.assertFalse(r.proposed)
 
     def test_polite_map_question_does_not_wait_for_the_model(self):
         self.room.handle("Could you tell me how many chairs are in this room?", semantic=True)

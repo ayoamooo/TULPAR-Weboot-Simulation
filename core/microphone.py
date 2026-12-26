@@ -22,6 +22,17 @@ STOP_VOCAB = ("[unk]", "stop", "please stop", "stop right now", "emergency stop"
               "do not move", "no", "never", "not", "do not stop", "don't stop", "start")
 
 
+def make_voice_gate(aggressiveness, *, interactive, second_pass):
+    import webrtcvad
+
+    mode = min(2, aggressiveness) if interactive else aggressiveness
+    return VoiceActivityGate(
+        webrtcvad.Vad(mode),
+        activation_speech_frames=8 if interactive else 12,
+        release_silence_frames=(29 if interactive else 36) if second_pass else 24,
+    )
+
+
 def rescue_stop(primary, secondary):
     """Reject ambiguous, negated and low-confidence secondary decodes."""
     words = set(primary.get("text", "").lower().split())
@@ -183,6 +194,10 @@ class VoskMicrophone:
         accepted = should_deliver_transcript(result)
         if self.on_utterance_quality:
             self.on_utterance_quality(confidence, accepted)
+        if (not accepted and self.time_responses and self.endpoint_at is not None
+                and len(transcript.split()) >= 2):
+            from core.free_speech import UnclearSpeech
+            self.deliver(UnclearSpeech())
         if accepted:
             if parse_spoken_command(transcript).action in {"stop", "emergency_on"}:
                 self.safety_triggered = True
@@ -190,16 +205,14 @@ class VoskMicrophone:
 
     def prepare_decoder(self, model):
         """Initialise the same streaming path for live input and synthetic PCM."""
-        import webrtcvad
         from vosk import KaldiRecognizer
 
         self.recognizer = configure_vosk_recognizer(KaldiRecognizer(model, SAMPLE_RATE))
         if self.stop_assist:
             self.stop_decoder = configure_vosk_recognizer(
                 KaldiRecognizer(model, SAMPLE_RATE, json.dumps(STOP_VOCAB)))
-        self.voice_gate = VoiceActivityGate(
-            webrtcvad.Vad(self.vad_aggressiveness),
-            release_silence_frames=(29 if self.time_responses else 36) if self.second_pass else 24,
+        self.voice_gate = make_voice_gate(
+            self.vad_aggressiveness, interactive=self.time_responses, second_pass=bool(self.second_pass),
         )
         self.safety_triggered = False
 

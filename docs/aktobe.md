@@ -132,6 +132,11 @@ classification sees the user's description without the model's proposed ID.
 A disagreement triggers clarification. Navigation, obstacle checks and safety
 locks stay in the controller. A language model cannot add new motor skills.
 
+Aktobe opens the voice activity gate after 160 ms of detected speech inside
+a 320 ms window. This is more sensitive to short or quiet turns. The D1 world
+keeps its original gate. If both decoders hear some words and cannot resolve
+the turn, the idle robot can ask for a repeat. It leaves the tracks unchanged.
+
 Vosk handles stops during speech and short, confident commands at the end
 of a turn. A single uninterrupted segment with confidence of at least 0.95
 on every word can enter the same semantic planner immediately. Multiple
@@ -168,7 +173,9 @@ TULPAR is speaking, start the request with “Tulpar” or “Hey robot” and u
 for example “Hey robot, how many chairs are in this room?” The controller compares
 recognised words against its outgoing speech and stops playback for a new
 addressed turn. Say confirmations after the robot finishes asking. The regular
-echo guard still applies to unaddressed speech.
+echo guard still applies to unaddressed speech. A correction such as “Hey
+robot, go to the door instead of the bookshelf” brakes the old route before
+offering the new one for confirmation. Declining the offer discards the trip.
 
 The `voice_latency` event records time from the last frame with detected voice
 to the Webots Speaker playback signal. It reports endpoint wait, recognition,
@@ -201,6 +208,7 @@ None of these checks opens the microphone.
 
 | Command | Scope |
 | --- | --- |
+| `python -B tools/voice_gate_checks.py` | Compare onset detection at three speech rates, in quiet and with additive noise |
 | `python -B tools/classroom_checks.py latency` | Paced synthetic PCM through recognition and real-time Webots playback, with a spoken interruption |
 | `python -B tools/dialogue_timing.py` | Warm local planning times on 12 fixed texts, without audio or Webots |
 | `python -B tools/classroom_checks.py lesson` | Typed dialogue with local inference, screen capture, a simpler explanation and a measured trip back |
