@@ -68,12 +68,19 @@ class ClassroomDrive:
             if self.key == "origin":
                 # A skid-steer pivot at the goal can displace the chassis.
                 # Prefer a short straight final approach in the saved heading.
-                approach = tuple(s - .95 * (f - s) for s, f in zip(place.stand, place.face))
-                if math.dist(xy, place.stand) > 1.0 and grid.clear(approach, place.stand):
-                    path = grid.route(xy, approach)
-                    if path:
-                        self.straight_finish = True
-                        self.route = [*path, place.stand]
+                # A changed assignment can start midway through a turn. If the
+                # long lead-in crosses furniture, try a shorter clear segment.
+                # After a displaced pivot, do not pivot again on top of the goal.
+                if math.dist(xy, place.stand) > .055:
+                    for lead in (.95, .70, .50, .35):
+                        approach = tuple(s - lead * (f - s) for s, f in zip(place.stand, place.face))
+                        if not grid.clear(approach, place.stand):
+                            continue
+                        path = grid.route(xy, approach)
+                        if path:
+                            self.straight_finish = True
+                            self.route = [*path, place.stand]
+                            break
             if not self.route:
                 self.route = grid.route(xy, place.stand)
         self.best = math.inf
@@ -119,7 +126,16 @@ class ClassroomDrive:
         place = self.places[self.key]
         returning = self.key == "origin"
         while self.route:
-            tolerance = 0.03 if returning and len(self.route) == 1 else 0.045
+            final = returning and len(self.route) == 1
+            tolerance = 0.03 if final else 0.045
+            if final and self.straight_finish:
+                # On an oblique approach the GPS may pass just beside the goal.
+                # Switching to point pursuit here would make the tracks orbit it.
+                ahead = sum((s - p) * (f - s) for p, s, f in zip(xy, place.stand, place.face))
+                if ahead <= .015:
+                    if math.dist(xy, place.stand) >= .055:
+                        return self.reroute(c, xy)
+                    tolerance = .055
             if math.dist(xy, self.route[0]) >= tolerance:
                 break
             self.route.pop(0)
@@ -133,9 +149,7 @@ class ClassroomDrive:
         if self.straight_finish and len(self.route) == 1:
             # The forward axle is 13 cm ahead of GPS. Track its goal so that
             # small cross-track errors do not trigger a pivot over the GPS fix.
-            ahead = sum((s - p) * (f - s) for p, s, f in zip(xy, place.stand, place.face))
-            if ahead > 0.015:
-                aim = tuple(s + .13 * (f - s) for s, f in zip(place.stand, place.face))
+            aim = tuple(s + .13 * (f - s) for s, f in zip(place.stand, place.face))
         left, right, error = steering(xy, yaw, aim)
         c.target = waypoint
         if not self.route:
