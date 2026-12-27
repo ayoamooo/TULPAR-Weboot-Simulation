@@ -24,12 +24,16 @@ class UnclearSpeech:
     """The recogniser heard a turn and could not safely resolve it."""
     addressed: bool = False
     uncertain_ending: bool = False
+    gesture_conflict: bool = False
 
     @classmethod
     def from_decodes(cls, *decodes, uncertain_ending=False):
         # Never carry speech content or a partial address across turns.
+        words = [set(re.findall("[a-z]+", s.lower())) for s in decodes]
+        conflict = (len(words) == 2 and "nod" in words[0] and "not" not in words[0]
+                    and "not" in words[1] and "nod" not in words[1])
         return cls(addressed=any(bool(strip_conversation_wake_word(s)) for s in decodes),
-                   uncertain_ending=uncertain_ending)
+                   uncertain_ending=uncertain_ending, gesture_conflict=conflict)
 
 
 def unresolved_request(text):

@@ -404,8 +404,13 @@ class TulparController:
         if time.monotonic() - self.last_voice_retry < 5:
             return
         self.last_voice_retry = time.monotonic()
-        prompt = ("I missed the last word. Could you rephrase the request?"
-                  if timing.transcript.uncertain_ending else "I didn't quite catch that. Could you repeat it?")
+        if timing.transcript.gesture_conflict:
+            prompt = ("I heard either 'nod' or 'not'. Please repeat the whole request. "
+                      "For the gesture, say 'nod your head'.")
+        elif timing.transcript.uncertain_ending:
+            prompt = "I missed the last word. Could you rephrase the request?"
+        else:
+            prompt = "I didn't quite catch that. Could you repeat it?"
         self.with_voice_turn(timing, self.say, prompt)
 
     def quiet_for_address(self, cue):

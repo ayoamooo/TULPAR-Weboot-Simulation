@@ -250,7 +250,9 @@ locks stay in the controller. A language model cannot add new motor skills.
 Aktobe opens the voice activity gate after 160 ms of detected speech inside
 a 320 ms window. This is more sensitive to short or quiet turns. The D1 world
 keeps its original gate. If a turn is unclear, the idle robot can ask for a
-repeat. During a trip, an unresolved full address such as “Hey robot, …”
+repeat. If one decoder hears “nod” and the first pass heard “not”, repeat the
+whole instruction with “nod your head” if you meant the gesture. No plan
+is queued from the conflicting turn. During a trip, an unresolved full address such as “Hey robot, …”
 pauses the task and preserves the remaining stops for explicit resume.
 An unresolved address also clears an unconfirmed offer, so a later “yes”
 cannot launch the old route. Unaddressed noise does neither. A partial

@@ -186,10 +186,10 @@ def inspect_trip(c, step, say, folder, key, index):
     assert not room.drive.key and not c.dialogue_pending_epoch
 
 
-def synthetic_turn(path, model, prompt, *, snr=None, seed=0):
+def synthetic_turn(path, model, prompt, *, snr=None, seed=0, allow_clarification=False):
     from queue import Queue
     from core.experiment import frames, synthesise
-    from core.free_speech import SpeechTurn
+    from core.free_speech import SpeechTurn, UnclearSpeech
     from core.microphone import VoskMicrophone
     from core.speech_robustness import noisy
     from core.speech_timing import TimedTranscript
@@ -210,8 +210,11 @@ def synthetic_turn(path, model, prompt, *, snr=None, seed=0):
             listener.feed_frame(frame)
         turn = output.get(timeout=30)
         if isinstance(turn, TimedTranscript):
+            if allow_clarification and isinstance(turn.transcript, UnclearSpeech):
+                assert output.empty()
+                return turn
             turn = turn.transcript
-        assert isinstance(turn, SpeechTurn) and output.empty()
+        assert isinstance(turn, SpeechTurn) and output.empty(), type(turn).__name__
         print("QA synthetic input", turn.text, flush=True)
         return turn
     finally:
@@ -258,6 +261,7 @@ def free_speech(c, step, path, model, say):
 
 def relative_trip(c, step, path, model, say):
     """Use actual scene centres as an independent check on a mixed spoken itinerary."""
+    from core.speech_timing import TimedTranscript
     r = c.room
     def nearest(prefix, anchor):
         point = r.drive.nodes[anchor].getPosition()[:2]
@@ -268,7 +272,24 @@ def relative_trip(c, step, path, model, say):
     desk = nearest(lambda k: k[0].isdigit(), "board")
     prompt = ("Go to the chair closest to where the books are kept and wave, "
               "then the desk closest to the board and nod, then come back.")
-    c.transcripts.put(synthetic_turn(path, model, prompt))
+    turn = synthetic_turn(path, model, prompt, allow_clarification=True)
+    if isinstance(turn, TimedTranscript):
+        assert turn.transcript.gesture_conflict
+        c.transcripts.put(turn)
+        tick(c, step)
+        print("QA first pass unresolved", c.last_utterance, flush=True)
+        assert "nod your head" in c.last_utterance
+        assert not (r.drive.key or r.current or r.queue or r.proposed or r.saved)
+        assert c.dialogue_pending_epoch is None
+        for _ in range(600):
+            tick(c, step)
+            if c.robot.getTime() - c.last_robot_speech_time > c.robot_speech_suppression_duration_s + .12:
+                break
+        turn = synthetic_turn(path, model, prompt.replace("and nod,", "and nod your head,"))
+        print("QA clarified with a fresh full utterance", flush=True)
+    else:
+        print("QA understood on first pass", flush=True)
+    c.transcripts.put(turn)
     for _ in range(3000):
         tick(c, step)
         assert not (r.drive.key or r.current or r.queue)
@@ -1011,7 +1032,7 @@ def run(Controller, step, folder):
         c.robot.simulationQuit(0)
     except BaseException:
         import traceback
-        traceback.print_exc()
+        print(traceback.format_exc(), flush=True)
         c.robot.simulationQuit(1)
     finally:
         c.instruments.close()

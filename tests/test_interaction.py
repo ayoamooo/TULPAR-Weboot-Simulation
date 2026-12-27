@@ -268,6 +268,20 @@ class ControllerInteractionTests(unittest.TestCase):
         self.assertIn("last word", c.say.call_args.args[0])
         c.room.cancel.assert_not_called()
 
+    def test_gesture_negation_disagreement_asks_without_authorising_a_plan(self):
+        c = fake_controller()
+        c.aktobe = True
+        c.room = MagicMock(current=None, queue=[], proposed=(), waiting_image=False)
+        c.room.drive.key = c.dialogue_pending_epoch = c.last_robot_speech_wall = None
+        c.last_voice_retry = float("-inf")
+        c.say = MagicMock()
+        signal = controller_module.UnclearSpeech.from_decodes(
+            "Visit the board and nod, then come back", "visit the board and not then come back")
+        c.report_unclear_speech(TimedTranscript(signal, 9, 9.5, 10, "whisper"))
+        self.assertIn("nod your head", c.say.call_args.args[0])
+        c.room.handle.assert_not_called()
+        self.assertNotIn("board", repr(signal))
+
     def test_a_new_map_question_invalidates_an_in_flight_answer(self):
         c = fake_controller()
         c.aktobe = True
