@@ -55,4 +55,4 @@ The initial comparison used the same 26 MFCC summary features. For Speech Comman
 
 ## Interpretation
 
-Speech Commands evaluates isolated single-word clips, not TULPAR's full spoken phrases or performance in the exhibition room. RAVDESS labels acted North American English emotion. Its held-out-actor scores are not evidence of natural emotion recognition or of how well TULPAR's face and arm communicate emotion. Both evaluations are dataset-level software baselines and remain separate from the 40 planned integrated robot trials.
+Speech Commands evaluates isolated single-word clips. RAVDESS labels acted North American English emotion. The held-out-actor scores do not establish how well TULPAR recognises natural emotion or communicates emotion with its face and arms. Both dataset-level baselines are independent of the [144 synthetic D1 trials](../../docs/d1-evaluation.md) and the [interactive classroom checks](../../docs/aktobe.md#verification).

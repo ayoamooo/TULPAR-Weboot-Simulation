@@ -12,6 +12,7 @@ with no scripted actions and the text overlay hidden.
 | Go to the board | 9 | Approach the teaching board beside the windows |
 | Go to the desk | 0 | Approach the teacher's desk |
 | Stop | S | Stop the tracks |
+| Emergency stop | E | Toggle the motion lock and discard unfinished work |
 | Wave hello | G | Greet the operator |
 | Switch to tabletop mode | T | Toggle between the desk and the starting point in the aisle |
 | Change the external view | C | Cycle through the front, rear, overhead, follow and portrait views |
@@ -158,6 +159,13 @@ Two matching map samples, a fresh route and a clear range reading are
 required to continue. The panel shows **Waiting for clearance**. During
 this interval you can pause, stop or change the trip. A new assignment
 supersedes the wait. A persistent blockage or sensor failure ends the trip.
+
+**Map unavailable** means at least one registered pose cannot be verified.
+The driver requires a complete set of 28 upright furniture poses. A missing
+or invalid reading cancels travel, including any clearance wait. The panel
+can still show the last known layout. Once a complete map returns, give
+a new instruction. A recovered sensor cannot restart a cancelled trip.
+
 If the closest chair is inaccessible, listen for the alternative in the
 confirmation question. TULPAR checks the choices again when you say “yes”.
 A changed selection needs a new confirmation. After departure, each visit
@@ -369,7 +377,7 @@ None of these checks opens the microphone.
 | `python -B tools/voice_gate_checks.py` | Compare onset detection at three speech rates, in quiet and with additive noise |
 | `python -B tools/noise_checks.py` | Count gate activations, repeat requests and delivered transcripts on 40 one-second inputs without speech |
 | `python -B tools/classroom_checks.py latency` | Paced synthetic PCM through recognition and real-time Webots playback, including task changes on the outward and return legs |
-| `python -B tools/classroom_checks.py tour` | Spoken route changes, flexible detours, a fixed stop reopening, a voice insertion while blocked, noisy relative seats, an unclear interruption, resume and a replacement with return error |
+| `python -B tools/classroom_checks.py tour` | Spoken edits, flexible detours, a fixed stop reopening, an insertion during a blockage, missing map data, noisy relative seats, interruption, resume and return error |
 | `python -B tools/classroom_checks.py relative` | Synthetic speech and confirmation for a mixed chair and desk trip, then a typed replacement during landmark inference with flexible order and a gesture at each stop |
 | `python -B tools/dialogue_timing.py` | Warm local planning times on 12 fixed texts, without audio or Webots |
 | `python -B tools/classroom_checks.py conversation` | Read a slide, change topic and check six typed questions, including a recap. Reports wall time to dispatch and checks topic words and absence of motion, without grading scientific accuracy. |
@@ -393,38 +401,14 @@ from 11.490 s to 2.658 s. Both runs matched all 12 expected skill lists.
 Timing varies with model residency and machine load. This measurement
 excludes voice capture, decoding, playback and robot movement.
 
-In a local run with Microsoft Zira, Qwen3 4B and Whisper Small, 12 requests
-produced the expected skill sequences and six controls produced no actions.
-The controls check absence of action only. They do not grade the spoken answer.
-After adding the high-confidence shortcut, Vosk alone and the combined decoder
-both made five word edits on the same 178 clean reference words. At 12 dB SNR
-the counts were 23 and five respectively. The noisy check compares words
-only. Vosk gave a high confidence score to an incorrect word in one example.
-These development checks cover one synthetic voice. Live microphone accuracy
-remains unmeasured.
-
-With interactive endpoint detection enabled, the 18-phrase comparison
-at 12 dB gave 23 word edits for Vosk and six for the hybrid decoder
-across 178 words. The count includes a safety stop that cut “Don't move
-towards the screen” short at “Don't move”. A high-confidence Vosk
-substitution of “knife” for “nod” also survived the original shortcut.
-
-After adding the noise check, the same 18 synthetic phrases produced
-four hybrid word edits in quiet and 13 at 12 dB. One noisy request
-triggered a repeat because the two recognisers disagreed on its ending.
-The scoring counts all nine words of that withheld request as deletions.
-The other 17 turns account for four edits. No quiet turn needed a repeat.
-The Webots tour check injects an unresolved address at the controller
-boundary to test pause and resume independently of audio recognition.
-
-The separate tour development set has eight requests and four controls.
-Zira produced 126 reference words. The hybrid decoder matched all 12
-expected parser outcomes in quiet and at 12 dB, with no missed turns or
-incorrect tour proposals. Vosk alone made two and 24 word edits respectively,
-the hybrid decoder zero in both runs. The noisy examples informed the
-vocabulary hint, so this measures regression coverage on known examples.
-The parser check ends before scene lookup, dialogue fallback and motion.
-Audio is fed without real-time pacing. Use the Webots checks for execution.
+An earlier planning check with Microsoft Zira, Qwen3 4B and Whisper Small
+produced the expected skills for 12 requests and no actions for six
+controls. It did not grade the spoken answers. Recognition cost and errors
+now have a separate [paired comparison](speech-robustness.md#results-with-a-persistent-decoder).
+It keeps the decoder loaded across clips, as in an interactive session.
+Use the paced Webots check for the delay until speech playback. The tour
+check also injects an unclear interruption at the controller boundary to
+test explicit resume independently of audio recognition.
 
 ## Reading the screen
 
@@ -540,6 +524,13 @@ the revision, model configuration and copied inputs agree across the run.
 The alternate slide changes only its isolated screen PROTO. A successful
 second utterance after a request to repeat is marked as a clarification.
 The relative trip still has to meet the same visit order and return tolerance.
+The `latency` folder includes `latency.json`. A hush event marks the
+controller's request to cut off its current voice. The input clock starts
+when the synthetic feed is launched. The cue clock starts at the frame
+that triggered early address detection. For two changes of destination,
+the test independently checks the first zero track command after recognition
+and three subsequent wheel readings at or below 0.05 rad/s. Wall-clock and
+simulation intervals have separate fields. No text or audio enters this JSON.
 These checks use synthetic speech, typed turns and selected simulated faults.
 They do not start the separate D1 laboratory experiment.
 

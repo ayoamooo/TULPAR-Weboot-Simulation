@@ -1,5 +1,9 @@
 # TULPAR interactive robot in Webots
 
+[Быстрый запуск и управление по-русски](docs/quick-start-ru.md) · [Webots results](docs/webots-validation.md)
+
+## Interactive classroom
+
 **[START-AKTOBE.cmd](START-AKTOBE.cmd)** opens the interactive [Heriot-Watt Aktobe classroom](docs/aktobe.md).
 Speak in English or press **K** inside the 3D view to type. Try “Where is the red bookshelf?”
 followed by “Go there and wave”, or “Go to the second desk by the window and nod”.
@@ -9,8 +13,16 @@ voice feedback and **T** for tabletop placement. See the [design sources](docs/c
 Press **J** for the live, read-only instruments. Ask “What are we studying today?”,
 confirm the proposed trip and ask “Can you explain that?” after TULPAR reads the slide.
 Move a chair in Webots, wait a second and ask “What changed in the room?”.
+Try “Visit the board and nod, then the screen and wave, then come back.”
+Confirm the trip. While travelling, say “Add the door before the screen”.
+TULPAR brakes, reads back the revised route and asks you to confirm again.
+Use “in any order” for [flexible visits and detours](docs/aktobe.md#trips-with-several-stops).
 The [development plan](docs/embodied-plan.md) links each feature to D1.
-The original lab, its trials and the optional showcase are still available separately.
+For the unchanged lab experiment use [RUN-D1-CHECKS.cmd](RUN-D1-CHECKS.cmd)
+with the [evaluation guide](docs/d1-evaluation.md). The optional
+[showcase](docs/showcase.md) plays a scripted demonstration.
+
+## Original laboratory
 
 Open **START-TULPAR.cmd** on Windows for live English speech. The default world is
 [worlds/tulpar_demo.wbt](worlds/tulpar_demo.wbt). Follow the [voice setup](docs/voice-setup.md)
@@ -53,11 +65,13 @@ during approach. The front range sensor stays aligned with the chassis.
 Emergency stop holds the six expressive joints at their measured angles.
 
 For the D1 test protocol, use [the synthetic evaluation guide](docs/d1-evaluation.md).
+See the [measured results](docs/webots-validation.md) and
+[paired speech checks](docs/speech-robustness.md#paired-classroom-speech-checks).
 The optional [legacy walkthrough](docs/showcase.md) has a separate launcher and world.
 
 The first scene represents a controlled university demonstration room. It includes a floor route, carpet test area, tabletop support, operator figure, two marked targets, and a 0.6 m tracked robot based on the assembly concept.
 
-## Intended behaviour
+### Laboratory behaviour
 
 - The operator speaks naturally; local speech recognition transcribes each utterance, the deterministic command layer handles safety and named-object movement, and a local model answers open conversation with a facial emotion. A wake word is optional. Direct voice commands, including Stop, are handled immediately without the dialogue model.
 - Floor mode: requests such as `come to me`, `move to the purple marker`, `drive to the bench`, or `approach the potted plant` control the simulated tracked base. TULPAR can navigate only to the two markers, the bench, or the potted plant, which are registered and recognised scene objects.
@@ -71,7 +85,7 @@ The controller supports keyboard development controls and a local voice path. It
 
 Natural-language requests to approach a named scene object use a deterministic local parser. For example, ask it to “move to the yellow marker”, “drive to the bench”, or “approach the potted plant.” The parser resolves only registered targets (`target-A`, `target-B`, `scene-bench`, or `scene-plant`); the controller separately checks that the target is freshly visible in the robot camera, floor mode is active, and the emergency stop is clear. Navigation coordinates come from the corresponding Webots scene node, never from the language model. A vague request such as “go to that object” or an ambiguous request naming multiple objects does not trigger motion. Open conversation still uses the local model, which never sends wheel or actuator values. Any spoken `stop` is handled immediately outside the model and invalidates pending model answers. Conversation context is kept in memory only; transcripts and replies are not written to the event log.
 
-## Interactive controls
+### Laboratory controls
 
 Open `worlds/tulpar_demo.wbt` in Webots and run the simulation in real-time mode. The scene needs Webots R2025a or a compatible later release.
 

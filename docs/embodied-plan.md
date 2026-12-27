@@ -19,7 +19,7 @@ An operator can ask what the class is studying. TULPAR identifies a plausible so
 
 ## Measurement and safety contract
 
-- D1 targets are 2 s response and 0.25 s onset spread. Record the first valid response separately from completion of navigation or model generation. Do not claim synchronisation from a sequence of Python calls. Record wall time and simulation time separately.
+- The D1 controller targets are 2 s for direct actions, 5 s for warm dialogue and 60 s for cold dialogue. Report dispatch spread and measured onset spread separately against 0.25 s. Record the first valid response separately from completion of navigation or model generation. Record wall time and simulation time separately.
 - Local English speech and dialogue only. No recruited participants, hardware trials, stored live audio, transcripts or operator profiling. Keep live visual observations and dialogue context in memory for the session. Persist technical events and synthetic-only evaluation artefacts.
 - Supervisor coordinates are privileged simulator data. The camera is the virtual robot's camera. A synthetic tone label cannot establish a person's feelings. Navigation remains bounded to known places and actions, with sonar, lidar, emergency stop and tabletop interlocks.
 - Keep the controller thread responsible for all Webots calls. Model workers may only return validated plans or observations. Discard stale responses after cancellation. A sensor or model failure must never authorise new travel.
@@ -32,9 +32,18 @@ The [Webots validation report](webots-validation.md) covers the unchanged
 route replacement and paired panel measurements. The checkpoints below
 describe earlier builds. For current behaviour see the [Aktobe guide](aktobe.md).
 
+| Stage | Evidence and limits |
+| --- | --- |
+| Spatial memory | The chair displacement check below uses simulator coordinates. The `seat`, `relative` and `tour` checks exercise moving targets, ordering, interruption, map changes and return error. |
+| Inspection | The `slide` and `alternate` checks read two different headings. The `conversation` check interrupts a pending explanation. Unit tests cover rejection and missing frames. Small text on objects can remain unreadable. |
+| Instruments | The optional panel shows the map, camera, route, current task and measured joints. See the [paired measurements](webots-validation.md#panel-and-articulation) for overhead. |
+| Expressive interaction | Playback starts the speech beat. The D1 event audit separates actuation requests from display, joint and speaker observations. A successful cue cannot establish how an observer interprets it. |
+| Speech | The [paired synthetic checks](speech-robustness.md#paired-classroom-speech-checks) measure word errors, itinerary proposals and local processing cost. The [audio baselines](../research/audio_eval/README.md) remain offline. Stop has a separate recognition path. |
+| Digital twin and evaluation | Live joint plots compare targets with sensor readings. Each classroom run records a manifest of its isolated inputs. The [D1 exporter](d1-evaluation.md) creates an offline trial explorer and CSV from the raw lab archive. |
+
 ## First integration checkpoint
 
-Stages 1–3 have a working implementation. Stage 4 has a playback-triggered nod. The body twin, broader speech comparison and formal evaluation remain open.
+At this checkpoint stages 1–3 were working and stage 4 had a playback-triggered nod. The body twin, broader speech comparison and formal evaluation came later.
 
 In a disposable Webots copy we moved CHAIR_1L_1 from (0.076, −2.159) to (−1.30, −0.39) metres. The instrument panel measured 2.24 m. TULPAR rounded this to 2.2 m in speech, identified the centre aisle and recalled the prior desk. The first wide-angle OCR attempt misread the title. A second run using camera zoom read “Gravitation” and restored the original field of view. An explanation followed a separate question.
 
@@ -87,5 +96,5 @@ the approach. A separate wave completed. The local panel exposed six joint
 commands, six measurements and a simulated camera frame. A 40.58 s telemetry
 replay contains 317 samples. Clip decoding was not paced to wall time, so this
 run provides no end-to-end latency estimate. It tests neither a physical
-microphone nor general conversational accuracy. Paired timing trials with
-the panel on and off and the full D1 evaluation remain separate work.
+microphone nor general conversational accuracy. The later panel trials and
+D1 runs are reported separately in the validation report.

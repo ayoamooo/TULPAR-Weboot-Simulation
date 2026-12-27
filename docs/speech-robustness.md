@@ -80,3 +80,38 @@ positive is a proposed trip on a negative example. Wrong proposals also
 include incorrect destinations on positive examples. No drives are started.
 The JSON includes the ordered prompt and label digest, noise seeds, local
 model names, timings and counts. The console prints synthetic transcripts.
+
+### Results with a persistent decoder
+
+At revision `89b6206`, Microsoft Zira Desktop supplied both sets. Each
+decoder remained loaded between utterances within a set. The second pass
+used Whisper Small on four CPU threads with int8 weights. “Median” is
+elapsed time per clip and “CPU” is total process time for the whole set.
+
+| Set | Signal | Decoder | Word edits | Median (s) | CPU (s) | Matching plans or controls | Missed trips |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Tours | Clean | Vosk | 2/126 | 0.218 | 6.06 | 10/12 | 2 |
+| Tours | Clean | Hybrid | 0/126 | 0.508 | 30.12 | 12/12 | 0 |
+| Tours | 12 dB | Vosk | 11/126 | 0.265 | 7.89 | 5/12 | 7 |
+| Tours | 12 dB | Hybrid | 0/126 | 1.640 | 52.80 | 12/12 | 0 |
+| General | Clean | Vosk | 5/178 | 0.211 | 9.86 | — | — |
+| General | Clean | Hybrid | 4/178 | 1.500 | 59.70 | — | — |
+| General | 12 dB | Vosk | 13/178 | 0.219 | 12.42 | — | — |
+| General | 12 dB | Hybrid | 13/178 | 1.554 | 95.03 | — | — |
+
+In each tour condition there were eight requested trips and four controls.
+Neither decoder proposed a wrong itinerary or a trip for a control. The
+hybrid recogniser used Whisper on 5/12 clean and 9/12 noisy clips. It
+recovered the missed trips at a higher CPU cost. The noisy examples had
+informed the vocabulary hint, so the result measures regression on known
+requests. Motion, approval and arrival are tested separately in Webots.
+
+The 18 general phrases were scored for words only. The hybrid recogniser
+used Whisper on 10 clean and 17 noisy clips. In noise it withheld one
+nine-word utterance after conflicting interpretations of a nod request.
+Those nine deletions and four other edits account for the total of 13.
+The other three general conditions delivered all 18 transcripts. An early
+Stop can shorten a negative instruction and increase word edits while
+correctly preventing travel. These figures describe a single synthetic
+voice and one noise realisation. They do not predict performance on a
+particular microphone or with a different accent.
