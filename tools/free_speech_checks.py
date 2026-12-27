@@ -1,8 +1,11 @@
 """Offline English synthetic probes. No microphone, stored audio or actuator calls."""
 import argparse
+import json
+import subprocess
 import sys
 from pathlib import Path
 from queue import Empty, Queue
+from statistics import median
 import time
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -11,6 +14,8 @@ from core.classroom_plan import Plan, clean, clarification, direct_plan, infer_p
 from core.command_policy import parse_spoken_command
 from core.free_speech import SpeechTurn, UnclearSpeech
 from core.dialogue import DialogueError
+from core.experiment import fingerprint
+from core.speech_robustness import edits
 
 PROBES = [
     ("Would you mind making your way to where the instructor gives presentations?", "go_screen"),
@@ -46,16 +51,64 @@ def interpret(turn):
     )
 
 
-def audio_turns(snr=None, probes=PROBES):
+def score_decode(reference, hypothesis, wall, cpu, *, expected=None):
+    row = dict(edits=edits(clean(reference), clean(hypothesis)), missing=not hypothesis.strip(),
+               wall_s=round(wall, 6), cpu_s=round(cpu, 6))
+    if expected is not None:
+        actual = tour_signature(hypothesis) if not row["missing"] else ""
+        row.update(matched=not row["missing"] and actual == expected,
+                   wrong_proposal=bool(actual) and actual != expected,
+                   false_positive=bool(actual) and not expected,
+                   missed_route=bool(expected) and not actual)
+    return row
+
+
+def totals(rows, name):
+    results = [row[name] for row in rows]
+    words = sum(r["words"] for r in rows)
+    errors = sum(r["edits"] for r in results)
+    stats = dict(clips=len(rows), edits=errors, words=words, wer=errors / words,
+                 missing=sum(r["missing"] for r in results),
+                 median_wall_s=median(r["wall_s"] for r in results),
+                 cpu_s=sum(r["cpu_s"] for r in results))
+    if "matched" in results[0]:
+        for field in ("matched", "wrong_proposal", "false_positive", "missed_route"):
+            stats[field] = sum(r[field] for r in results)
+    return stats
+
+
+def write_metrics(output, probes, rows, voice, snr, path, whisper):
+    if len(rows) != len(probes):
+        raise ValueError("Incomplete speech comparison")
+    try:
+        revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT,
+                                           text=True, stderr=subprocess.DEVNULL).strip()
+        modified = bool(subprocess.check_output(["git", "status", "--porcelain", "--", "core",
+                                                 "tools/free_speech_checks.py"], cwd=ROOT))
+    except (OSError, subprocess.CalledProcessError):
+        revision = modified = None
+    report = dict(revision=revision, sources_modified=modified, voice=voice, snr_db=snr,
+                  suite="tours" if probes is TOURS else "general", prompts_sha256=fingerprint(probes),
+                  vosk=path.name, whisper=whisper.name, device="cpu", compute_type="int8",
+                  whisper_threads=4, paced=False, microphone=False, planner_timed=False,
+                  summary={key: totals(rows, key) for key in ("vosk", "hybrid")}, rows=rows)
+    output.parent.mkdir(exist_ok=True, parents=True)
+    output.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n", encoding="utf8")
+
+
+def audio_turns(snr=None, probes=PROBES, *, metrics=None):
     from vosk import Model, SetLogLevel
     from core.experiment import frames, synthesise
     from core.microphone import VoskMicrophone, resolve_vosk_model_path
-    from core.speech_robustness import decode, edits, noisy
+    from core.speech_robustness import noisy
     from core.speech_timing import TimedTranscript
     from core.classroom_plan import room_count_query
     SetLogLevel(-1)
     path = resolve_vosk_model_path(None, ROOT)
     model = Model(str(path))
+    recognised, rows = [], []
+    baseline = VoskMicrophone(path, recognised.append, print, stop_assist=True)
+    baseline.prepare_decoder(model)
     outputs = Queue()
     listener = VoskMicrophone(path, outputs.put, print, stop_assist=True, free_speech_root=ROOT,
                               time_responses=True, read_only_query=room_count_query)
@@ -71,12 +124,16 @@ def audio_turns(snr=None, probes=PROBES):
                 raise RuntimeError("Whisper could not start")
             time.sleep(.05)
         old_errors = new_errors = words = repeats = 0
-        from statistics import median
         elapsed = []
-        for i, (text, _) in enumerate(probes):
+        for i, (text, label) in enumerate(probes):
             pcm = noisy(clips[text], snr, seed=8100 + i)
-            old = " ".join(decode("stop_assist", model, path, pcm))
-            start = time.monotonic()
+            recognised.clear()
+            start, cpu = time.monotonic(), time.process_time()
+            for frame in frames(pcm):
+                baseline.feed_frame(frame)
+            old_wall, old_cpu = time.monotonic() - start, time.process_time() - cpu
+            old = " ".join(recognised)
+            start, cpu = time.monotonic(), time.process_time()
             for frame in frames(pcm):
                 listener.feed_frame(frame)
             try:
@@ -84,25 +141,36 @@ def audio_turns(snr=None, probes=PROBES):
             except Empty:
                 listener.interrupt()
                 turn = ""
+            elapsed.append(time.monotonic() - start)
+            hybrid_cpu = time.process_time() - cpu
+            decoder = turn.decoder if isinstance(turn, TimedTranscript) else "unavailable"
             if isinstance(turn, TimedTranscript):
                 turn = turn.transcript
-            if isinstance(turn, UnclearSpeech):
+            repeat = isinstance(turn, UnclearSpeech)
+            if repeat:
                 repeats += 1
                 print("Repeat requested", i, "uncertain ending" if turn.uncertain_ending else "unclear")
                 turn = ""
             new = turn.text if isinstance(turn, SpeechTurn) else turn
-            old_errors += edits(clean(text), clean(old))
-            new_errors += edits(clean(text), clean(new))
-            words += len(clean(text).split())
-            elapsed.append(time.monotonic() - start)
+            expected = label if probes is TOURS else None
+            row = dict(index=i, seed=8100+i, words=len(clean(text).split()), decoder=decoder,
+                       repeat=repeat, vosk=score_decode(text, old, old_wall, old_cpu, expected=expected),
+                       hybrid=score_decode(text, new, elapsed[-1], hybrid_cpu, expected=expected))
+            rows.append(row)
+            old_errors += row["vosk"]["edits"]
+            new_errors += row["hybrid"]["edits"]
+            words += row["words"]
             print(i, round(elapsed[-1], 2), old, "->", new, flush=True)
             assert outputs.empty()
             yield turn
         print("Median unpaced decode time (seconds)", round(median(elapsed), 3), flush=True)
         print("Word edits Vosk / hybrid / total words", old_errors, new_errors, words, flush=True)
         print("Repeat requests (counted as deletions)", repeats, flush=True)
+        if metrics:
+            write_metrics(metrics, probes, rows, voice, snr, path, listener.second_pass.path)
     finally:
         listener.stop()
+        baseline.stop()
 
 
 # Each row labels a whole itinerary. A blank label forbids a tour proposal.
@@ -137,9 +205,10 @@ def tour_signature(text):
     return ("any " if policy.flexible else "") + " ".join(labels)
 
 
-def check_tours(snr):
+def check_tours(snr, metrics=None):
     matched = missed = false_proposals = 0
-    for i, (turn, (_, expected)) in enumerate(zip(audio_turns(snr, TOURS), TOURS, strict=True)):
+    turns = audio_turns(snr, TOURS, metrics=metrics)
+    for i, (turn, (_, expected)) in enumerate(zip(turns, TOURS, strict=True)):
         text = turn.text if isinstance(turn, SpeechTurn) else turn
         if not isinstance(text, str) or not text.strip():
             missed += 1
@@ -162,14 +231,16 @@ def main():
     parser.add_argument("--snr", type=float, help="Synthetic noise level as a signal-to-noise ratio in dB")
     parser.add_argument("--asr-only", action="store_true", help="Compare word edits without a language model")
     parser.add_argument("--tours", action="store_true", help="Synthetic audio through the multi-stop parser")
+    parser.add_argument("--metrics", type=Path, help="Save paired ASR measurements without speech or text")
     args = parser.parse_args()
     if args.tours:
-        return check_tours(args.snr)
+        return check_tours(args.snr, args.metrics)
     if args.asr_only:
-        for _ in audio_turns(args.snr):
+        for _ in audio_turns(args.snr, metrics=args.metrics):
             pass
         return
-    turns = audio_turns(args.snr) if args.audio or args.snr is not None else (q for q, _ in PROBES)
+    audio = args.audio or args.snr is not None or args.metrics
+    turns = audio_turns(args.snr, metrics=args.metrics) if audio else (q for q, _ in PROBES)
     correct = 0
     for i, (turn, (_, expected)) in enumerate(zip(turns, PROBES, strict=True)):
         if not turn:

@@ -51,3 +51,32 @@ as “not” and “nod” remain difficult. Prefer “nod your head” and “h
 Heavy noise still causes substantial losses. This is a development set with
 one voice, one noise realisation per condition and no independent holdout.
 It does not establish microphone reliability or replace the D1 trials.
+
+## Paired classroom speech checks
+
+Run these separately from Webots timing checks. They use the installed English
+SAPI voice, Vosk and local Whisper Small. No dialogue server is needed.
+
+```powershell
+python -B tools/free_speech_checks.py --tours --metrics outputs/speech/tours-clean.json
+python -B tools/free_speech_checks.py --tours --snr 12 --metrics outputs/speech/tours-noise.json
+python -B tools/free_speech_checks.py --asr-only --metrics outputs/speech/general-clean.json
+python -B tools/free_speech_checks.py --asr-only --snr 12 --metrics outputs/speech/general-noise.json
+```
+
+Two prepared decoders receive the same unpaced PCM in sequence. The baseline
+is Vosk with Stop assist. The interactive pipeline uses Vosk and can request
+a local second pass. Both run on CPU. The process CPU clock includes worker
+threads, so CPU seconds may exceed wall seconds. Each measurement starts
+before feeding frames and ends on delivery or timeout. Voice synthesis,
+loading, added noise and semantic planning are outside these intervals.
+This measures local decoding cost, not the delay heard by a speaker.
+
+Both sets report word edits divided by total reference words. An empty
+transcript counts as deleting every word. On the tour set a second score
+compares the complete proposed itinerary, including order and gestures.
+A silent recogniser cannot earn credit on a negative example. A false
+positive is a proposed trip on a negative example. Wrong proposals also
+include incorrect destinations on positive examples. No drives are started.
+The JSON includes the ordered prompt and label digest, noise seeds, local
+model names, timings and counts. The console prints synthetic transcripts.

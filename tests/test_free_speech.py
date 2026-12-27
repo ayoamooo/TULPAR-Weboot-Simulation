@@ -11,6 +11,43 @@ def proposal(*steps):
 
 
 class MeaningTests(unittest.TestCase):
+    def test_paired_speech_measurements_count_misses_and_false_routes_separately(self):
+        from tools.free_speech_checks import TOURS, score_decode, totals
+        positive, target = TOURS[0]
+        negative, blank = TOURS[-1]
+        def score(prompt, result, label):
+            return score_decode(prompt, result, 1, 1.5, expected=label)
+        cases = [score(positive, positive, target), score(negative, positive, blank),
+                 score(positive, "", target), score(negative, "", blank),
+                 score(negative, negative, blank), score(positive, TOURS[1][0], target)]
+        summary = totals([dict(words=10, test=s) for s in cases], "test")
+        self.assertEqual(summary["matched"], 2)
+        self.assertEqual(summary["missing"], 2)
+        self.assertEqual(summary["missed_route"], 1)
+        self.assertEqual(summary["wrong_proposal"], 2)
+        self.assertEqual(summary["false_positive"], 1)
+        self.assertEqual(summary["cpu_s"], 9)
+        self.assertEqual(summary["median_wall_s"], 1)
+        self.assertAlmostEqual(summary["wer"], sum(s["edits"] for s in cases) / 60)
+
+    def test_speech_comparison_exports_no_audio_text_or_local_paths(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from tools.free_speech_checks import score_decode, write_metrics
+        phrase = "a test phrase"
+        sample = score_decode(phrase, "", .15, .25)
+        with TemporaryDirectory() as folder:
+            target = Path(folder) / "metrics.json"
+            model = Path(folder) / "local"
+            with self.assertRaises(ValueError):
+                write_metrics(target, [(phrase, "")], [], "voice", 12, model, model)
+            write_metrics(target, [(phrase, "")], [dict(words=3, vosk=sample, hybrid=sample)],
+                          "voice", 12, model, model)
+            report = target.read_text(encoding="utf8")
+            self.assertNotIn(phrase, report)
+            self.assertNotIn(model.parent.name, report)
+            self.assertEqual(json.loads(report)["summary"]["hybrid"]["wer"], 1)
+
     def test_asr_pause_within_a_stop_preserves_the_anchor_and_list(self):
         from tools.free_speech_checks import tour_signature
         self.assertEqual(tour_signature("Visit the desk, nearest the door, the board, then the screen."),
