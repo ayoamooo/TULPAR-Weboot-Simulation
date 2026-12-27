@@ -419,6 +419,38 @@ def tour_trip(c, step, path, model, say):
     assert r.proposed == ("go_door", "wave") and not (r.drive.key or r.queue or r.saved or r.tour)
     print("QA noisy tour replaced", r.proposed, flush=True)
 
+    # Inject a failed, explicitly addressed decode at the controller boundary.
+    # This tests state transitions independently of the synthetic audio above.
+    from core.free_speech import UnclearSpeech
+    from core.speech_timing import TimedTranscript
+
+    def unclear():
+        now = time.monotonic()
+        c.transcripts.put(TimedTranscript(UnclearSpeech(addressed=True), now, now, now, "whisper"))
+        tick(c, step)
+
+    unclear()
+    assert not (r.proposed or r.saved or r.drive.key or r.current)
+    c.dispatch_spoken_text("yes", keyboard=True)
+    assert not (r.queue or r.current or r.drive.key)
+    c.dispatch_spoken_text("Visit the door, then the bookshelf and come back.", keyboard=True)
+    c.dispatch_spoken_text("yes", keyboard=True)
+    for _ in range(28):
+        tick(c, step)
+    assert r.drive.key == "door"
+    start = r.tour.origin
+    unclear()
+    assert r.saved and not (r.queue or r.current or r.drive.key or r.proposed)
+    for _ in range(45):
+        tick(c, step)
+        assert not r.drive.key
+    c.dispatch_spoken_text("resume", keyboard=True)
+    assert r.drive.key == "door" and r.queue == ["go_shelf", "return_origin"]
+    assert r.tour.origin == start and not r.saved
+    print("QA unclear interruption and explicit resume", r.drive.key, r.queue, flush=True)
+    c.dispatch_spoken_text("stop", keyboard=True)
+    assert not (r.current or r.queue or r.drive.key or r.saved)
+
 
 def spatial_trip(c, step, path, model, say):
     """Independent ground truth from the supervisor, then a full spoken trip."""

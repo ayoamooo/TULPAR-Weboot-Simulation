@@ -22,6 +22,23 @@ class SpeechTurn:
 @dataclass(frozen=True)
 class UnclearSpeech:
     """The recogniser heard a turn and could not safely resolve it."""
+    addressed: bool = False
+    uncertain_ending: bool = False
+
+    @classmethod
+    def from_decodes(cls, *decodes, uncertain_ending=False):
+        # Never carry speech content or a partial address across turns.
+        return cls(addressed=any(bool(strip_conversation_wake_word(s)) for s in decodes),
+                   uncertain_ending=uncertain_ending)
+
+
+def unresolved_request(text):
+    """A high acoustic score alone cannot resolve an indirect action request."""
+    from core.classroom_plan import REQUEST, clean, conversation_question, direct_plan
+    from core.classroom_tour import parse_tour
+    phrase = clean(strip_conversation_wake_word(text) or text)
+    return bool(REQUEST.match(phrase).end() and not conversation_question(phrase)
+                and not direct_plan(phrase) and parse_tour(phrase) is None)
 
 
 def model_path(root):
@@ -70,7 +87,7 @@ def transcribe(model, pcm, first_pass=""):
     return " ".join(" ".join(s.text for s in segments).split())[:501]
 
 
-def reconcile(text, alternative):
+def reconcile(text, alternative, *, strong=False):
     """A delayed decode must never confirm, unlock, resume or drop a negation."""
     def words(value):
         return re.findall(r"[a-z0-9']+", value.lower().replace("’", "'"))
@@ -91,9 +108,15 @@ def reconcile(text, alternative):
     ):
         return None
     negatives = {"not", "never", "don't", "dont", "without", "stop", "cancel", "avoid"}
-    if negatives.intersection(words(alternative)) and not negatives.intersection(tokens):
+    other = words(alternative)
+    if negatives.intersection(other) and not negatives.intersection(tokens):
         return None
-    return SpeechTurn(text, alternative if words(alternative) != tokens else "")
+    # Two recognisers can confidently disagree on the final noun. Keep the
+    # model from improvising an action out of two otherwise identical requests.
+    if (strong and len(tokens) >= 4 and other[:-1] == tokens[:-1] and other[-1] != tokens[-1]
+            and unresolved_request(primary) and unresolved_request(alternative)):
+        return UnclearSpeech.from_decodes(text, alternative, uncertain_ending=True)
+    return SpeechTurn(text, alternative if other != tokens else "")
 
 
 class SecondPass:
@@ -123,11 +146,11 @@ class SecondPass:
                 self.ready = False
                 self.pending.put_nowait(None)
 
-    def submit(self, generation, audio, alternative, timestamps=None):
+    def submit(self, generation, audio, alternative, timestamps=None, *, strong=False):
         with self.lock:
             if self.ready and not self.closed and generation == self.generation:
                 try:
-                    self.pending.put_nowait((generation, audio, alternative, timestamps))
+                    self.pending.put_nowait((generation, audio, alternative, timestamps, strong))
                 except Full:
                     pass
 
@@ -142,13 +165,14 @@ class SecondPass:
                 job = self.pending.get()
                 if job is None:
                     break
-                generation, audio, alternative, timestamps = job
-                result = reconcile(transcribe(model, audio, alternative), alternative)
+                generation, audio, alternative, timestamps, strong = job
+                decoded = transcribe(model, audio, alternative)
+                result = reconcile(decoded, alternative, strong=strong)
                 # Request a repeat only with evidence that Vosk also heard
                 # words. Never fall back to a guessed action from a weak decode.
                 if result is None and timestamps is not None and len(alternative.split()) >= 2:
-                    result = UnclearSpeech()
-                del audio, job, alternative
+                    result = UnclearSpeech.from_decodes(decoded, alternative)
+                del audio, job, alternative, decoded
                 with self.lock:
                     if not self.closed and generation == self.generation and result:
                         self.deliver(timed(result, timestamps, "whisper"))

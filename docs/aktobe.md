@@ -223,12 +223,20 @@ locks stay in the controller. A language model cannot add new motor skills.
 
 Aktobe opens the voice activity gate after 160 ms of detected speech inside
 a 320 ms window. This is more sensitive to short or quiet turns. The D1 world
-keeps its original gate. If both decoders hear some words and cannot resolve
-the turn, the idle robot can ask for a repeat. It leaves the tracks unchanged.
+keeps its original gate. If a turn is unclear, the idle robot can ask for a
+repeat. During a trip, an unresolved full address such as “Hey robot, …”
+pauses the task and preserves the remaining stops for explicit resume.
+An unresolved address also clears an unconfirmed offer, so a later “yes”
+cannot launch the old route. Unaddressed noise does neither. A partial
+wake word during playback may quiet the speaker but cannot change a route.
 
 Vosk handles stops during speech and short, confident commands at the end
 of a turn. A single uninterrupted segment with confidence of at least 0.95
-on every word can enter the same semantic planner immediately. Multiple
+on every word can enter the same semantic planner immediately. When the
+quietest tenth of non-silent frames has relatively high power, an indirect
+request that the parser cannot resolve gets a second opinion. If the two
+decoders agree except for the final word of such a request and neither
+version is understood, TULPAR asks for a rephrase. Multiple
 segments or uncertain words go to Whisper Small on a background CPU thread,
 when available. A confidence score is an estimate and can be wrong. Aktobe closes the turn after approximately 580 ms of silence. Speech longer than 20 seconds
 is discarded. A new turn or stop invalidates outstanding recognition.
@@ -352,7 +360,15 @@ With interactive endpoint detection enabled, the 18-phrase comparison
 at 12 dB gave 23 word edits for Vosk and six for the hybrid decoder
 across 178 words. The count includes a safety stop that cut “Don't move
 towards the screen” short at “Don't move”. A high-confidence Vosk
-substitution of “knife” for “nod” also survived the shortcut.
+substitution of “knife” for “nod” also survived the original shortcut.
+
+After adding the noise check, the same 18 synthetic phrases produced
+four hybrid word edits in quiet and 13 at 12 dB. One noisy request
+triggered a repeat because the two recognisers disagreed on its ending.
+The scoring counts all nine words of that withheld request as deletions.
+The other 17 turns account for four edits. No quiet turn needed a repeat.
+The Webots tour check injects an unresolved address at the controller
+boundary to test pause and resume independently of audio recognition.
 
 The separate tour development set has eight requests and four controls.
 Zira produced 126 reference words. The hybrid decoder matched all 12

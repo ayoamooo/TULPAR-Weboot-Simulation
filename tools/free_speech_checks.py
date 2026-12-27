@@ -70,7 +70,7 @@ def audio_turns(snr=None, probes=PROBES):
             if time.monotonic() > deadline or listener.second_pass.closed:
                 raise RuntimeError("Whisper could not start")
             time.sleep(.05)
-        old_errors = new_errors = words = 0
+        old_errors = new_errors = words = repeats = 0
         from statistics import median
         elapsed = []
         for i, (text, _) in enumerate(probes):
@@ -87,6 +87,8 @@ def audio_turns(snr=None, probes=PROBES):
             if isinstance(turn, TimedTranscript):
                 turn = turn.transcript
             if isinstance(turn, UnclearSpeech):
+                repeats += 1
+                print("Repeat requested", i, "uncertain ending" if turn.uncertain_ending else "unclear")
                 turn = ""
             new = turn.text if isinstance(turn, SpeechTurn) else turn
             old_errors += edits(clean(text), clean(old))
@@ -98,6 +100,7 @@ def audio_turns(snr=None, probes=PROBES):
             yield turn
         print("Median unpaced decode time (seconds)", round(median(elapsed), 3), flush=True)
         print("Word edits Vosk / hybrid / total words", old_errors, new_errors, words, flush=True)
+        print("Repeat requests (counted as deletions)", repeats, flush=True)
     finally:
         listener.stop()
 

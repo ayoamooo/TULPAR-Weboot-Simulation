@@ -364,14 +364,35 @@ class TulparController:
         if timing is None:
             return
         self.log("microphone", "unclear_turn", decoder=timing.decoder)
+        if self.emergency_stop:
+            return
         recent_tts = self.last_robot_speech_wall
-        if (self.emergency_stop or self.room.drive.key or self.dialogue_pending_epoch is not None
-                or time.monotonic() - self.last_voice_retry < 5
-                or recent_tts is not None and
-                abs(timing.last_voiced_at - recent_tts) < self.robot_speech_suppression_duration_s):
+        overlap = (recent_tts is not None and
+                   abs(timing.last_voiced_at - recent_tts) < self.robot_speech_suppression_duration_s)
+        directed = timing.transcript.addressed
+        if overlap and (not directed or any(name in (self.last_utterance or "").lower()
+                                            for name in ("robot", "tulpar", "tolpar"))):
+            return
+        room = self.room
+        running = bool(room.current or room.queue or room.drive.key)
+        pending = bool(room.proposed or room.waiting_image or self.dialogue_pending_epoch is not None)
+        if running or pending:
+            if not directed:
+                return
+            # An unclear interruption can only pause. No later "yes" should
+            # accept a stale proposal, and only explicit resume may restart.
+            room.cancel(remember=running)
+            self.last_voice_retry = time.monotonic()
+            prompt = ("I've paused. Please repeat your request or say resume." if running
+                      else "I dropped the previous request. Could you repeat the new one?")
+            self.with_voice_turn(timing, self.say, prompt, "safety")
+            return
+        if time.monotonic() - self.last_voice_retry < 5:
             return
         self.last_voice_retry = time.monotonic()
-        self.with_voice_turn(timing, self.say, "I didn't quite catch that. Could you repeat it?")
+        prompt = ("I missed the last word. Could you rephrase the request?"
+                  if timing.transcript.uncertain_ending else "I didn't quite catch that. Could you repeat it?")
+        self.with_voice_turn(timing, self.say, prompt)
 
     def quiet_for_address(self, cue):
         """Stop an overlapping reply early, retaining the guard on the full turn."""

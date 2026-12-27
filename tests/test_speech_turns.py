@@ -7,11 +7,46 @@ from unittest.mock import Mock, patch
 
 from core.classroom_plan import room_count_query
 from core.free_speech import SecondPass, SpeechTurn, UnclearSpeech, reconcile, spatial_vocabulary
-from core.microphone import VoskMicrophone
-from core.voice_activity import VoiceActivityUpdate
+from core.microphone import VoskMicrophone, elevated_noise_floor
+from core.voice_activity import FRAME_BYTES, VoiceActivityUpdate
 
 
 class SpeechTests(unittest.TestCase):
+    def test_disputed_request_ending_requires_strong_first_pass_and_unresolved_meaning(self):
+        a = "Would you mind acknowledging me with a small knot?"
+        b = "would you mind acknowledging me with a small knife"
+        self.assertEqual(reconcile(a, b, strong=True), UnclearSpeech(uncertain_ending=True))
+        self.assertEqual(reconcile(a, b), SpeechTurn(a, b))
+        self.assertIsInstance(reconcile("What is the capital of France?", "what is the capital of plants",
+                                       strong=True), SpeechTurn)
+        self.assertEqual(reconcile("Stop", b, strong=True), "stop")
+        self.assertIsNone(reconcile("Go to the door", "never go to the door", strong=True))
+
+    def test_only_complete_address_flags_a_failed_decode(self):
+        self.assertFalse(UnclearSpeech.from_decodes("a robot is here", "Tulpar").addressed)
+        self.assertTrue(UnclearSpeech.from_decodes("", "Hey robot, change it").addressed)
+        self.assertTrue(UnclearSpeech.from_decodes("Tulpar, wait for me", "").addressed)
+
+    def test_only_noisy_unresolved_strong_request_needs_a_second_opinion(self):
+        def frame(level):
+            return level.to_bytes(2, "little") * (FRAME_BYTES // 2)
+        clean = (frame(3) + frame(1200)) * 24
+        noisy = (frame(350) + frame(1200)) * 24 + bytes(FRAME_BYTES * 30)
+        self.assertFalse(elevated_noise_floor(clean))
+        self.assertTrue(elevated_noise_floor(noisy))
+        self.assertFalse(elevated_noise_floor(bytes(FRAME_BYTES * 25)))
+        mic = VoskMicrophone(".", Mock(), self.fail)
+        mic.second_pass = Mock(ready=True, generation=3)
+        mic.turn_generation = 3
+        mic.turn_overflow = mic.safety_triggered = False
+        request = "would you mind acknowledging me with a small knife"
+        for audio, text in ((clean, request), (noisy, "can you wave please"),
+                            (noisy, "why is the sky blue"), (noisy, request)):
+            mic.turn_audio = audio
+            mic.fragments = [{"text": text, "result": [{"conf": .99}] * len(text.split())}]
+            mic._finish_turn()
+        mic.second_pass.submit.assert_called_once_with(3, noisy, request, timestamps=None, strong=True)
+
     def test_spatial_hint_requires_both_a_relation_and_a_room_object(self):
         for phrase in ("", "Yes", "the nearest star", "turn to the board", "closest to the doorway"):
             self.assertIsNone(spatial_vocabulary(phrase))
@@ -23,7 +58,7 @@ class SpeechTests(unittest.TestCase):
     def test_whisper_carries_the_last_voiced_frame_and_the_endpoint(self):
         received = []
         worker = SecondPass(Path("."), Path("."), received.append, self.fail)
-        worker.pending.put((0, b"test", "", (19.0, 19.58)))
+        worker.pending.put((0, b"test", "", (19.0, 19.58), False))
         with patch("core.free_speech.load_model", return_value=object()), patch(
             "core.free_speech.transcribe", return_value="Could you wave"
         ):
@@ -39,7 +74,7 @@ class SpeechTests(unittest.TestCase):
     def test_weak_second_decode_requests_a_repeat_instead_of_guessing(self):
         received = []
         worker = SecondPass(Path("."), Path("."), received.append, self.fail)
-        worker.pending.put((0, b"test", "head over there", (1.0, 1.58)))
+        worker.pending.put((0, b"test", "head over there", (1.0, 1.58), False))
         with patch("core.free_speech.load_model", return_value=object()), patch(
             "core.free_speech.transcribe", return_value=""
         ):
@@ -77,7 +112,7 @@ class SpeechTests(unittest.TestCase):
         with patch("core.free_speech.load_model", return_value=object()), patch(
             "core.free_speech.transcribe", side_effect=decode
         ):
-            worker.pending.put((0, b"first", "", None))
+            worker.pending.put((0, b"first", "", None, False))
             thread = Thread(target=worker.run, daemon=True)
             thread.start()
             try:

@@ -160,6 +160,49 @@ def fake_controller():
 
 
 class ControllerInteractionTests(unittest.TestCase):
+    def test_only_directed_uncertainty_can_pause_and_it_cannot_authorise_motion(self):
+        c = fake_controller()
+        c.aktobe = True
+        c.room = MagicMock(current="go_door", queue=["wave"], proposed=(), waiting_image=False)
+        c.dialogue_pending_epoch = None
+        c.last_voice_retry = 9.9
+        c.last_robot_speech_wall = 9
+        c.robot_speech_suppression_duration_s = 4
+        c.say = MagicMock()
+        def report(directed):
+            signal = controller_module.UnclearSpeech(addressed=directed)
+            c.report_unclear_speech(TimedTranscript(signal, 9.9, 10, 10.1, "whisper"))
+        with patch.object(controller_module.time, "monotonic", return_value=10.1):
+            c.last_utterance = "I'm on my way."
+            report(False)
+            c.last_utterance = "I am Tulpar."
+            report(True)
+            c.last_utterance = "I'm on my way."
+            c.emergency_stop = True
+            report(True)
+            c.room.cancel.assert_not_called()
+            c.say.assert_not_called()
+            c.emergency_stop = False
+            report(True)
+        c.room.cancel.assert_called_once_with(remember=True)
+        self.assertEqual(c.say.call_args.args[1], "safety")
+        c.room.handle.assert_not_called()
+
+    def test_uncertain_ending_gets_a_specific_retry_without_a_pending_task(self):
+        c = fake_controller()
+        c.aktobe = True
+        c.room = MagicMock(current=None, queue=[], proposed=(), waiting_image=False)
+        c.room.drive.key = c.dialogue_pending_epoch = c.last_robot_speech_wall = None
+        c.last_voice_retry = float("-inf")
+        c.say = MagicMock()
+        signal = controller_module.UnclearSpeech(uncertain_ending=True)
+        timing = TimedTranscript(signal, 9, 9.5, 10, "whisper")
+        c.report_unclear_speech(timing)
+        c.report_unclear_speech(timing)
+        c.say.assert_called_once()
+        self.assertIn("last word", c.say.call_args.args[0])
+        c.room.cancel.assert_not_called()
+
     def test_a_new_map_question_invalidates_an_in_flight_answer(self):
         c = fake_controller()
         c.aktobe = True

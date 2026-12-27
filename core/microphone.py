@@ -46,6 +46,26 @@ def rescue_stop(primary, secondary):
     return text
 
 
+def elevated_noise_floor(audio):
+    """Estimate sustained noise from quiet frames, excluding digital padding.
+
+    Only selects a second opinion. This is neither a voice detector nor an
+    absolute SNR measurement. A quiet tenth percentile at least 18 dB below
+    mean frame power keeps clean utterances on the normal shortcut.
+    """
+    pcm = memoryview(audio)
+    powers = []
+    for offset in range(0, len(pcm) - FRAME_BYTES + 1, FRAME_BYTES):
+        frame = pcm[offset:offset + FRAME_BYTES].cast("h")
+        power = sum(v * v for v in frame)
+        if power:
+            powers.append(power)
+    if len(powers) < 10:
+        return False
+    powers.sort()
+    return powers[len(powers) // 10] * 64 * len(powers) > sum(powers)
+
+
 def average_word_confidence(result):
     """Return mean Vosk word confidence, or None when the result omits it."""
     words = result.get("result") if isinstance(result, dict) else None
@@ -200,7 +220,7 @@ class VoskMicrophone:
         if (not accepted and self.time_responses and self.endpoint_at is not None
                 and len(transcript.split()) >= 2):
             from core.free_speech import UnclearSpeech
-            self.deliver(UnclearSpeech())
+            self.deliver(UnclearSpeech.from_decodes(transcript))
         if accepted:
             if parse_spoken_command(transcript).action in {"stop", "emergency_on"}:
                 self.safety_triggered = True
@@ -284,19 +304,21 @@ class VoskMicrophone:
             # word rarely benefits from decoding the entire recording twice.
             # Still send it through semantic planning and the same safety gate.
             words = primary["result"]
-            if (len(fragments) == 1 and len(words) == len(primary["text"].split()) > 3
-                    and all(isinstance(w, dict) and isinstance(w.get("conf"), (float, int))
-                            and .95 <= w["conf"] <= 1 for w in words)):
-                from core.free_speech import reconcile
-                turn = reconcile(primary["text"], "")
+            strong = (len(fragments) == 1 and len(words) == len(primary["text"].split()) > 3
+                      and all(isinstance(w, dict) and isinstance(w.get("conf"), (float, int))
+                              and .95 <= w["conf"] <= 1 for w in words))
+            if strong:
+                from core.free_speech import reconcile, unresolved_request
+                recheck = elevated_noise_floor(audio) and unresolved_request(primary["text"])
+                turn = None if recheck else reconcile(primary["text"], "")
                 if turn:
                     if self.on_utterance_quality:
                         self.on_utterance_quality(average_word_confidence(primary), True)
                     self.deliver(turn)
                     return
             args = (self.turn_generation, bytes(audio), primary["text"])
-            if self.time_responses:
-                self.second_pass.submit(*args, timestamps=self.timestamps())
+            if self.time_responses or strong:
+                self.second_pass.submit(*args, timestamps=self.timestamps(), strong=strong)
             else:
                 self.second_pass.submit(*args)
         else:
