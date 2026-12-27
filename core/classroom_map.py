@@ -122,12 +122,33 @@ def landmarks(rects):
 
 
 def read_furniture(nodes):
+    """Read one complete map. Never infer a clear path from a partial snapshot."""
+    if nodes.keys() != FURNITURE.keys():
+        return {}
     result = {}
     for key, node in nodes.items():
-        x, y, _ = node.getPosition()
+        if node is None:
+            return {}
+        try:
+            position = node.getPosition()
+            m = node.getOrientation()
+        except ValueError:
+            # Webots' Python binding indexes a native pointer. A removed
+            # node can yield a null pointer instead of a coordinate vector.
+            return {}
+        if (position is None or len(position) != 3 or m is None or len(m) != 9
+                or not all(isinstance(v, (int, float)) and math.isfinite(v) for v in (*position, *m))):
+            return {}
+        # Only upright footprints are modelled. A zero or tilted basis could
+        # shrink a real obstacle into a falsely clear gap.
+        if (not math.isclose(m[8], 1, abs_tol=1e-4)
+                or not math.isclose(math.hypot(m[0], m[1]), 1, abs_tol=1e-4)
+                or not math.isclose(math.hypot(m[3], m[4]), 1, abs_tol=1e-4)
+                or not math.isclose(m[0] * m[4] - m[1] * m[3], 1, abs_tol=1e-4)):
+            return {}
+        x, y, _ = position
         _, dx, dy = FURNITURE[key]
         # Axis-aligned envelope of a movable, rotated furniture item.
-        m = node.getOrientation()
         result[key] = Rect(
             round(x, 3),
             round(y, 3),

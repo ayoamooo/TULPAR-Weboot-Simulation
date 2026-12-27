@@ -65,6 +65,19 @@ class NavigationTests(unittest.TestCase):
         cls.places = landmarks(cls.rects)
         cls.grid = Grid(cls.rects.values())
 
+    def test_partial_or_degenerate_furniture_cannot_create_a_false_gap(self):
+        world = world_nodes()
+        nodes = {key: world[name] for key, (name, _, _) in FURNITURE.items()}
+        seat = nodes.pop("chair_1L_1")
+        self.assertEqual(read_furniture(nodes), {})
+        nodes["chair_1L_1"] = seat
+        for bad in (None, [0] * 8, [0] * 9, [0, -1, 0, 0, -1, 0, 0, 0, 1], [None] * 9):
+            seat.getOrientation.return_value = bad
+            self.assertEqual(read_furniture(nodes), {})
+        seat.getOrientation.return_value = (0, -1, 0, 1, 0, 0, 0, 0, 1)
+        rotated = read_furniture(nodes)["chair_1L_1"]
+        self.assertEqual((rotated.dx, rotated.dy), (.22, .25))
+
     def test_flexible_order_minimises_grid_distance_including_requested_return(self):
         keys = ("board", "back", "screen")
         origin = self.places["door"]
@@ -1599,6 +1612,75 @@ class TaskTests(unittest.TestCase):
         c.stop.assert_called_once_with("classroom_sensor_fault", announce=False)
         self.assertFalse(r.drive.route)
 
+    def test_first_complete_map_after_startup_is_a_baseline_not_a_change(self):
+        c = self.c
+        seat = self.room.drive.nodes["chair_1L_1"]
+        position = seat.getPosition.return_value
+        seat.getPosition.return_value = None
+        r = Classroom(c)
+        self.assertFalse(r.drive.map_valid or r.memory.stable)
+        r.handle("How many chairs are in this room?")
+        self.assertIn("can't check", c.say.call_args.args[0])
+        seat.getPosition.return_value = position
+        c.robot.getTime.return_value += .3
+        r.update()
+        self.assertTrue(r.drive.map_valid)
+        self.assertEqual(r.drive.rects, r.memory.stable)
+        self.assertFalse(r.memory.changes or r.memory.pending)
+        r.handle("How many chairs are in this room?")
+        self.assertIn("16 chairs", c.say.call_args.args[0])
+
+    def test_removed_node_is_reacquired_only_after_failing_the_current_sample(self):
+        drive = self.room.drive
+        old = drive.nodes["chair_1L_1"]
+        old.getPosition.side_effect = ValueError("NULL pointer access")
+        self.c.robot.getFromDef.side_effect = world_nodes().__getitem__
+        drive.refresh()
+        self.assertFalse(drive.map_valid)
+        drive.refresh()
+        self.assertTrue(drive.map_valid)
+        self.assertIsNot(drive.nodes["chair_1L_1"], old)
+
+    def test_incomplete_map_cannot_authorise_departure_from_cached_positions(self):
+        r, c = self.room, self.c
+        seat = r.drive.nodes["chair_1L_1"]
+        orientation = seat.getOrientation.return_value
+        saved = r.drive.rects
+        seat.getOrientation.return_value = None
+        r.handle("Visit the door and the board in any order")
+        r.handle("yes")
+        self.assertFalse(r.drive.map_valid or r.drive.key or r.drive.route)
+        self.assertIs(saved, r.drive.rects)
+        c.stop.assert_called_with("classroom_sensor_fault", announce=False)
+        r.cancel()
+        r.handle("Where is the board?")
+        self.assertIn("can't get my position", c.say.call_args.args[0])
+        seat.getOrientation.return_value = orientation
+        c.robot.getTime.return_value += .3
+        r.update()
+        self.assertTrue(r.drive.map_valid)
+        self.assertFalse(r.drive.key or r.current or r.queue)
+
+    def test_invalid_furniture_sample_stops_an_active_route_and_a_clearance_wait(self):
+        for waiting in (False, True):
+            with self.subTest(waiting=waiting):
+                r, c = self.room, self.c
+                if waiting:
+                    self.obstruct_first_visit()
+                else:
+                    r.handle("Go to the screen")
+                seat = r.drive.nodes["chair_1L_1"].getPosition
+                valid = seat.return_value
+                seat.return_value = (math.nan, 0, 0)
+                c.robot.getTime.return_value += .3
+                r.update()
+                c.tracks.assert_called_with(0, 0)
+                c.stop.assert_called_once_with("classroom_sensor_fault", announce=False)
+                self.assertFalse(r.drive.map_valid)
+                r.cancel()
+                seat.return_value = valid
+                c.stop.reset_mock()
+
     def test_blockage_cannot_loop_or_reorder_a_strict_tour(self):
         for order, count in ((" in any order", 2), ("", 1)):
             r, c = self.room, self.c
@@ -1812,7 +1894,10 @@ class TaskTests(unittest.TestCase):
         self.c.tracks.assert_called_with(0, 0)
         self.assertEqual(drive.step(self.c), "sensor_fault")
         self.c.range_fault_injected = False
-        drive.lidar.getRangeImage.return_value = []
-        self.assertEqual(drive.step(self.c), "sensor_fault")
+        for scan in ([], None, [math.nan] * 181, [-1] * 181):
+            self.c.robot.getTime.return_value += .1
+            drive.lidar.getRangeImage.return_value = scan
+            self.assertEqual(drive.step(self.c), "sensor_fault")
+            self.c.tracks.assert_called_with(0, 0)
         self.c.robot.getTime.return_value = 15
         self.assertEqual(drive.step(self.c), "timeout")

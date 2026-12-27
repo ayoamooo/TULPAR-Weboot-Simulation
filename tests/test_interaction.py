@@ -165,6 +165,15 @@ def fake_controller():
 
 
 class ControllerInteractionTests(unittest.TestCase):
+    def test_waiting_for_a_new_seat_approach_does_not_require_old_waypoints(self):
+        c = fake_controller()
+        c.aktobe, c.action = True, "approach"
+        drive = types.SimpleNamespace(key="chair_4L_1", places={}, clearance_deadline=13, map_valid=True)
+        c.room = types.SimpleNamespace(drive=drive)
+        self.assertIn("waiting for the path", c.describe_scene("status"))
+        drive.clearance_deadline = None
+        self.assertIn("can't verify", c.describe_scene("status"))
+
     @patch.object(controller_module, "draw_visor")
     def test_spoken_expression_is_rendered_on_first_output_frame_even_without_audio(self, draw):
         for audible in (True, False):

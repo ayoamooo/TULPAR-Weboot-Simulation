@@ -6,9 +6,11 @@ from core.classroom_map import FURNITURE, Grid, Rect, Place, chair_approach, in_
 
 class ClassroomDrive:
     def __init__(self, robot):
+        self.robot = robot
         self.lidar = robot.getDevice("aisle lidar")
         self.lidar.enable(64)
-        self.nodes = {k: robot.getFromDef(v[0]) for k, v in FURNITURE.items()}
+        self.nodes = {}
+        self.map_valid = False
         self.rects = {}
         self.places = {}
         self.route = []
@@ -16,7 +18,14 @@ class ClassroomDrive:
         self.refresh()
 
     def refresh(self):
+        if not self.map_valid:
+            # Reacquire node handles only on the next observation. Never
+            # silently continue the current trip after losing a reading.
+            self.nodes = {k: self.robot.getFromDef(v[0]) for k, v in FURNITURE.items()}
         rects = read_furniture(self.nodes)
+        self.map_valid = rects.keys() == FURNITURE.keys()
+        if not self.map_valid:
+            return False
         if rects == self.rects:
             return False
         self.rects = rects
@@ -35,6 +44,9 @@ class ClassroomDrive:
     def start(self, c, key, *, face_only=False, departure=None, obstacles=()):
         self.refresh()
         self.cancel()
+        if not self.map_valid:
+            c.tracks(0, 0)
+            return False
         if key == "origin":
             if departure is None:
                 return False
@@ -121,7 +133,10 @@ class ClassroomDrive:
         if now - self.checked < .25:
             return "running"
         self.checked = now
-        if self.refresh():
+        changed = self.refresh()
+        if not self.map_valid:
+            return "sensor_fault"
+        if changed:
             # Require a second identical map sample before trying to depart.
             self.changed_while_waiting = True
         elif self.changed_while_waiting and not obstacle:
@@ -154,7 +169,11 @@ class ClassroomDrive:
             self.checked = now
             target = self.rects.get(self.key)
             approach = self.places[self.key]
-            if self.refresh():
+            changed = self.refresh()
+            if not self.map_valid:
+                c.tracks(0, 0)
+                return "sensor_fault"
+            if changed:
                 # Preserve an unchanged seat's sampled approach when the map is rebuilt.
                 if target != self.rects.get(self.key):
                     return self.reroute(c, xy, map_change=True)
@@ -212,7 +231,8 @@ class ClassroomDrive:
         if left + right > 0 and now - self.last_scan >= 0.064:
             self.last_scan = now
             scan = self.lidar.getRangeImage()
-            if len(scan) != 181 or any(math.isnan(v) for v in scan):
+            if scan is None or len(scan) != 181 or any(math.isnan(v) or v < 0 for v in scan):
+                c.tracks(0, 0)
                 return "sensor_fault"
             hits = scan_obstacles(scan, xy, yaw, distance, [*self.rects.values(), *self.extra])
             if hits:

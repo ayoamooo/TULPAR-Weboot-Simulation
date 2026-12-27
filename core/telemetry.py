@@ -50,9 +50,12 @@ def snapshot(c):
     drive = room.drive
     x, y = c.gps.getValues()[:2]
     yaw = c.imu.getRollPitchYaw()[2]
+    scan = drive.lidar.getRangeImage()
     state = (
         "Locked"
         if c.emergency_stop
+        else "Map unavailable"
+        if not getattr(drive, "map_valid", True)
         else "Awaiting confirmation"
         if room.proposed or room.offer
         else "Clarifying"
@@ -87,7 +90,7 @@ def snapshot(c):
         "speaking": bool(c.last_speaker_playback_state),
         "mic": bool(c.voice_input_active),
         "range": None if c.range_fault_injected else measure(c.range_sensor.getValue()),
-        "lidar": [measure(d) if 0.025 <= d <= 4 else None for d in drive.lidar.getRangeImage()],
+        "lidar": [] if scan is None else [measure(d) if 0.025 <= d <= 4 else None for d in scan],
         "furniture": {k: [r.x, r.y, r.dx, r.dy] for k, r in drive.rects.items()},
         "route": list(drive.route),
         "target": place_name(drive.key) if drive.key else None,

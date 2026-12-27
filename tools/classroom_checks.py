@@ -536,6 +536,23 @@ def tour_trip(c, step, path, model, say):
             assert r.tour_offer.origin == origin
     c.dispatch_spoken_text("stop", keyboard=True)
 
+    # A missing snapshot is not the same as a valid but obstructed room.
+    c.dispatch_spoken_text("Visit the board then the screen", keyboard=True)
+    c.dispatch_spoken_text("yes", keyboard=True)
+    assert r.drive.key == "board" and r.queue == ["go_screen"]
+    with patch("core.classroom_drive.read_furniture", return_value={}):
+        for _ in range(24):
+            tick(c, step)
+            if not r.drive.key:
+                break
+        assert c.last_stop_reason == "classroom_sensor_fault"
+        assert snapshot(c)["state"] == "Map unavailable"
+        assert not (r.drive.key or r.queue or r.saved or r.current or r.proposed)
+    for _ in range(24):
+        tick(c, step)
+    assert r.drive.map_valid and not (r.drive.key or r.queue or r.current or r.saved)
+    print("QA map fault stopped the tour without automatic restart", flush=True)
+
 
 def spatial_trip(c, step, path, model, say):
     """Independent ground truth from the supervisor, then a full spoken trip."""

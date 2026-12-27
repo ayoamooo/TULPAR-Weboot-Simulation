@@ -104,6 +104,10 @@ class RoomMemory:
     def observe(self, rects, now):
         # Compare against a stable baseline, not the previous frame: small
         # increments during a slow drag must add up to a single displacement.
+        if not self.stable:
+            # A missing first frame cannot establish a displacement.
+            self.stable.update(rects)
+            return
         updates = {}
         for key, r in rects.items():
             base = self.stable[key]

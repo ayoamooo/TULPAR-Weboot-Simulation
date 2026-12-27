@@ -488,6 +488,8 @@ class Classroom:
         c = self.c
         if not self.drive.key:
             self.drive.refresh()
+        if not self.drive.map_valid:
+            return {}
         return relative_positions(
             {**self.drive.places, **{
                 key: Place((r.x, r.y), (r.x, r.y))
@@ -549,6 +551,9 @@ class Classroom:
             if self.memory.focus:
                 self.mentioned = self.memory.focus.key
             self.c.say(answer)
+            return
+        if not self.drive.map_valid:
+            self.c.say("I can't check the room map right now.")
             return
         chairs = skill == "count_chairs"
         total = sum(k.startswith("chair_") if chairs else k[0].isdigit()
@@ -1295,6 +1300,8 @@ class Classroom:
         c = self.c
         steps = [self.current, *self.queue] if blocked else self.queue
         self.drive.refresh()
+        if not self.drive.map_valid:
+            return False
         if blocked:
             # Never cycle between two inaccessible stops without an arrival.
             self.tour = replace(self.tour, deferred=self.tour.deferred | {self.current})
@@ -1314,7 +1321,7 @@ class Classroom:
             return
         if (self.tour and self.tour.flexible and not ordered and self.queue[0].startswith("go_")
                 and not self.order_stops()):
-            self.fail("blocked")
+            self.fail("blocked" if self.drive.map_valid else "sensor_fault")
             return
         step = self.current = self.queue.pop(0)
         now = c.robot.getTime()
@@ -1346,7 +1353,7 @@ class Classroom:
             if c.mode != "floor" or not self.drive.start(
                 c, key, face_only=kind == "face", departure=departure, obstacles=obstacles
             ):
-                self.fail("blocked")
+                self.fail("blocked" if self.drive.map_valid else "sensor_fault")
                 return
             if kind == "go" and self.queue[:1] == ["observe"]:
                 c.prepare_vision()
@@ -1392,7 +1399,8 @@ class Classroom:
             # route planner still sees the change before memory observes it.
             if not self.drive.key:
                 self.drive.refresh()
-            self.memory.observe(self.drive.rects, now)
+            if self.drive.map_valid:
+                self.memory.observe(self.drive.rects, now)
         if now > self.expires:
             self.clarify = ""
             self.proposed = ()
@@ -1428,6 +1436,9 @@ class Classroom:
                     if self.tour.flexible and self.order_stops(blocked=True):
                         c.tracks(0, 0)
                         self.advance(ordered=True)
+                        return
+                    if not self.drive.map_valid:
+                        self.fail("sensor_fault")
                         return
                     if result == "map_blocked":
                         self.drive.wait_for_clearance(c)
@@ -1478,6 +1489,9 @@ class Classroom:
                 return
             if self.current == "observe":
                 item = self.inspection
+                if not self.drive.map_valid:
+                    self.fail("sensor_fault")
+                    return
                 if (not item or "scene-" + item.target not in c.latest_recognition
                         or c.last_recognition_time is None
                         or not self.wait_until - 1.25 <= c.last_recognition_time <= now

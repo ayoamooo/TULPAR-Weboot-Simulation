@@ -119,6 +119,8 @@ class InstrumentsTests(unittest.TestCase):
         self.assertEqual(row["joints"], [45]*6)
         self.assertEqual(row["commanded"], [90, 0, None, 0, 0, 0])
         self.assertEqual(row["lidar"], [None, 1.3, None])
+        c.room.drive.lidar.getRangeImage.return_value = None
+        self.assertEqual(snapshot(c)["lidar"], [])
         self.assertNotIn("private phrase", json.dumps(row, allow_nan=False))
 
     @patch("core.telemetry.webbrowser.open")

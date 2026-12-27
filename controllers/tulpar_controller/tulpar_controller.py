@@ -1677,9 +1677,14 @@ class TulparController:
             return "I am looking for the " + SCENE_TARGETS[target]["spoken_name"] + "."
         if self.action == "approach":
             if self.aktobe and self.room.drive.key:
-                key = self.room.drive.key
-                place = self.room.drive.places[key]
-                if self.room.drive.face_only:
+                drive = self.room.drive
+                key = drive.key
+                if drive.clearance_deadline is not None:
+                    return "I am waiting for the path to the " + place_name(key) + " to clear."
+                place = drive.places.get(key)
+                if not drive.map_valid or place is None:
+                    return "I can't verify the destination right now."
+                if drive.face_only:
                     return "I am turning towards the "+place_name(key)+"."
                 distance = math.dist(self.gps.getValues()[:2], place.stand)
                 return f"I am going to the {place_name(key)}, about {distance:.1f} metres away."
