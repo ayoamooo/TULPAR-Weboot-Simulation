@@ -936,8 +936,13 @@ class Classroom:
             self.clarify_tail = ()
             self.request(text)
             return
-        if (edit := tour_edit(phrase)) and self.amend_tour(edit, text):
-            return
+        if edit := tour_edit(phrase):
+            if self.amend_tour(edit, text):
+                return
+            if edit.placement != "replace":
+                self.cancel(remember=True)
+                c.say("I need a trip with named stops before I can add a visit.")
+                return
         revised = revised_request(phrase)
         if revised is not None:
             self.lesson_origin = None
@@ -1240,7 +1245,7 @@ class Classroom:
         elif self.tour and (self.current or self.queue):
             # A visit ends on arrival. Never replay a gesture already started.
             underway = self.current and self.current.startswith("go_")
-            if not underway and edit[0] == "current":
+            if not underway and edit.source == "current":
                 self.c.say("I'm between stops. Which destination should I change?")
                 return True
             tour = self.tour
@@ -1252,7 +1257,10 @@ class Classroom:
         updated = tour.amend(steps, edit)
         if updated is None:
             self.cancel(remember=True)
-            self.c.say("I couldn't make that change. Please name one remaining stop and its replacement.")
+            if edit.placement != "replace":
+                self.c.say("I couldn't add that visit. Please give me the revised route with up to four stops.")
+            else:
+                self.c.say("I couldn't make that change. Please name one remaining stop and its replacement.")
             return True
         self.cancel()
         steps, tour = updated

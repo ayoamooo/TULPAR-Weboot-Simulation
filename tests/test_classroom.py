@@ -1390,6 +1390,55 @@ class TaskTests(unittest.TestCase):
         r.handle("yes")
         self.assertIs(r.drive.departure, start)
 
+    def test_interleaved_visit_preserves_grouped_gestures_and_original_departure(self):
+        r = self.room
+        r.handle("Visit the door and wave then the bookshelf and nod and come back")
+        r.handle("yes")
+        origin = r.tour.origin
+        r.handle("Could you add a stop at the board after the door?")
+        self.assertFalse(r.drive.key or r.current or r.saved)
+        self.assertEqual(r.proposed, ("go_door", "wave", "go_board", "go_shelf", "nod", "return_origin"))
+        r.handle("yes")
+        r.handle("pause")
+        r.handle("Actually, insert the screen before the bookshelf")
+        self.assertEqual(r.proposed, ("go_door", "wave", "go_board", "go_screen", "go_shelf", "nod", "return_origin"))
+        self.assertFalse(r.saved or r.drive.key)
+        r.handle("yes")
+        self.assertIs(r.tour.origin, origin)
+
+    def test_relative_order_stops_optimisation_and_reindexes_spatial_references(self):
+        r = self.room
+        r.handle("Visit the board and the screen in any order")
+        r.handle("Add the door before the screen")
+        self.assertFalse(r.tour_offer.flexible)
+        self.assertEqual(r.proposed, ("go_board", "go_door", "go_screen"))
+        r.handle("no")
+        r.handle("Visit the door then the chair nearest the bookshelf")
+        original = r.proposed
+        r.handle("Include the board before the door")
+        self.assertEqual(r.proposed, ("go_board", *original))
+        self.assertEqual(r.tour_offer.references[0][0], 2)
+        r.handle("yes")
+        self.assertEqual(r.drive.key, "board")
+        self.assertEqual(tuple(r.queue), original)
+
+    def test_unsafe_insertion_cannot_leave_an_old_yes_pending(self):
+        r = self.room
+        for prompt, edit in (
+            ("Visit the board and the screen", "Add the piano after the board"),
+            ("Visit the board and the screen", "Add the door before the piano"),
+            ("Visit the board and the screen", "Add the board before the screen"),
+            ("Visit the board and the door then the board", "Add the screen after the board"),
+            ("Visit the board, the screen, the door and the bookshelf", "Add the windows after the door"),
+            ("Visit the door then the chair nearest to it", "Add the screen after the door"),
+        ):
+            with self.subTest(edit=edit):
+                r.handle(prompt)
+                self.assertTrue(r.proposed)
+                r.handle(edit)
+                r.handle("yes")
+                self.assertFalse(r.drive.key or r.proposed or r.queue)
+
     def test_expired_or_ambiguous_edits_do_not_move_the_robot(self):
         r, c = self.room, self.c
         r.handle("Visit the board, then the door and the screen")

@@ -14,6 +14,13 @@ from core.classroom_plan import ALIASES, NEGATIVE, REQUEST, TRAVEL, clean, descr
 
 
 @dataclass(frozen=True)
+class VisitEdit:
+    source: str
+    target: str | None
+    placement: str = "replace"
+
+
+@dataclass(frozen=True)
 class Tour:
     flexible: bool
     origin: Place | None = None
@@ -23,7 +30,7 @@ class Tour:
 
     def amend(self, steps, edit):
         """Change exactly one remaining visit, preserving gestures and the departure pose."""
-        source, target = edit
+        source, target = edit.source, edit.target
         visits = [i for i, step in enumerate(steps) if step.startswith("go_")]
         if not visits or (source == "current" and visits[0] != 0):
             return None
@@ -34,6 +41,18 @@ class Tour:
             return None
         i = matches[0]
         end = next((j for j in visits if j > i), len(steps) - int(steps[-1] == "return_origin"))
+        if edit.placement in {"before", "after"}:
+            at = i if edit.placement == "before" else end
+            if (not target or len(visits) >= 4 or len(steps) - int(steps[-1] == "return_origin") >= 8
+                    or "go_" + target in steps):
+                return None
+            # Don't change the antecedent of a pending "nearest to it".
+            if any(index == at and ref.anchor == "focus" for index, ref in self.references):
+                return None
+            refs = tuple((index + int(index >= at), ref) for index, ref in self.references)
+            # An explicit relative order supersedes permission to optimise freely.
+            return steps[:at] + ("go_" + target,) + steps[at:], replace(
+                self, flexible=False, references=refs, alternatives=(), deferred=frozenset())
         group = ("go_" + target, *steps[i + 1:end]) if target else ()
         updated = steps[:i] + group + steps[end:]
         destinations = [s for s in updated if s.startswith("go_")]
@@ -96,15 +115,21 @@ PROGRESS = re.compile(r"(?:what(?:'s| is) (?:next|left)(?: on (?:the|your) (?:ro
 CHANGE = re.compile(r"^(?:actually|on second thought|change of plans|scratch that|i meant|i mean|no)(?: and| then)? ")
 
 
-EDIT_VERB = re.compile(r"\b(?:replace|swap|change|switch|skip|remove|drop)\b")
+EDIT_VERB = re.compile(r"\b(?:replace|swap|change|switch|skip|remove|drop|add|insert|include)\b")
 
 
 def tour_edit(phrase):
     """Only an explicit, standalone edit may reuse part of an existing itinerary."""
     body = REQUEST.sub("", CHANGE.sub("", phrase)).removesuffix(" please")
-    if NEGATIVE.search(body) or re.search(r"\b(?:and|then|or|after|before|unless)\b", body):
+    if NEGATIVE.search(body) or re.search(r"\b(?:and|then|or|unless)\b", body):
         return None
-    if match := re.fullmatch(r"(?:replace|swap|change|switch) (.+?) (?:with|for|to) (.+)", body):
+    placement = "replace"
+    if match := re.fullmatch(r"(?:add|insert|include) (?:(?:a )?stop at )?(.+?) (before|after) (.+)", body):
+        new, placement, source = match.groups()
+        target = destination(new) or "unknown"
+    elif re.search(r"\b(?:before|after)\b", body):
+        return None
+    elif match := re.fullmatch(r"(?:replace|swap|change|switch) (.+?) (?:with|for|to) (.+)", body):
         source, new = match.groups()
         target = destination(new)
         if target not in LABELS:
@@ -114,7 +139,11 @@ def tour_edit(phrase):
     else:
         return None
     key = "current" if source in {"this stop", "the current stop"} else destination(source)
-    return (key, target) if key == "current" or key in LABELS else None
+    if key == "current" or key in LABELS:
+        return VisitEdit(key, target, placement)
+    if placement != "replace":
+        return VisitEdit("unknown", target, placement)
+    return None
 
 
 def split_landmarks(part):

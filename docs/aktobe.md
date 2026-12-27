@@ -143,6 +143,13 @@ continues straight to the next authorised visit. A named edit applies to one
 unique remaining stop. If the name occurs twice or the new object is unknown,
 TULPAR asks for clarification. Completed visits stay completed.
 
+To insert a visit, say “Add the door before the screen” or “Include the
+bookshelf after the board”. TULPAR stops, reads back the remaining visits
+in that order and waits for confirmation. The revised order replaces any
+earlier choice of “in any order”. Gestures stay with the original visits.
+The new visit has no gesture. A fifth destination, a duplicate or an edit
+that would change what “it” refers to requires a new route description.
+
 If the path changes, the driver first looks for a detour. On a flexible
 trip it can defer a blocked destination and retry it after another arrival.
 If moving furniture cuts off an active visit and no other authorised leg
@@ -360,7 +367,7 @@ None of these checks opens the microphone.
 | `python -B tools/voice_gate_checks.py` | Compare onset detection at three speech rates, in quiet and with additive noise |
 | `python -B tools/noise_checks.py` | Count gate activations, repeat requests and delivered transcripts on 40 one-second inputs without speech |
 | `python -B tools/classroom_checks.py latency` | Paced synthetic PCM through recognition and real-time Webots playback, including task changes on the outward and return legs |
-| `python -B tools/classroom_checks.py tour` | Spoken route changes, temporary map obstruction, noisy relative seats, injected unclear interruption, resume and an audio-driven single-stop replacement with return error |
+| `python -B tools/classroom_checks.py tour` | Spoken route changes, flexible detours, a fixed stop reopening, a voice insertion while blocked, noisy relative seats, an unclear interruption, resume and a replacement with return error |
 | `python -B tools/classroom_checks.py relative` | Synthetic speech and confirmation for a mixed chair and desk trip, then a typed replacement during landmark inference with flexible order and a gesture at each stop |
 | `python -B tools/dialogue_timing.py` | Warm local planning times on 12 fixed texts, without audio or Webots |
 | `python -B tools/classroom_checks.py conversation` | Read a slide, change topic and check six typed questions, including a recap. Reports wall time to dispatch and checks topic words and absence of motion, without grading scientific accuracy. |

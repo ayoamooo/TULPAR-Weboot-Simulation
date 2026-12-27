@@ -470,6 +470,7 @@ def tour_trip(c, step, path, model, say):
 
     # Test a strict visit using a transient map input, without modifying the room.
     from core.telemetry import snapshot
+    addition = synthetic_turn(path, model, "Please add the door before the screen.")
     c.dispatch_spoken_text("Visit the board and nod then the screen and wave then come back", keyboard=True)
     c.dispatch_spoken_text("yes", keyboard=True)
     assert r.drive.key == "board"
@@ -492,7 +493,7 @@ def tour_trip(c, step, path, model, say):
                 tick(c, step)
             assert math.dist(stopped, c.gps.getValues()[:2]) < .01
             if attempt:
-                c.transcripts.put(change)
+                c.transcripts.put(addition)
                 tick(c, step)
         for _ in range(32):
             tick(c, step)
@@ -502,8 +503,9 @@ def tour_trip(c, step, path, model, say):
             print("QA resumed fixed order after clearance", r.drive.key, r.queue, flush=True)
         else:
             assert not (r.drive.key or r.queue or r.saved or r.current)
-            assert r.proposed == ("go_door", "wave")
-            print("QA replaced while blocked", r.proposed, flush=True)
+            print("QA inserted while blocked", r.proposed, c.last_utterance, flush=True)
+            assert r.proposed == ("go_board", "nod", "go_door", "go_screen", "wave", "return_origin")
+            assert r.tour_offer.origin == origin
     c.dispatch_spoken_text("stop", keyboard=True)
 
 
