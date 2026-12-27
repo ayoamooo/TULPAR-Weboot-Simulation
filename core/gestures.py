@@ -24,7 +24,7 @@ class GestureMotion:
     def __init__(self):
         self.angles = self.REST
         self.last_time = None
-        self.phase = 0.0
+        self.speech_time = None
         self.wave_time = None
         self.wave_side = "right"
         self.wrists = (0., 0.)
@@ -35,16 +35,23 @@ class GestureMotion:
         dt = 0.0 if self.last_time is None else max(0.0, min(0.1, time_s - self.last_time))
         self.last_time = time_s
         if locked:
+            self.speech_time = None
             return self.angles
-        self.phase = (self.phase + dt) % (20 * math.pi)
         left, right = self.POSES.get(emotion, self.REST)
-        if speaking:
-            beat = (0.025 + 0.07 * emphasis) * math.sin(5.0 * self.phase)
+        if speaking and not waving:
+            self.speech_time = 0.0 if self.speech_time is None else self.speech_time + dt
+            beat = (0.025 + 0.07 * emphasis) * math.sin(5.0 * self.speech_time)
             left += beat
             right -= 0.6 * beat
+        else:
+            self.speech_time = None
         # Rotate the palms towards each other for a welcome or a surprised pose.
         roll = {"happy": 0.76, "love": 1.15, "surprised": 1.30,
                 "sad": 0.06, "thinking": 0.65}.get(emotion, 0.24)
+        # At rest the neutral pose has no transition of its own. Open the
+        # palms once on the first syllable and ease back over half a second.
+        if emotion == "neutral" and self.speech_time is not None and self.speech_time < .48:
+            roll += .16 * math.sin(math.pi * self.speech_time / .48) ** 2
         wrists = (-roll, roll)
         if waving:
             # Lift before waving, independent of how long the simulation has run.
