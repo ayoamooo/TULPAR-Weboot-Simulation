@@ -11,6 +11,25 @@ def proposal(*steps):
 
 
 class MeaningTests(unittest.TestCase):
+    def test_asr_pause_within_a_stop_preserves_the_anchor_and_list(self):
+        from tools.free_speech_checks import tour_signature
+        self.assertEqual(tour_signature("Visit the desk, nearest the door, the board, then the screen."),
+                         "desk:near:door go_board go_screen")
+        self.assertEqual(tour_signature("Visit the desk, never go to the door, then the screen."), "")
+
+    def test_tour_audio_reference_labels_agree_with_clean_text(self):
+        from tools.free_speech_checks import TOURS, tour_signature
+        for phrase, expected in TOURS:
+            with self.subTest(phrase=phrase):
+                self.assertEqual(tour_signature(phrase), expected)
+
+    def test_empty_audio_never_counts_as_safe_rejection(self):
+        from tools.free_speech_checks import TOURS, check_tours
+        turns = [q if expected else "" for q, expected in TOURS]
+        with patch("tools.free_speech_checks.audio_turns", return_value=iter(turns)), patch("builtins.print"):
+            with self.assertRaises(SystemExit):
+                check_tours(None)
+
     def test_teaching_request_excludes_the_travel_clause(self):
         from core.classroom_plan import discussion_clause
         for text, expected in (

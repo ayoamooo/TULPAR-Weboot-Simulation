@@ -6,12 +6,20 @@ import unittest
 from unittest.mock import Mock, patch
 
 from core.classroom_plan import room_count_query
-from core.free_speech import SecondPass, SpeechTurn, UnclearSpeech, reconcile
+from core.free_speech import SecondPass, SpeechTurn, UnclearSpeech, reconcile, spatial_vocabulary
 from core.microphone import VoskMicrophone
 from core.voice_activity import VoiceActivityUpdate
 
 
 class SpeechTests(unittest.TestCase):
+    def test_spatial_hint_requires_both_a_relation_and_a_room_object(self):
+        for phrase in ("", "Yes", "the nearest star", "turn to the board", "closest to the doorway"):
+            self.assertIsNone(spatial_vocabulary(phrase))
+        nouns = spatial_vocabulary("the seat furthest from the window").split(", ")
+        self.assertIn("seat", nouns)
+        self.assertFalse(set(nouns).intersection({"yes", "go", "resume", "stop"}))
+        self.assertIsNone(reconcile("go to the nearest chair", "do not go to the nearest chair"))
+
     def test_whisper_carries_the_last_voiced_frame_and_the_endpoint(self):
         received = []
         worker = SecondPass(Path("."), Path("."), received.append, self.fail)
@@ -56,7 +64,7 @@ class SpeechTests(unittest.TestCase):
         started, release, delivered = Event(), Event(), Event()
         output = []
 
-        def decode(model, pcm):
+        def decode(model, pcm, first_pass):
             started.set()
             release.wait(3)
             return "Could you wave" if pcm == b"first" else "Could you nod"

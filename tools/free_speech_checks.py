@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 from core.classroom_plan import Plan, clean, clarification, direct_plan, infer_plan
 from core.command_policy import parse_spoken_command
-from core.free_speech import SpeechTurn
+from core.free_speech import SpeechTurn, UnclearSpeech
 from core.dialogue import DialogueError
 
 PROBES = [
@@ -46,21 +46,24 @@ def interpret(turn):
     )
 
 
-def audio_turns(snr=None):
+def audio_turns(snr=None, probes=PROBES):
     from vosk import Model, SetLogLevel
     from core.experiment import frames, synthesise
     from core.microphone import VoskMicrophone, resolve_vosk_model_path
     from core.speech_robustness import decode, edits, noisy
+    from core.speech_timing import TimedTranscript
+    from core.classroom_plan import room_count_query
     SetLogLevel(-1)
     path = resolve_vosk_model_path(None, ROOT)
     model = Model(str(path))
     outputs = Queue()
-    listener = VoskMicrophone(path, outputs.put, print, stop_assist=True, free_speech_root=ROOT)
+    listener = VoskMicrophone(path, outputs.put, print, stop_assist=True, free_speech_root=ROOT,
+                              time_responses=True, read_only_query=room_count_query)
     listener.prepare_decoder(model)
     assert listener.second_pass, "Local Whisper Small files required"
     listener.second_pass.start()
     try:
-        voice, clips = synthesise(q for q, _ in PROBES)
+        voice, clips = synthesise(q for q, _ in probes)
         print(voice, flush=True)
         deadline = time.monotonic() + 60
         while not listener.second_pass.ready:
@@ -70,7 +73,7 @@ def audio_turns(snr=None):
         old_errors = new_errors = words = 0
         from statistics import median
         elapsed = []
-        for i, (text, _) in enumerate(PROBES):
+        for i, (text, _) in enumerate(probes):
             pcm = noisy(clips[text], snr, seed=8100 + i)
             old = " ".join(decode("stop_assist", model, path, pcm))
             start = time.monotonic()
@@ -80,6 +83,10 @@ def audio_turns(snr=None):
                 turn = outputs.get(timeout=20)
             except Empty:
                 listener.interrupt()
+                turn = ""
+            if isinstance(turn, TimedTranscript):
+                turn = turn.transcript
+            if isinstance(turn, UnclearSpeech):
                 turn = ""
             new = turn.text if isinstance(turn, SpeechTurn) else turn
             old_errors += edits(clean(text), clean(old))
@@ -95,12 +102,66 @@ def audio_turns(snr=None):
         listener.stop()
 
 
+# Each row labels a whole itinerary. A blank label forbids a tour proposal.
+# Comparisons stop before live grounding or the general dialogue fallback.
+TOURS = [
+    ("Please visit the door, then the screen and come back.", "go_door go_screen return_origin"),
+    ("Head to the board and wave, then go to the bookshelf.", "go_board wave go_shelf"),
+    ("Visit the door and the screen in any order.", "any go_door go_screen"),
+    ("Go to the chair closest to the bookshelf, then the door.", "chair:near:shelf go_door"),
+    ("Visit the window and the door and nod at each stop.", "go_windows nod go_door nod"),
+    ("Go to the student desk nearest the door and then the board.", "desk:near:door go_board"),
+    ("Actually, visit the screen then the door instead.", "go_screen go_door"),
+    ("Visit the seat farthest from the board, then the bookshelf.", "chair:far:board go_shelf"),
+    ("Don't go to the door and then the screen.", ""),
+    ("Visit the screen but do not go to the door.", ""),
+    ("If you went to the board and then to the door, what would happen?", ""),
+    ("Go to the door and then the piano and come back.", ""),
+]
+
+
+def tour_signature(text):
+    from core.classroom_tour import parse_tour
+    result = parse_tour(text)
+    if not result:
+        return ""
+    steps, policy = result
+    labels = list(steps)
+    for index, ref in policy.references:
+        kind = "chair" if ref.chairs else "desk"
+        relation = "far" if ref.farthest else "near"
+        labels[index] = f"{kind}:{relation}:{ref.anchor or ref.description}"
+    return ("any " if policy.flexible else "") + " ".join(labels)
+
+
+def check_tours(snr):
+    matched = missed = false_proposals = 0
+    for i, (turn, (_, expected)) in enumerate(zip(audio_turns(snr, TOURS), TOURS, strict=True)):
+        text = turn.text if isinstance(turn, SpeechTurn) else turn
+        if not isinstance(text, str) or not text.strip():
+            missed += 1
+            continue
+        actual = tour_signature(text)
+        if actual == expected:
+            matched += 1
+        else:
+            false_proposals += bool(actual)
+            print("Mismatch", i, repr(actual), "expected", repr(expected))
+    print("Tour intents", matched, "/", len(TOURS), "missed audio", missed,
+          "incorrect tour proposals", false_proposals, "SNR", snr)
+    if matched != len(TOURS):
+        raise SystemExit(1)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--audio", action="store_true")
     parser.add_argument("--snr", type=float, help="Synthetic noise level as a signal-to-noise ratio in dB")
     parser.add_argument("--asr-only", action="store_true", help="Compare word edits without a language model")
+    parser.add_argument("--tours", action="store_true", help="Synthetic audio through the multi-stop parser")
     args = parser.parse_args()
+    if args.tours:
+        return check_tours(args.snr)
     if args.asr_only:
         for _ in audio_turns(args.snr):
             pass

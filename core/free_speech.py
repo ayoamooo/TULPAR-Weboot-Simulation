@@ -48,10 +48,20 @@ def load_model(root, path):
                         local_files_only=True)
 
 
-def transcribe(model, pcm):
+def spatial_vocabulary(first_pass):
+    """Bias ambiguous nouns only when both a relation and a landmark were heard."""
+    words = set(re.findall("[a-z]+", first_pass.lower()))
+    objects = ("chair", "seat", "desk", "board", "bookshelf", "screen", "door", "window")
+    if words.intersection({"nearest", "closest", "farthest", "furthest"}) and words.intersection(objects):
+        return ", ".join(objects)
+    return None
+
+
+def transcribe(model, pcm, first_pass=""):
     import numpy as np
     samples = np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768
     segments, _ = model.transcribe(samples, language="en", beam_size=1,
+                                   hotwords=spatial_vocabulary(first_pass),
                                    condition_on_previous_text=False, without_timestamps=True)
     segments = list(segments)
     if not segments or any(s.avg_logprob < -0.85 or s.no_speech_prob > .65
@@ -133,7 +143,7 @@ class SecondPass:
                 if job is None:
                     break
                 generation, audio, alternative, timestamps = job
-                result = reconcile(transcribe(model, audio), alternative)
+                result = reconcile(transcribe(model, audio, alternative), alternative)
                 # Request a repeat only with evidence that Vosk also heard
                 # words. Never fall back to a guessed action from a weak decode.
                 if result is None and timestamps is not None and len(alternative.split()) >= 2:

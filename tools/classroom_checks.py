@@ -186,16 +186,18 @@ def inspect_trip(c, step, say, folder, key, index):
     assert not room.drive.key and not c.dialogue_pending_epoch
 
 
-def synthetic_turn(path, model, prompt):
+def synthetic_turn(path, model, prompt, *, snr=None, seed=0):
     from queue import Queue
     from core.experiment import frames, synthesise
     from core.free_speech import SpeechTurn
     from core.microphone import VoskMicrophone
+    from core.speech_robustness import noisy
+    from core.speech_timing import TimedTranscript
 
     _, clips = synthesise([prompt])
     output = Queue()
     listener = VoskMicrophone(path, output.put, print, stop_assist=True,
-                              free_speech_root=Path(os.environ["QA_ROOT"]))
+                              free_speech_root=Path(os.environ["QA_ROOT"]), time_responses=True)
     listener.prepare_decoder(model)
     assert listener.second_pass, "Install local Whisper Small first"
     listener.second_pass.start()
@@ -204,9 +206,11 @@ def synthetic_turn(path, model, prompt):
         while not listener.second_pass.ready:
             assert not listener.second_pass.closed and time.monotonic() < deadline
             time.sleep(.05)
-        for frame in frames(clips[prompt]):
+        for frame in frames(noisy(clips[prompt], snr, seed)):
             listener.feed_frame(frame)
         turn = output.get(timeout=30)
+        if isinstance(turn, TimedTranscript):
+            turn = turn.transcript
         assert isinstance(turn, SpeechTurn) and output.empty()
         print("QA synthetic input", turn.text, flush=True)
         return turn
@@ -391,6 +395,29 @@ def tour_trip(c, step, path, model, say):
             break
     print("QA after reopening", arrivals, flush=True)
     assert arrivals == [other, first]
+
+    # Ground the noisy request against the live room, then interrupt its first leg.
+    far = synthetic_turn(path, model, "Visit the seat farthest from the board, then the bookshelf.",
+                         snr=12, seed=8107)
+    for _ in range(1000):
+        if c.robot.getTime() - c.last_robot_speech_time > c.robot_speech_suppression_duration_s + .12:
+            break
+        tick(c, step)
+    board = r.drive.nodes["board"].getPosition()[:2]
+    seats = {k: v.getPosition()[:2] for k, v in r.drive.nodes.items() if k.startswith("chair_")}
+    target = max(seats, key=lambda k: math.dist(seats[k], board))
+    c.transcripts.put(far)
+    tick(c, step)
+    print("QA noisy tour", target, r.proposed, c.last_utterance, flush=True)
+    assert r.proposed == ("go_" + target, "go_shelf") and not r.drive.key
+    say(8)
+    for _ in range(28):
+        tick(c, step)
+    assert r.drive.key == target
+    c.transcripts.put(change)
+    tick(c, step)
+    assert r.proposed == ("go_door", "wave") and not (r.drive.key or r.queue or r.saved or r.tour)
+    print("QA noisy tour replaced", r.proposed, flush=True)
 
 
 def spatial_trip(c, step, path, model, say):

@@ -8,7 +8,7 @@ import re
 
 from core.classroom_map import Grid, LABELS, Place, chair_approach, landmarks
 from core.classroom_spatial import (
-    SpatialRequest, infer_anchor, parse_spatial, rank_furniture, spatial_candidate, spatial_label,
+    ITEM, RANK, SpatialRequest, infer_anchor, parse_spatial, rank_furniture, spatial_candidate, spatial_label,
 )
 from core.classroom_plan import ALIASES, NEGATIVE, REQUEST, TRAVEL, clean, describe_steps, destination, single
 
@@ -91,7 +91,9 @@ def split_landmarks(part):
 
 def parse_tour(text):
     """Return (steps, policy), () for an incomplete tour and None for other tasks."""
-    phrase = clean(re.sub(r",(?!\s*(?:and|then|after that)\b)", " and ", text, flags=re.I))
+    # ASR can put a comma between a noun and its distance qualifier.
+    grouped = re.sub(rf"\b({ITEM}),\s*(?={RANK}\b)", r"\1 ", text, flags=re.I)
+    phrase = clean(re.sub(r",(?!\s*(?:and|then|after that)\b)", " and ", grouped, flags=re.I))
     # Punctuation after a request prefix is not a waypoint.
     phrase = re.sub(r"^(please|actually|now|okay|no|change of plans) and ", r"\1 ", phrase)
     body = REQUEST.sub("", CHANGE.sub("", phrase)).removesuffix(" please").removesuffix(" instead")

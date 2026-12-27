@@ -298,6 +298,11 @@ The default Hugging Face cache is also checked. The directory must include
 The controller never downloads weights. Set `TULPAR_ASR=vosk` before launch
 to disable the second pass. The original lab world keeps its existing decoder.
 
+When Vosk hears a distance qualifier and a room object together, Whisper
+gets a short list of classroom nouns to help distinguish similar sounds.
+The list contains no commands or confirmations. The controller still
+checks for conflicting negation and asks before starting a tour.
+
 ### Reproducible checks
 
 Run from the repository root with a local model server. Audio checks need
@@ -309,7 +314,7 @@ None of these checks opens the microphone.
 | `python -B tools/voice_gate_checks.py` | Compare onset detection at three speech rates, in quiet and with additive noise |
 | `python -B tools/noise_checks.py` | Count gate activations, repeat requests and delivered transcripts on 40 one-second inputs without speech |
 | `python -B tools/classroom_checks.py latency` | Paced synthetic PCM through recognition and real-time Webots playback, including task changes on the outward and return legs |
-| `python -B tools/classroom_checks.py tour` | Synthetic route change and multi-stop request, spoken confirmation, return error and a temporary map obstruction in an isolated controller |
+| `python -B tools/classroom_checks.py tour` | Spoken route changes, confirmation, return error, a temporary map obstruction and interruption of a noisy relative-seat request in an isolated controller |
 | `python -B tools/classroom_checks.py relative` | Synthetic speech and confirmation for a mixed chair and desk trip, then a typed replacement during landmark inference with flexible order and a gesture at each stop |
 | `python -B tools/dialogue_timing.py` | Warm local planning times on 12 fixed texts, without audio or Webots |
 | `python -B tools/classroom_checks.py conversation` | Read a slide, change topic and check six typed questions, including a recap. Reports wall time to dispatch and checks topic words and absence of motion, without grading scientific accuracy. |
@@ -317,6 +322,8 @@ None of these checks opens the microphone.
 | `python -B tools/classroom_checks.py lesson_reverse` | Typed dialogue with the trip back before the next example |
 | `python -B tools/free_speech_checks.py` | Text planning in a minimal floor-mode context |
 | `python -B tools/free_speech_checks.py --audio` | Synthetic voice through recognition and planning |
+| `python -B tools/free_speech_checks.py --tours` | Compare 12 synthetic requests with expected multi-stop actions, order, gestures and landmark relations |
+| `python -B tools/free_speech_checks.py --tours --snr 12` | Repeat the same requests with seeded additive Gaussian noise at 12 dB SNR |
 | `python -B tools/free_speech_checks.py --asr-only --snr 12` | Word errors with reproducible additive noise at 12 dB SNR |
 | `python -B tools/classroom_checks.py trip` | Replace an active route, read the slide, return and explain |
 | `python -B tools/classroom_checks.py trip_reverse` | Replace an active route, explain at the screen and then return |
@@ -340,6 +347,21 @@ the counts were 23 and five respectively. The noisy check compares words
 only. Vosk gave a high confidence score to an incorrect word in one example.
 These development checks cover one synthetic voice. Live microphone accuracy
 remains unmeasured.
+
+With interactive endpoint detection enabled, the 18-phrase comparison
+at 12 dB gave 23 word edits for Vosk and six for the hybrid decoder
+across 178 words. The count includes a safety stop that cut “Don't move
+towards the screen” short at “Don't move”. A high-confidence Vosk
+substitution of “knife” for “nod” also survived the shortcut.
+
+The separate tour development set has eight requests and four controls.
+Zira produced 126 reference words. The hybrid decoder matched all 12
+expected parser outcomes in quiet and at 12 dB, with no missed turns or
+incorrect tour proposals. Vosk alone made two and 24 word edits respectively,
+the hybrid decoder zero in both runs. The noisy examples informed the
+vocabulary hint, so this measures regression coverage on known examples.
+The parser check ends before scene lookup, dialogue fallback and motion.
+Audio is fed without real-time pacing. Use the Webots checks for execution.
 
 ## Reading the screen
 
