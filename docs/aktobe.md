@@ -523,6 +523,26 @@ The classroom uses static collision geometry and the existing TULPAR model.
 
 Run `python -m unittest discover -s tests -q` from the project root.
 
+For end-to-end checks on Windows, install the local speech models and
+start the local language and vision models as described above. Run
+one command at a time from the project root. The first command covers all
+19 classroom checks. The second focuses on changes during travel.
+
+```powershell
+python -B tools/classroom_checks.py all
+python -B tools/classroom_checks.py tour relative trip_voice latency
+```
+
+Each multi-check run writes `plan.json` before starting Webots and updates
+`summary.json` after each suite in its own `.tmp/classroom-…` folder.
+The runner keeps earlier failures when a later check passes. It checks that
+the revision, model configuration and copied inputs agree across the run.
+The alternate slide changes only its isolated screen PROTO. A successful
+second utterance after a request to repeat is marked as a clarification.
+The relative trip still has to meet the same visit order and return tolerance.
+These checks use synthetic speech, typed turns and selected simulated faults.
+They do not start the separate D1 laboratory experiment.
+
 Each `tools/classroom_checks.py` run prints its own directory under `.tmp`.
 Before Webots starts, `manifest.json` records the suite, mode, source revision,
 the configured model names and checksums of the copied test harness, world,

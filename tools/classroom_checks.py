@@ -6,6 +6,7 @@ isolated copy of the scene, a fresh controller and no microphone model path.
 from __future__ import annotations
 
 import json
+import hashlib
 import math
 import os
 from pathlib import Path
@@ -16,6 +17,12 @@ import time
 from unittest.mock import patch
 from urllib.request import ProxyHandler, build_opener
 from uuid import uuid4
+
+SUITES = (
+    "latency", "relative", "tour", "spatial", "conversation", "trip_voice",
+    "trip", "trip_reverse", "lesson", "lesson_reverse", "free", "panel",
+    "seat", "slide", "alternate", "roundtrip", "memory", "board", "desk",
+)
 
 PHRASES = (
     "wave", "did anybody rearrange the furniture", "go to the chair that just moved and wave",
@@ -911,6 +918,8 @@ def run(Controller, step, folder):
     with patch("__main__.warm_local_dialogue"), patch.object(Controller, "say"):
         c = Controller()
     try:
+        if not __debug__:
+            raise RuntimeError("The Webots Python interpreter must enable assertions.")
         assert c.aktobe and not c.voice_input_active
         SetLogLevel(-1)
         path = Path(os.environ["QA_MODEL"])
@@ -1041,7 +1050,6 @@ def run(Controller, step, folder):
 
 def check_manifest(root, folder, suite, mode, model):
     """Describe the isolated copy before Webots mutates it. Omit local paths and URLs."""
-    import hashlib
 
     def digest(path):
         return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -1080,12 +1088,17 @@ def check_manifest(root, folder, suite, mode, model):
     }
 
 
-def main(suite):
+def main(suite, *, folder=None):
+    if suite not in SUITES:
+        raise ValueError("Unknown classroom check")
+    if not __debug__ or os.getenv("PYTHONOPTIMIZE", "") not in ("", "0"):
+        raise SystemExit("Run classroom checks with Python assertions enabled.")
     root = Path(__file__).resolve().parents[1]
     model = Path(os.getenv("TULPAR_VOSK_MODEL") or root / "voice-models/vosk-model-small-en-us-0.15")
     if not model.is_dir():
         raise SystemExit("Set TULPAR_VOSK_MODEL to a local English Vosk model.")
-    folder = root / ".tmp" / ("check-" + suite + "-" + uuid4().hex[:7])
+    if folder is None:
+        folder = root / ".tmp" / ("check-" + suite + "-" + uuid4().hex[:7])
     print(folder, flush=True)
     for name in ("controllers", "core", "worlds", "protos", "scenarios"):
         shutil.copytree(root / name, folder / name,
@@ -1128,8 +1141,81 @@ def main(suite):
         raise SystemExit("Check failed or missing completion marker.")
 
 
+def campaign_summary(folder, suites):
+    """Read only synthetic test outcomes. Missing evidence never counts as a pass."""
+    results, issues = [], []
+    configuration = None
+    for name in suites:
+        run = folder / name
+        row = {"suite": name, "status": "missing", "clarification": False}
+        results.append(row)
+        if not (run / "manifest.json").is_file():
+            continue
+        meta = json.loads((run / "manifest.json").read_text(encoding="utf8"))
+        files = meta["source_sha256"]
+        digest = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
+        if meta["suite"] != name or meta["microphone"] is not False or digest != meta["bundle_sha256"]:
+            raise ValueError(f"Invalid {name} manifest")
+        row.update(mode=meta["mode"], bundle_sha256=digest)
+        settings = {k: meta[k] for k in ("revision", "sources_modified", "vosk", "backend",
+                                         "ollama_model", "vision_model")}
+        # Only the alternate slide may differ in the isolated copy.
+        if configuration is None:
+            configuration, reference, first = settings, files, name
+        different = {k for k in set(reference) | set(files) if reference.get(k) != files.get(k)}
+        expected = {"protos/AktobeScreen.proto"} if (first == "alternate") != (name == "alternate") else set()
+        if settings != configuration or different != expected:
+            issues.append(f"{name} differs from the planned configuration")
+        if not (run / "outcome.json").is_file():
+            continue
+        outcome = json.loads((run / "outcome.json").read_text(encoding="utf8"))
+        log = run / "checks.log"
+        lines = log.read_text(encoding="utf8", errors="replace").splitlines() if log.is_file() else []
+        row["clarification"] = "QA clarified with a fresh full utterance" in lines
+        if "timeout_s" in outcome:
+            row["status"] = "timeout"
+        elif outcome.get("passed") is True and outcome.get("exit_code") == 0 and lines.count("QA PASSED") == 1:
+            row["status"] = "passed"
+        else:
+            row["status"] = "failed"
+    passed = sum(r["status"] == "passed" for r in results)
+    return dict(planned=len(results), passed=passed, configuration=configuration, issues=issues,
+                verified=bool(results) and passed == len(results) and not issues, results=results)
+
+
+def run_campaign(root, suites=SUITES):
+    if not suites or len(set(suites)) != len(suites) or not set(suites) <= set(SUITES):
+        raise ValueError("Expected distinct named classroom checks")
+    folder = root / ".tmp" / ("classroom-" + uuid4().hex[:10])
+    folder.mkdir(parents=True)
+    plan = dict(suites=suites, microphone=False, sequential=True)
+    (folder / "plan.json").write_text(json.dumps(plan, indent=2), encoding="utf8")
+    print("Classroom checks", folder, flush=True)
+    for name in suites:
+        try:
+            main(name, folder=folder / name)
+        except (subprocess.TimeoutExpired, SystemExit):
+            if not (folder / name / "outcome.json").exists():
+                raise
+        finally:
+            summary = campaign_summary(folder, suites)
+            (folder / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf8")
+            print(f"After {name} · {summary['passed']}/{summary['planned']} passed.", flush=True)
+    if not summary["verified"]:
+        raise SystemExit("Some checks failed or their configurations differ. See summary.json.")
+    return folder
+
+
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("suite", choices=("latency", "relative", "tour", "spatial", "conversation", "trip_voice", "trip", "trip_reverse", "lesson", "lesson_reverse", "free", "panel", "seat", "slide", "alternate", "roundtrip", "memory", "board", "desk"))
-    main(parser.parse_args().suite)
+    parser.add_argument("suite", nargs="+", choices=(*SUITES, "all"))
+    selected = parser.parse_args().suite
+    if selected == ["all"]:
+        run_campaign(Path(__file__).resolve().parents[1])
+    elif "all" in selected:
+        parser.error("Use all by itself or specify individual suite names.")
+    elif len(selected) == 1:
+        main(selected[0])
+    else:
+        run_campaign(Path(__file__).resolve().parents[1], selected)

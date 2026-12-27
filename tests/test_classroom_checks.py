@@ -84,3 +84,45 @@ class ClassroomCheckTests(TestCase):
                 checks.main("panel")
         self.assertEqual(self.outcome(), {"passed": False, "timeout_s": 240})
         self.assertEqual((self.folder / "checks.log").read_bytes(), b"QA pair 1")
+
+    def test_campaign_preserves_clarification_and_only_allows_the_planned_slide_change(self):
+        suites = ("slide", "alternate", "relative")
+        (self.root / "protos/AktobeScreen.proto").write_text("lecture.png", encoding="utf8")
+        subprocess.check_output.side_effect = ["revision", b""] * len(suites)
+        logs = ("QA PASSED", "QA PASSED", "QA clarified with a fresh full utterance\nQA PASSED")
+        with patch.object(subprocess, "run", side_effect=[subprocess.CompletedProcess([], 0, text) for text in logs]):
+            folder = checks.run_campaign(self.root, suites)
+        report = json.loads((folder / "summary.json").read_text(encoding="utf8"))
+        self.assertTrue(report["verified"])
+        self.assertEqual(report["passed"], 3)
+        self.assertTrue(report["results"][2]["clarification"])
+        self.assertEqual((folder / "alternate/protos/AktobeScreen.proto").read_text(), "notes.png")
+        self.assertEqual((self.root / "protos/AktobeScreen.proto").read_text(), "lecture.png")
+        path = folder / "relative/manifest.json"
+        meta = json.loads(path.read_text(encoding="utf8"))
+        meta["revision"] = "different"
+        path.write_text(json.dumps(meta), encoding="utf8")
+        self.assertFalse(checks.campaign_summary(folder, suites)["verified"])
+        meta["source_sha256"]["core/microphone.py"] = "changed"
+        path.write_text(json.dumps(meta), encoding="utf8")
+        with self.assertRaisesRegex(ValueError, "manifest"):
+            checks.campaign_summary(folder, suites)
+
+    def test_campaign_keeps_failures_and_runs_later_cases(self):
+        suites = ("tour", "latency", "panel")
+        subprocess.check_output.side_effect = ["revision", b""] * len(suites)
+        results = (subprocess.CompletedProcess([], 1, "QA PASSED"), subprocess.TimeoutExpired([], 240),
+                   subprocess.CompletedProcess([], 0, "QA PASSED"))
+        with patch.object(subprocess, "run", side_effect=results), self.assertRaises(SystemExit):
+            checks.run_campaign(self.root, suites)
+        folder = self.root / ".tmp/classroom-abcdef0"
+        report = json.loads((folder / "summary.json").read_text(encoding="utf8"))
+        self.assertFalse(report["verified"])
+        self.assertEqual([r["status"] for r in report["results"]], ["failed", "timeout", "passed"])
+        pending = checks.campaign_summary(folder, (*suites, "free"))
+        self.assertEqual(pending["results"][-1]["status"], "missing")
+        self.assertEqual((pending["passed"], pending["planned"]), (1, 4))
+
+    def test_optimised_python_cannot_disable_webots_checks(self):
+        with patch.dict(checks.os.environ, PYTHONOPTIMIZE="1"), self.assertRaisesRegex(SystemExit, "assertions"):
+            checks.main("panel")
