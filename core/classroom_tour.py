@@ -1,14 +1,16 @@
 """Bounded classroom itineraries. Only explicitly flexible stops may change order."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from itertools import permutations
 import math
 import re
 
-from core.classroom_map import Grid, LABELS, Place, landmarks
+from core.classroom_map import Grid, LABELS, Place, chair_approach, landmarks
+from core.classroom_spatial import (
+    SpatialRequest, infer_anchor, parse_spatial, rank_furniture, spatial_candidate, spatial_label,
+)
 from core.classroom_plan import ALIASES, NEGATIVE, REQUEST, TRAVEL, clean, describe_steps, destination, single
-from core.room_memory import place_name
 
 
 @dataclass(frozen=True)
@@ -16,6 +18,39 @@ class Tour:
     flexible: bool
     origin: Place | None = None
     deferred: frozenset[str] = frozenset()
+    references: tuple[tuple[int, SpatialRequest], ...] = ()
+    alternatives: tuple[str, ...] = ()
+
+    def resolve_descriptions(self):
+        """Worker side: infer only the names of missing anchors, never robot actions."""
+        resolved = []
+        for index, ref in self.references:
+            if ref.description:
+                anchor = infer_anchor(ref.description)
+                if not anchor:
+                    return None
+                ref = replace(ref, anchor=anchor, description="")
+            resolved.append((index, ref))
+        return replace(self, references=tuple(resolved))
+
+    def bind(self, steps, rects, xy):
+        """Controller side: bind all visits against one snapshot or decline the whole trip."""
+        bound = list(steps)
+        alternatives = []
+        for index, ref in self.references:
+            if ref.anchor == "focus":
+                previous = next(s[3:] for s in reversed(bound[:index]) if s.startswith("go_"))
+                ref = replace(ref, anchor=previous)
+            match = rank_furniture(ref, rects, xy)
+            if not match:
+                return None
+            bound[index] = "go_" + match.key
+            if match.blocked:
+                alternatives.append(match.blocked)
+        visits = [s for s in bound if s.startswith("go_")]
+        if self.flexible and len(set(visits)) != len(visits):
+            return None
+        return tuple(bound), replace(self, alternatives=tuple(alternatives))
 
 
 ORDER = re.compile(
@@ -75,9 +110,10 @@ def parse_tour(text):
         if len(parts) == 1:
             return None  # Plain "come back" belongs to the existing return/lesson logic.
         parts.pop()
-    # Keep ordinary single-destination, camera and relative-seat requests on their own paths.
+    # A relative stop can be a bare noun after the first travel verb.
     if not returning and not flexible and not any(
-        destination(part.removeprefix("to ")) or TRAVEL.match(part) for part in parts[1:]
+        destination(part.removeprefix("to ")) or TRAVEL.match(part) or spatial_candidate(part)
+        for part in parts[1:]
     ):
         return None
     if any(BACK.fullmatch(part) for part in parts) or NEGATIVE.search(body):
@@ -92,15 +128,24 @@ def parse_tour(text):
         return ()
     steps = []
     stops = []
+    references = []
     for i, part in enumerate(parts):
-        step = single(part, None)
+        if spatial_candidate(part):
+            clause = part if TRAVEL.match(part) else "go to " + part.removeprefix("to ")
+            ref = parse_spatial(clause, "focus" if stops else None)
+            if not ref or ref.verb != "go" or ref.tail:
+                return ()
+            references.append((len(steps), ref))
+            step = f"go_relative_{i}"
+        else:
+            step = single(part, None)
         if not step and i:
             key = destination(re.sub(r"^(?:to |over to )", "", part))
             if key in LABELS:
                 step = "go_" + key
         if not step:
             return ()
-        if step.startswith("go_") and step[3:] in LABELS:
+        if step.startswith("go_") and (step[3:] in LABELS or step.startswith("go_relative_")):
             stops.append(step[3:])
         elif not stops or not step.startswith(("wave", "nod", "shake", "show_", "look_")):
             # Preserve existing multi-skill plans that only turn towards another landmark.
@@ -113,7 +158,7 @@ def parse_tour(text):
         return ()
     if returning:
         steps.append("return_origin")
-    return tuple(steps), Tour(flexible)
+    return tuple(steps), Tour(flexible, references=tuple(references))
 
 
 def stop_groups(steps):
@@ -128,17 +173,23 @@ def stop_groups(steps):
     return groups
 
 
-def flexible_prompt(steps):
+def tour_prompt(steps, tour):
     groups = stop_groups(steps)
     gestures = [group[1:] for group in groups]
-    common = all(actions == gestures[0] for actions in gestures)
+    common = tour.flexible and all(actions == gestures[0] for actions in gestures)
     visits = []
     for group in groups:
-        location = "the " + place_name(group[0][3:])
+        location = "the " + spatial_label(group[0][3:])
         if not common and group[1:]:
             location += " and " + describe_steps(group[1:]) + " there"
         visits.append(location)
-    prompt = "Should I visit " + ", ".join(visits[:-1]) + " and " + visits[-1] + " in any order"
+    if tour.flexible:
+        prompt = "Should I visit " + ", ".join(visits[:-1]) + " and " + visits[-1] + " in any order"
+    else:
+        prompt = "Should I visit " + ", then ".join(visits)
+    if tour.alternatives:
+        blocked = " and the ".join(spatial_label(key) for key in tour.alternatives)
+        prompt = "I can't reach the " + blocked + ". As an alternative, " + prompt[0].lower() + prompt[1:]
     if common and gestures[0]:
         prompt += ", " + describe_steps(gestures[0]) + " at each stop"
     return prompt + (" and come back here" if steps[-1] == "return_origin" else "") + "?"
@@ -157,28 +208,31 @@ def best_order(steps, rects, xy, origin, *, avoid=frozenset(), obstacles=()):
     if any(not all(math.isfinite(v) for v in (r.x, r.y, r.dx, r.dy)) for r in rects.values()):
         return ()
     places = landmarks(rects)
-    if any(group[0][3:] not in places for group in groups):
+    keys = [group[0][3:] for group in groups]
+    if any(key not in places and not (key.startswith("chair_") and key in rects) for key in keys):
         return ()
-    points = [places[group[0][3:]].stand for group in groups]
     grid = Grid([*rects.values(), *obstacles])
 
     @lru_cache(maxsize=None)
-    def length(a, b):
-        path = grid.route(a, b)
+    def leg(start, key):
+        if key.startswith("chair_"):
+            path = chair_approach(grid, start, rects[key])
+        else:
+            goal = origin.stand if key == "origin" else places[key].stand
+            path = grid.route(start, goal)
         if not path:
-            return math.inf
-        return sum(math.dist(u, v) for u, v in zip([a, *path], path))
+            return math.inf, start
+        return sum(math.dist(u, v) for u, v in zip([start, *path], path)), path[-1]
 
     def score(order):
         here, total = xy, 0.0
         for i, index in enumerate(order):
-            cost = length(here, points[index])
+            cost, here = leg(here, keys[index])
             if not math.isfinite(cost) or (i == 0 and groups[index][0] in avoid):
                 return len(order) - i, total
             total += cost
-            here = points[index]
         if returning:
-            total += length(here, origin.stand)
+            total += leg(here, "origin")[0]
         return 0, total
 
     order = min(permutations(range(len(groups))), key=score)

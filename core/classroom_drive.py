@@ -121,13 +121,13 @@ class ClassroomDrive:
         if now - self.checked >= 0.25:
             self.checked = now
             target = self.rects.get(self.key)
+            approach = self.places[self.key]
             if self.refresh():
-                # A distant movable object must not use up the reroute budget.
-                # Restore the live chair pose when refresh rebuilds the landmark map.
-                if self.key.startswith("chair_"):
-                    return self.reroute(c, xy)
+                # Preserve an unchanged seat's sampled approach when the map is rebuilt.
                 if target != self.rects.get(self.key):
                     return self.reroute(c, xy)
+                if self.key.startswith("chair_"):
+                    self.places[self.key] = approach
                 if self.route:
                     grid = Grid([*self.rects.values(), *self.extra])
                     if any(not grid.clear(a, b) for a, b in zip([xy, *self.route], self.route)):

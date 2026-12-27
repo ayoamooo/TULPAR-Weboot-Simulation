@@ -95,7 +95,7 @@ def parse_spatial(phrase, previous, active_verb=None):
     anchor = destination(ref, previous)
     if anchor == "desk" and not LECTURER.search(ref) and ref not in {"it", "that one", "there"}:
         return None
-    if anchor in ALIASES or anchor in FURNITURE:
+    if anchor in ALIASES or anchor in FURNITURE or (anchor == "focus" and previous == "focus"):
         return SpatialRequest(verb, chairs, far, anchor, tail)
     # Only a descriptive landmark may reach the model. It cannot choose an
     # action, a seat, a coordinate, an extra clause or the direction of ranking.

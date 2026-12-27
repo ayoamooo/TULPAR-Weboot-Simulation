@@ -117,6 +117,12 @@ return. Wait for the confirmation question to finish before saying “yes”.
   each leg. The estimate excludes pivot time and the final heading adjustment.
 * “Visit the door and the screen in any order and nod at each stop.”
   A gesture stays with its destination when the trip is reordered.
+* “Go to the chair closest to where the books are kept and wave, then the
+  desk closest to the board and nod, then come back.” The model identifies
+  the bookshelf. The controller selects the chair and desk from the same
+  map snapshot and asks before starting the trip.
+* “Visit the student desk nearest the door, then the chair closest to it.”
+  Here “it” means the desk chosen in the first step.
 
 Ask “What's next?” to hear the pending steps. “Skip this stop” drops the
 current visit and its remaining gestures. “Pause” and “Resume” preserve the
@@ -126,8 +132,12 @@ If the path changes, the driver first looks for a detour. On a flexible
 trip it can defer a blocked destination and retry it after another arrival.
 If none of the remaining stops is reachable, or a required stop in a fixed
 sequence is blocked, the robot stops. Sensor faults also stop the trip.
-The multi-stop planner handles named landmarks and desks identified by row
-and side. Use a separate request for camera inspection or a relative seat.
+If the closest chair is inaccessible, listen for the alternative in the
+confirmation question. TULPAR checks the choices again when you say “yes”.
+A changed selection needs a new confirmation. After departure, each visit
+keeps the same object identity, including after a pause. The flexible planner
+scores the path to each chair's accessible approach from the previous stop.
+Use a separate request for camera inspection.
 
 ### Instruments
 
@@ -300,6 +310,7 @@ None of these checks opens the microphone.
 | `python -B tools/noise_checks.py` | Count gate activations, repeat requests and delivered transcripts on 40 one-second inputs without speech |
 | `python -B tools/classroom_checks.py latency` | Paced synthetic PCM through recognition and real-time Webots playback, including task changes on the outward and return legs |
 | `python -B tools/classroom_checks.py tour` | Synthetic route change and multi-stop request, spoken confirmation, return error and a temporary map obstruction in an isolated controller |
+| `python -B tools/classroom_checks.py relative` | Synthetic speech and confirmation for a mixed chair and desk trip, then a typed replacement during landmark inference with flexible order and a gesture at each stop |
 | `python -B tools/dialogue_timing.py` | Warm local planning times on 12 fixed texts, without audio or Webots |
 | `python -B tools/classroom_checks.py conversation` | Read a slide, change topic and check six typed questions, including a recap. Reports wall time to dispatch and checks topic words and absence of motion, without grading scientific accuracy. |
 | `python -B tools/classroom_checks.py lesson` | Typed dialogue with local inference, screen capture, a simpler explanation and a measured trip back |

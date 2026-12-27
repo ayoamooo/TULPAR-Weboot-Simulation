@@ -344,11 +344,99 @@ class TaskTests(unittest.TestCase):
         self.assertTrue(r.drive.face_only)
         self.assertEqual(r.drive.key, "chair_2R_1")
 
+    def test_mixed_trip_discloses_the_alternative_before_go_home(self):
+        r = self.room
+        r.handle("Go to the seat closest to the door and then drive home", semantic=True)
+        self.assertEqual(r.proposed, ("go_chair_1L_2", "go_home"))
+        self.assertIn("can't reach", self.c.say.call_args.args[0])
+        self.assertIn("starting point", self.c.say.call_args.args[0])
+        self.assertFalse(r.current or r.drive.key)
+        r.handle("no")
+        r.handle("yes")
+        self.assertFalse(r.current or r.queue or r.drive.key)
+
+    def test_mixed_tour_binds_pronoun_and_rechecks_both_visits_before_departure(self):
+        r = self.room
+        r.handle("Visit the student desk nearest the door, then the chair closest to it and wave")
+        self.assertEqual(r.proposed, ("go_1L", "go_chair_1L_2", "wave"))
+        r.drive.nodes["1L"].getPosition.return_value = (-3.7, -2.0, 0)
+        r.handle("yes")
+        self.assertFalse(r.drive.key)
+        self.assertIn("changed", self.c.say.call_args.args[0])
+        self.assertEqual(r.proposed[0], "go_2L")
+        self.assertEqual(r.proposed[1], "go_chair_2L_2")
+        r.handle("yes")
+        self.assertEqual(r.drive.key, "2L")
+        self.assertFalse(r.tour.references)
+        r.handle("pause")
+        r.drive.nodes["1L"].getPosition.return_value = (.65, -1.72, 0)
+        r.handle("resume")
+        self.assertEqual(r.drive.key, "2L")
+        self.assertEqual(r.queue, ["go_chair_2L_2", "wave"])
+
+    def test_flexible_seat_tour_uses_reachable_approaches_and_keeps_gestures(self):
+        r = self.room
+        r.handle("Visit the chair nearest the bookshelf and the chair nearest the screen "
+                 "in any order and nod at each stop then come back")
+        self.assertEqual(r.proposed, ("go_chair_4L_1", "nod", "go_chair_1L_2", "nod", "return_origin"))
+        r.handle("yes")
+        self.assertIn(r.drive.key, {"chair_1L_2", "chair_4L_1"})
+        remaining = "chair_1L_2" if r.drive.key == "chair_4L_1" else "chair_4L_1"
+        self.assertTrue(r.drive.route)
+        self.assertEqual(r.queue, ["nod", "go_" + remaining, "nod", "return_origin"])
+        r.handle("skip this stop")
+        self.assertEqual(r.drive.key, remaining)
+        self.assertEqual(r.queue, ["nod", "return_origin"])
+
+    def test_indirect_tour_is_atomic_and_stale_model_result_is_discarded(self):
+        r, c = self.room, self.c
+        prompt = "Visit the door then the chair closest to where books are kept and nod"
+        r.handle(prompt, semantic=True)
+        job = c.dialogue_requests.get_nowait()
+        self.assertFalse(r.proposed or r.drive.key)
+        with patch("core.classroom_spatial.request_structured", return_value='{"noun":"sink"}'):
+            r.receive(job, job.run())
+        self.assertFalse(r.proposed or r.drive.key)
+        with patch("core.classroom_spatial.request_structured", return_value='{"noun":"bookshelf"}'):
+            result = job.run()
+        c.dialogue_epoch += 1
+        r.receive(job, result)
+        self.assertFalse(r.proposed or r.drive.key)
+        r.handle(prompt, semantic=True)
+        job = c.dialogue_requests.get_nowait()
+        r.receive(job, result)
+        self.assertEqual(r.proposed, ("go_door", "go_chair_4L_1", "nod"))
+        r.handle("Actually, go to the screen instead", semantic=True)
+        self.assertEqual(r.proposed, ("go_screen",))
+        self.assertFalse(r.drive.key or r.saved)
+
+    def test_long_relative_confirmation_and_spoken_replacement(self):
+        r, c = self.room, self.c
+        r.handle("Visit the seat nearest the shelf and the seat closest to the screen "
+                 "and the chair farthest from the door and the chair nearest the windows "
+                 "in any order and come back")
+        self.assertGreater(r.expires, 22)
+        c.robot.getTime.return_value = 22
+        r.handle("yes")
+        self.assertTrue(r.drive.key.startswith("chair_"))
+        pose = r.drive.places[r.drive.key]
+        r.drive.nodes["chair_2R_2"].getPosition.return_value = (-1.4, 2.5, 0)
+        c.robot.getTime.return_value += .3
+        r.update()
+        self.assertEqual(r.drive.replans, 0)
+        self.assertEqual(r.drive.places[r.drive.key], pose)
+        r.handle("Go to the student desk nearest the door instead", semantic=True)
+        self.assertEqual(r.proposed, ("go_1L",))
+        self.assertFalse(r.saved or r.queue or r.current)
+        r.handle("no")
+        r.handle("resume")
+        self.assertFalse(r.drive.key)
+
     def test_relative_selection_cannot_silently_drop_constraints(self):
         r = self.room
         for phrase in (
             "Go to the seat closest to the door or the screen",
-            "Go to the seat closest to the door and then drive home",
+            "Go to the seat closest to the door and then fly home",
             "Do not move to the closest student desk to the board",
             "If I asked you to go to the nearest chair to the bookshelf would you?",
             "Go to the closest empty seat to the board",

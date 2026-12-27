@@ -35,7 +35,7 @@ CONDITIONS = (False, True, True, False, False, True)
 def tick(c, step):
     # Keep the Webots clock close to wall time during inference. Otherwise a
     # cold vision request can consume the entire simulated return journey.
-    paced = {"memory", "lesson", "lesson_reverse", "roundtrip", "board", "desk", "trip", "trip_reverse", "trip_voice", "conversation", "spatial"}
+    paced = {"memory", "lesson", "lesson_reverse", "roundtrip", "board", "desk", "trip", "trip_reverse", "trip_voice", "conversation", "spatial", "relative"}
     if os.environ["QA_SUITE"] in paced and c.dialogue_pending_epoch is not None:
         time.sleep(step / 1000)
     if c.robot.step(step) == -1:
@@ -250,6 +250,62 @@ def free_speech(c, step, path, model, say):
     assert r.proposed == ("face_screen",)
     c.dispatch_spoken_text("No", keyboard=True)
     assert not (r.proposed or r.drive.key or r.queue or r.current)
+
+
+def relative_trip(c, step, path, model, say):
+    """Use actual scene centres as an independent check on a mixed spoken itinerary."""
+    r = c.room
+    def nearest(prefix, anchor):
+        point = r.drive.nodes[anchor].getPosition()[:2]
+        keys = [key for key in r.drive.nodes if prefix(key)]
+        return min(keys, key=lambda key: math.dist(r.drive.nodes[key].getPosition()[:2], point))
+
+    seat = nearest(lambda k: k.startswith("chair_"), "shelf")
+    desk = nearest(lambda k: k[0].isdigit(), "board")
+    prompt = ("Go to the chair closest to where the books are kept and wave, "
+              "then the desk closest to the board and nod, then come back.")
+    c.transcripts.put(synthetic_turn(path, model, prompt))
+    for _ in range(3000):
+        tick(c, step)
+        assert not (r.drive.key or r.current or r.queue)
+        if c.dialogue_pending_epoch is None:
+            break
+    expected = ("go_" + seat, "wave", "go_" + desk, "nod", "return_origin")
+    print("QA relative proposal", r.proposed, c.last_utterance, flush=True)
+    assert r.proposed == expected
+    say(8)
+    origin = tuple(c.gps.getValues()[:2])
+    trace = []
+    for _ in range(12000):
+        tick(c, step)
+        if r.current and (not trace or trace[-1] != r.current):
+            trace.append(r.current)
+        if not (r.current or r.queue or c.action):
+            break
+    error = math.dist(origin, c.gps.getValues()[:2])
+    print("QA relative executed", trace, "return error", error, c.last_utterance, flush=True)
+    assert tuple(trace) == expected and error < .06
+    assert not (r.current or r.queue or r.drive.key or r.saved)
+
+    # A question in flight must not overwrite a later confirmed itinerary.
+    c.dispatch_spoken_text(prompt, keyboard=True)
+    pending = c.dialogue_pending_epoch
+    assert pending is not None
+    c.dispatch_spoken_text("Actually, visit the seat nearest the bookshelf and the desk closest "
+                           "to the board in any order and nod at each stop", keyboard=True)
+    assert c.dialogue_epoch != pending and c.dialogue_pending_epoch is None
+    assert r.proposed == ("go_" + seat, "nod", "go_" + desk, "nod")
+    c.dispatch_spoken_text("yes", keyboard=True)
+    trace = []
+    for _ in range(9000):
+        tick(c, step)
+        if r.current and (not trace or trace[-1] != r.current):
+            trace.append(r.current)
+        if not (r.current or r.queue or c.action):
+            break
+    print("QA revised relative order", trace, c.last_utterance, flush=True)
+    assert trace == ["go_" + desk, "nod", "go_" + seat, "nod"]
+    assert not (r.current or r.queue or r.drive.key or r.saved or r.proposed)
 
 
 def tour_trip(c, step, path, model, say):
@@ -702,7 +758,7 @@ def run(Controller, step, folder):
         model = Model(str(path))
         turns = []
         if os.environ["QA_SUITE"] not in {"latency", "trip", "trip_reverse", "conversation"}:
-            prompts = (PHRASES[8],) if os.environ["QA_SUITE"] in {"trip_voice", "spatial", "tour"} else PHRASES
+            prompts = (PHRASES[8],) if os.environ["QA_SUITE"] in {"trip_voice", "spatial", "tour", "relative"} else PHRASES
             voice, clips = synthesise(prompts)
             turns = [decode("stop_assist", model, path, clips[q]) if q in clips else [] for q in PHRASES]
             print("QA synthetic voice", voice, turns, flush=True)
@@ -730,6 +786,8 @@ def run(Controller, step, folder):
         wait(24)
         if os.environ["QA_SUITE"] == "latency":
             voice_latency(c, step, path, model)
+        elif os.environ["QA_SUITE"] == "relative":
+            relative_trip(c, step, path, model, say)
         elif os.environ["QA_SUITE"] == "tour":
             tour_trip(c, step, path, model, say)
         elif os.environ["QA_SUITE"] == "spatial":
@@ -906,5 +964,5 @@ def main(suite):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("suite", choices=("latency", "tour", "spatial", "conversation", "trip_voice", "trip", "trip_reverse", "lesson", "lesson_reverse", "free", "panel", "seat", "slide", "alternate", "roundtrip", "memory", "board", "desk"))
+    parser.add_argument("suite", choices=("latency", "relative", "tour", "spatial", "conversation", "trip_voice", "trip", "trip_reverse", "lesson", "lesson_reverse", "free", "panel", "seat", "slide", "alternate", "roundtrip", "memory", "board", "desk"))
     main(parser.parse_args().suite)

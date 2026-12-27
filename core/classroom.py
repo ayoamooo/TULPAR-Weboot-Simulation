@@ -14,7 +14,7 @@ from queue import Full
 from core.command_policy import RESUMPTIONS, is_affirmative
 from core.classroom_drive import ClassroomDrive
 from core.classroom_map import Place, read_furniture, relative_positions
-from core.classroom_tour import CANCEL, PROGRESS, SKIP, best_order, flexible_prompt, parse_tour
+from core.classroom_tour import CANCEL, PROGRESS, SKIP, Tour, best_order, parse_tour, tour_prompt
 from core.classroom_spatial import (
     CORRECTION, UNCLEAR, SpatialRequest, infer_anchor, parse_spatial, rank_furniture,
     spatial_candidate, spatial_label,
@@ -57,6 +57,7 @@ from core.dialogue import (
     request_structured,
 )
 from core.room_memory import Observation, RoomMemory, place_name
+from core.voice_feedback import estimate_robot_speech_duration_s
 
 
 # At the normal stop the top of the screen is about 47 degrees above
@@ -245,6 +246,7 @@ class Request:
     prior_explanation: str = ""
     prior_question: str = ""
     spatial: SpatialRequest | None = None
+    itinerary: tuple[tuple[str, ...], Tour] | None = None
 
     def spoken_reply(self):
         """Generate only speech, keeping lesson context out of skill selection."""
@@ -335,6 +337,8 @@ class Request:
         raise DialogueError("The local model repeated its previous explanation")
 
     def run(self):
+        if self.itinerary:
+            return self.itinerary[1].resolve_descriptions()
         if self.spatial:
             return infer_anchor(self.spatial.description)
         if self.explain or (self.frame is None and not self.lesson and conversation_question(self.text)):
@@ -541,7 +545,7 @@ class Classroom:
         self.clarify = ""
         self.offer = False
         self.spatial_offer = None
-        correction = verb and CORRECTION.match(phrase)
+        correction = CORRECTION.match(phrase) or phrase.endswith(" instead")
         if revised or self.waiting_image or (request and request.verb != "locate") or (
             not request and (TRAVEL.search(phrase) or correction)
         ):
@@ -596,7 +600,29 @@ class Classroom:
         if self.proposed:
             self.spatial_offer = request, match
 
-    def request(self, text, frame=None, *, explain="", alternative="", spatial=None):
+    def propose_tour(self, steps, tour, text, *, confirming=False):
+        if any(ref.description for _, ref in tour.references):
+            self.request(text, itinerary=(steps, tour))
+            return
+        c = self.c
+        if tour.references:
+            match = tour.bind(steps, read_furniture(self.drive.nodes), tuple(c.gps.getValues()[:2]))
+            self.proposed = ()
+            self.tour_offer = None
+            if not match:
+                c.say("I couldn't verify all the stops. Please give me distinct, reachable destinations.")
+                return
+            bound, resolved = match
+            if confirming and bound == steps and resolved.alternatives == tour.alternatives:
+                self.accept(Plan(bound), text, tour=replace(resolved, references=(), alternatives=()))
+                return
+            steps, tour = bound, resolved
+        prompt = tour_prompt(steps, tour)
+        if confirming:
+            prompt = "The selection changed. " + prompt
+        self.accept(Plan(steps, confirm=True), text, tour=tour, prompt=prompt)
+
+    def request(self, text, frame=None, *, explain="", alternative="", spatial=None, itinerary=None):
         c = self.c
         c.cancel_pending_dialogue()
         state = c.describe_scene("status") + " " + c.describe_scene("visible_objects")
@@ -612,7 +638,7 @@ class Classroom:
         # Distances and counts are resolved when the query is executed.
         # No need to re-tokenise a changing list of coordinates on each turn.
         lesson = bool(self.topic and c.robot.getTime() <= self.topic_until)
-        if not spatial and lesson and frame is None and not explain and conversation_question(text):
+        if not spatial and not itinerary and lesson and frame is None and not explain and conversation_question(text):
             # No skill selection for a factual follow-up. The reply cannot issue motor commands.
             explain = self.topic
         job = Request(
@@ -627,6 +653,7 @@ class Classroom:
             can_return=lesson and self.lesson_origin is not None,
             prior_explanation=self.last_explanation if explain and lesson else "",
             spatial=spatial,
+            itinerary=itinerary,
             prior_question=self.last_lesson_question if explain and lesson else "",
             alternative=alternative,
             referent=self.mentioned or self.drive.key or self.last_place,
@@ -645,6 +672,12 @@ class Classroom:
     def receive(self, job, plan):
         c = self.c
         if c.emergency_stop or job.epoch != c.dialogue_epoch:
+            return
+        if job.itinerary:
+            if isinstance(plan, Tour):
+                self.propose_tour(job.itinerary[0], plan, job.text)
+            else:
+                c.say(UNCLEAR)
             return
         if job.spatial:
             if plan:
@@ -778,7 +811,9 @@ class Classroom:
             self.tour_offer = tour
             self.spatial_offer = None
             self.proposed = plan.steps
-            self.expires = c.robot.getTime() + 20.0
+            # Leave time to answer after the robot finishes listing long itineraries.
+            window = max(20.0, estimate_robot_speech_duration_s(prompt) + 8.0) if tour else 20.0
+            self.expires = c.robot.getTime() + window
             self.question = text
             c.set_emotion("thinking")
             c.say(prompt or "Should I " + describe_steps(plan.steps) + "?")
@@ -856,18 +891,16 @@ class Classroom:
             self.cancel()
             c.say("Cancelled.", utterance_type="safety")
             return
-        if spatial_candidate(revised or phrase) and not cancels_travel(phrase):
-            self.spatial_turn(revised or phrase, revised=bool(revised))
-            return
         tour_plan = parse_tour(revised or text)
         if tour_plan is not None:
             self.cancel()
             if not tour_plan:
                 c.say("Please name up to four stops and say what to do at each one.")
                 return
-            steps, tour = tour_plan
-            prompt = flexible_prompt(steps) if tour.flexible else ""
-            self.accept(Plan(steps, confirm=True), text, tour=tour, prompt=prompt)
+            self.propose_tour(*tour_plan, text)
+            return
+        if spatial_candidate(revised or phrase) and not cancels_travel(phrase):
+            self.spatial_turn(revised or phrase, revised=bool(revised))
             return
         if revised or lesson_trip_candidate(phrase):
             # A withdrawn task must never come back on Resume, even if
@@ -924,6 +957,8 @@ class Classroom:
             if self.proposed and self.spatial_offer:
                 spatial, match = self.spatial_offer
                 self.apply_spatial(spatial, self.question, confirming=match)
+            elif self.proposed and self.tour_offer and self.tour_offer.references:
+                self.propose_tour(self.proposed, self.tour_offer, self.question, confirming=True)
             elif self.proposed:
                 self.accept(Plan(self.proposed), self.question, tour=self.tour_offer)
             else:
