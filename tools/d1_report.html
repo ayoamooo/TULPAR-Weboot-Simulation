@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TULPAR · D1 technical evaluation</title>
+<style>
+:root{--ink:#122e42;--sub:#516778;--paper:#f4f6f6;--line:#d6dfe2;--ok:#076951;--warn:#a03d1c;--sea:#06796a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+header{background:#102c40;color:white;border-top:5px solid #50c4ad}
+main,header>div{max-width:1280px;margin:auto;padding:32px clamp(16px,4vw,54px)}
+header>div{display:flex;align-items:center;justify-content:space-between;gap:20px;flex-wrap:wrap}
+h1,h2,p{margin:0}
+h1{font-size:clamp(26px,4vw,42px);font-weight:550;letter-spacing:-1px}
+h2{font-size:23px;font-weight:600;letter-spacing:-.45px;margin:0 0 4px}
+header small,dt{font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:1.2px}
+header small{color:#83e2ce}header p{color:#c4d6e2}
+code{font:13px Consolas,monospace;overflow-wrap:anywhere}
+header code{border:1px solid #537487;padding:8px 12px;border-radius:4px}
+section{margin-bottom:30px}
+dl{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line);background:white;margin:0 0 32px;border-radius:8px}
+dl div{padding:18px 22px}dl div+div{border-left:1px solid var(--line)}
+dt{color:var(--sub);font-size:11px}dd{margin:2px 0 0;font-size:30px;font-weight:600}
+p,small{color:var(--sub)}small{font-size:13px}
+.box{background:white;overflow:auto;border:1px solid var(--line);border-radius:8px;margin:14px 0 9px}
+table{width:100%;border-collapse:collapse;text-align:right;white-space:nowrap;font-size:14px}
+th,td{padding:12px 15px;border-bottom:1px solid #e2e9eb}
+th{font-size:12px;color:var(--sub);font-weight:600;background:#fafbfb}
+th:first-child,td:first-child,.left{text-align:left}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover{background:#f0f8f6}
+button,select,input{background:white;color:var(--ink);border:1px solid #a6bac2;border-radius:5px;font:inherit;padding:7px 11px}
+input{width:min(100%,295px)}
+button,select,summary{cursor:pointer}
+button:hover,button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:white}
+button.link{color:#00635b;border:0;background:none;text-decoration:underline;text-underline-offset:3px;padding:0;font-weight:600}
+.filters{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin-top:14px}
+.filters small{margin-left:auto}
+.ok{color:var(--ok)}.warn{color:var(--warn);font-weight:650}
+.strip{min-width:180px}svg{display:block;width:100%;height:30px;overflow:visible}
+.rows{max-height:485px}thead{position:sticky;top:0;z-index:1}
+.channel{display:grid;grid-template-columns:72px 94px minmax(130px,1fr) 94px;align-items:center;gap:12px;max-width:800px}
+.channel svg{height:24px}.channel span:last-child{text-align:right}
+.channel.head{color:var(--sub);font-size:12px;margin-top:10px}
+details{background:white;padding:15px 18px;border:1px solid var(--line);border-radius:6px}
+summary{font-weight:600}details p{margin:10px 0}
+#info{display:grid;grid-template-columns:minmax(105px,auto) 1fr;gap:6px 18px;margin-top:15px}
+@media(max-width:850px){dl{grid-template-columns:repeat(2,minmax(0,1fr))}dl div{padding:14px;display:flex;flex-direction:column;justify-content:space-between}dl div:nth-child(3){border-left:0}dl div:nth-child(n+3){border-top:1px solid var(--line)}dd{font-size:clamp(18px,6vw,25px)}}
+@media print{header{background:white;color:var(--ink)}header p,header small{color:var(--sub)}.box{max-height:none;overflow:visible}table{font-size:9px;white-space:normal}th,td{padding:5px}tr{break-inside:avoid}.filters{display:none}thead{position:static}.strip{min-width:100px}}
+</style>
+<header><div><div><small>TULPAR &nbsp; / &nbsp; D1 &nbsp; / &nbsp; Webots</small>
+<h1>Technical evaluation</h1><p id="subtitle"></p></div><code id="version"></code></div></header>
+<main>
+<dl id="metrics"></dl>
+<section>
+<h2>Response by task</h2>
+<p>Each dot represents one trial. The dashed line marks the response limit for that row. Select a task to inspect its trials.</p>
+<div class="box"><table><thead><tr><th>Task</th><th>Passed</th><th>Median</th><th>95th pct.</th><th class="strip left">Time relative to limit</th><th>Limit</th><th>On time</th></tr></thead><tbody id="groups"></tbody></table></div>
+<small>Wall time from the end of the synthetic utterance to the first movement, stop or speech request. Percentiles use nearest rank. Each row spans the same fraction of its own limit.</small>
+</section>
+<section>
+<h2>Coordination and stopping</h2>
+<p>Dispatch measures when the controller requests each output. Onset measures when Webots reports the matching display, joint or speaker signal.</p>
+<div class="box"><table><thead><tr><th>Measurement</th><th>Limit</th><th>Within limit</th><th>Missing</th><th>Median</th><th>Maximum</th></tr></thead><tbody id="timing"></tbody></table></div>
+<small>Only trials requiring multiple channels enter the spread comparison. Stopping time uses simulation time from stop command to three consecutive low wheel-speed samples.</small>
+</section>
+<section id="trials">
+<h2>Trial explorer</h2>
+<p>Open a trial to see its synthetic prompt and channel timing. A dash indicates an unavailable or inapplicable measurement.</p>
+<div class="filters"><select id="group" aria-label="Task"><option value="">All tasks</option></select>
+<input id="search" type="search" placeholder="Search prompt or trial ID" aria-label="Search trials">
+<button id="issues" aria-pressed="false">Review exceptions</button><button id="reset">Reset</button><small id="count" role="status"></small></div>
+<div class="box rows"><table><thead><tr><th>Trial</th><th class="left">Outcome</th><th>Response</th><th>Playback</th><th>Dispatch spread</th><th>Onset spread</th><th>Stop</th></tr></thead><tbody id="items"></tbody></table></div>
+</section>
+<details><summary>Method and reproducibility</summary>
+<p>The report matches the full D1 catalogue and rebuilds timings from the local event stream. Functional and timing outcomes are separate. A dialogue pass does not establish the factual accuracy of an answer.</p>
+<p>For observed spread, only channels dispatched for the first spoken response after stimulus start are paired by interaction ID. Setup, thinking and subsequent arrival reports are excluded. Playback state does not measure sound at a listener's ear. No human speech was used.</p>
+<p>Rates show the count meeting a limit over the number of valid measurements. Missing result rows count as functional failures. The execution mode is supplied by the operator at export.</p>
+<div id="info"></div></details>
+</main>
+<script>
+const {meta,rows}=/*DATA*/;
+const $=id=>document.getElementById(id);
+const names={approach:"Approach",stop:"Stop",reject:"Reject or clarify",expression:"Expression",dialogue_warm:"Warm dialogue",dialogue_cold:"Cold dialogue"};
+const all=Object.keys(names),valid=x=>Number.isFinite(x),seconds=x=>valid(x)?x.toFixed(3)+" s":"—";
+const esc=s=>String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
+const column=(a,k)=>a.map(r=>r[k]).filter(valid).sort((x,y)=>x-y);
+const median=a=>a.length?(a[(a.length-1)>>1]+a[a.length>>1])/2:null;
+const score=(a,f)=>a.filter(f).length+" / "+a.length;
+const multiple=r=>r.expected_channels.includes(",");
+const problem=r=>!r.passed||r.within_response_target!==true||r.missing_onsets||r.missing_dispatches||
+  (multiple(r)&&(r.within_coordination_target!==true||r.sensor_spread_s>.25))||
+  (r.group==="stop"&&r.within_stop_target!==true);
+const cell=(x,max)=>'<td class="'+(valid(x)&&x>max?"warn":"")+'">'+seconds(x)+'</td>';
+$("subtitle").textContent=rows.length+" synthetic trials   ·   "+meta.dialogue_model+"   ·   "+meta.mode;
+$("version").textContent=(meta.revision||"unknown").slice(0,10)+(meta.working_tree_modified?" (modified)":"");
+const rates=rows.filter(r=>valid(r.response_s)),spread=column(rows.filter(multiple),"sensor_spread_s");
+for(const [label,value] of [["Functional passes",score(rows,r=>r.passed)],["On-time responses",score(rates,r=>r.within_response_target)],["Onset spread ≤ 250 ms",score(spread,t=>t<=.25)],["Trials to review",rows.filter(problem).length]]){
+  $("metrics").insertAdjacentHTML("beforeend","<div><dt>"+label+"</dt><dd>"+value+"</dd></div>");
+}
+const scale=Math.max(1.25,...rates.map(r=>r.response_s/r.limit_s))*1.04;
+function plot(values,limit){
+  const x=t=>4+232*t/(limit*scale);
+  return '<svg viewBox="0 0 240 30" role="img" aria-label="Response times in seconds"><path d="M4 15 H236" stroke="#ccd9dc"/><path d="M'+x(limit)+' 1 V29" stroke="#a03d1c" stroke-dasharray="3 2"/>'+
+    values.map((t,i)=>'<circle cx="'+x(t)+'" cy="'+(15+((i*3)%7-3)*2.9)+'" r="3" fill="'+(t>limit?"#ae4121":"#057d70")+'" opacity=".72"><title>'+seconds(t)+'</title></circle>').join("")+'</svg>';
+}
+for(const key of all){
+  const a=rows.filter(r=>r.group===key), v=column(a,"response_s"), limit=a[0].limit_s;
+  $("group").add(new Option(names[key],key));
+  $("groups").insertAdjacentHTML("beforeend",'<tr><td><button class="link" data-group="'+key+'">'+names[key]+'</button></td><td>'+score(a,r=>r.passed)+'</td>'+cell(median(v),limit)+cell(v[Math.ceil(.95*v.length)-1],limit)+'<td class="strip">'+plot(v,limit)+'</td><td>'+limit+' s</td><td>'+score(v,t=>t<=limit)+'</td></tr>');
+}
+for(const [label,field,limit,filter] of [["Dispatch spread","channel_spread_s",.25,multiple],["Observed onset spread","sensor_spread_s",.25,multiple],["Wheel stop confirmation","stop_sim_s",.2,r=>r.group==="stop"]]){
+  const a=rows.filter(filter),v=column(a,field);
+  $("timing").insertAdjacentHTML("beforeend","<tr><td>"+label+"</td><td>"+limit*1000+" ms</td><td>"+score(v,t=>t<=limit)+"</td><td>"+(a.length-v.length)+"</td>"+cell(median(v),limit)+cell(v.at(-1),limit)+"</tr>");
+}
+function timeline(r){
+  const channels=r.expected_channels.split(", ").filter(Boolean);
+  const values=channels.flatMap(c=>[r[c+"_request_s"],r[c+"_onset_s"]]).filter(valid);
+  if(!values.length)return "";
+  const start=Math.min(...values), duration=Math.max(.05,Math.max(...values)-start);
+  const x=t=>2+96*(t-start)/duration;
+  const head='<div class="channel head"><span>Channel</span><span>Request</span><span>Request to onset · '+(duration*1000).toFixed(1)+' ms window</span><span>Onset</span></div>';
+  return head+channels.map(c=>{
+    const a=r[c+"_request_s"],b=r[c+"_onset_s"];
+    const bar=valid(a)&&valid(b)?'<line x1="'+x(a)+'%" x2="'+x(b)+'%" y1="12" y2="12" stroke="#147c72" stroke-width="4"/>':"";
+    const marker=(t,fill)=>valid(t)?'<circle cx="'+x(t)+'%" cy="12" r="4" fill="'+fill+'"/>':"";
+    return '<div class="channel"><span>'+esc(c)+'</span><span>'+seconds(a)+'</span><svg aria-hidden="true"><line x1="0" x2="100%" y1="12" y2="12" stroke="#c1d4d3"/>'+bar+marker(a,"#122e42")+marker(b,"#057d70")+'</svg><span>'+seconds(b)+'</span></div>';
+  }).join("");
+}
+function render(){
+  const q=$("search").value.trim().toLowerCase(),group=$("group").value,review=$("issues").getAttribute("aria-pressed")==="true";
+  const filtered=rows.filter(r=>(!review||problem(r))&&(!group||r.group===group)&&(r.prompt+" "+r.run_id).toLowerCase().includes(q));
+  $("count").textContent=filtered.length+" of "+rows.length+" trials";
+  $("items").innerHTML=filtered.map(r=>'<tr><td><button class="link" aria-expanded="false">'+esc(r.run_id)+'</button></td><td class="left '+(r.passed?"ok":"warn")+'">'+(r.passed?"Pass · ":"Fail · ")+esc(r.observed)+'</td>'+cell(r.response_s,r.limit_s)+cell(r.playback_response_s,Infinity)+cell(r.channel_spread_s,.25)+cell(r.sensor_spread_s,.25)+cell(r.stop_sim_s,.2)+'</tr>'+
+    '<tr hidden><td colspan="7" style="white-space:normal;background:#eff6f4"><b>'+esc(r.prompt)+'</b> · '+esc(r.pose)+' · Expected '+esc(r.expected)+' · Times from utterance end'+timeline(r)+
+    '<br>Model generation '+seconds(r.dialogue_generation_s)+' &nbsp; / &nbsp; Approach in simulation '+seconds(r.approach_sim_s)+
+    '<br>Missing dispatches · '+esc(r.missing_dispatches||"none")+' &nbsp; / &nbsp; Missing onsets · '+esc(r.missing_onsets||"none")+'</td></tr>').join("");
+  $("items").closest(".box").scrollTop=0;
+}
+$("items").onclick=e=>{if(e.target.tagName==="BUTTON"){const next=e.target.closest("tr").nextElementSibling;next.hidden=!next.hidden;e.target.setAttribute("aria-expanded",String(!next.hidden))}};
+$("issues").onclick=()=>{$("issues").setAttribute("aria-pressed",String($("issues").getAttribute("aria-pressed")!=="true"));render()};
+$("group").onchange=$("search").oninput=render;
+$("reset").onclick=()=>{$("group").value=$("search").value="";$("issues").setAttribute("aria-pressed","false");render()};
+$("groups").onclick=e=>{if(e.target.dataset.group){$("reset").click();$("group").value=e.target.dataset.group;render();$("trials").scrollIntoView()}};
+for(const [key,value] of Object.entries(meta))$("info").insertAdjacentHTML("beforeend","<span>"+esc(key.replaceAll("_"," "))+"</span><code>"+esc(value)+"</code>");
+render();
+</script>
+</html>

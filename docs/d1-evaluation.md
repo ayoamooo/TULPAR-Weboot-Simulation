@@ -82,3 +82,30 @@ outcomes. Keep pilot, individual debug runs and full experiments separate.
 The manifest contains fixed synthetic prompts. No microphone recordings, live
 transcripts or generated replies are saved in these logs. Keep experiment folders
 local and out of source control.
+
+## Build a reviewable report
+
+Run this after a full experiment has written its summary. Provide the actual
+execution mode used at launch. The manifest does not record it automatically.
+
+```powershell
+python -B tools/d1_report.py logs/<experiment_id> outputs/d1-control/<experiment_id> --mode realtime
+```
+
+Open `TULPAR-validation.html` locally or analyse `TULPAR-D1.csv`. Both work
+offline. Select a trial to compare logged requests and observed onsets from
+the same interaction on a shared time axis. Each trial uses its own time
+window starting at the first plotted signal. The exporter checks the full catalogue, experiment IDs and duplicate
+results, then rebuilds the timing fields from each stimulus and the resulting
+events. It checks the stored summary against those rows. Missing results remain
+in the denominator. The reported outcome labels come from the controller.
+
+The additional onset column follows the interaction ID of the first spoken
+response. For every expected channel it requires both a dispatch after the
+stimulus starts and a matching onset before the result. This excludes the
+neutral reset, an earlier thinking pose and later arrival announcements.
+The spread uses wall time between the earliest and latest matched signals.
+A missing signal leaves the spread blank. Single-channel trials have no
+spread. This supplementary calculation does not change the original D1
+dispatch criterion. An observed face update or a joint threshold crossing
+is a simulator signal, not a measurement of human perception.
