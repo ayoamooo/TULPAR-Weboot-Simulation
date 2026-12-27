@@ -1,5 +1,6 @@
 """The supplementary classroom checks must distinguish an incomplete run from a pass."""
 import json
+import math
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
@@ -11,6 +12,16 @@ from tools import classroom_checks as checks
 
 
 class InterruptionProbeTests(TestCase):
+    def test_return_measurement_uses_original_pose_and_wraps_heading(self):
+        c = SimpleNamespace(qa_returns=[], gps=SimpleNamespace(getValues=lambda: (2.03, 1.04, 2.5)),
+                            imu=SimpleNamespace(getRollPitchYaw=lambda: (0., 0., -math.pi + .01)))
+        self.assertAlmostEqual(checks.return_error(c, (2., 1.), "shelf", heading=math.pi - .02), .05)
+        self.assertAlmostEqual(c.qa_returns[0]["error_rad"], .03)
+        self.assertEqual(c.qa_returns[0]["limit_rad"], .1)
+        checks.return_error(c, (2., 1.), "lesson", limit=.08)
+        self.assertEqual(c.qa_returns[1]["limit_m"], .08)
+        self.assertNotIn("error_rad", c.qa_returns[1])
+
     def test_wheels_need_three_new_consecutive_stable_samples(self):
         with patch.object(checks.time, "monotonic", side_effect=(10., 11.02, 11.25)):
             probe = checks.InterruptionProbe("outward_change", changing_route=True)
@@ -162,6 +173,18 @@ class ClassroomCheckTests(TestCase):
         pending = checks.campaign_summary(folder, (*suites, "free"))
         self.assertEqual(pending["results"][-1]["status"], "missing")
         self.assertEqual((pending["passed"], pending["planned"]), (1, 4))
+
+    def test_campaign_cannot_claim_paced_voice_when_webots_ran_in_fast_mode(self):
+        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "QA PASSED")):
+            folder = checks.run_campaign(self.root, ("latency",))
+        path = folder / "latency/manifest.json"
+        meta = json.loads(path.read_text(encoding="utf8"))
+        meta["mode"] = "fast"
+        path.write_text(json.dumps(meta), encoding="utf8")
+        report = checks.campaign_summary(folder, ("latency",))
+        self.assertFalse(report["verified"])
+        self.assertEqual(report["passed"], 1)
+        self.assertIn("timing", report["issues"][0])
 
     def test_optimised_python_cannot_disable_webots_checks(self):
         with patch.dict(checks.os.environ, PYTHONOPTIMIZE="1"), self.assertRaisesRegex(SystemExit, "assertions"):

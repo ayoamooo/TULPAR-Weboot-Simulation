@@ -39,6 +39,21 @@ PHRASES = (
 CONDITIONS = (False, True, True, False, False, True)
 
 
+def execution_mode(suite):
+    return "realtime" if suite in {"latency", "panel", "slide", "alternate"} else "fast"
+
+
+def return_error(c, origin, visit, *, limit=.06, heading=None):
+    """Measure against this trip's departure, including after a change of plan."""
+    error = math.dist(origin, c.gps.getValues()[:2])
+    row = dict(visit=visit, error_m=error, limit_m=limit)
+    if heading is not None:
+        angle = abs(math.remainder(c.imu.getRollPitchYaw()[2] - heading, math.tau))
+        row.update(error_rad=angle, limit_rad=.1)
+    c.qa_returns.append(row)
+    return error
+
+
 def tick(c, step):
     # Keep the Webots clock close to wall time during inference. Otherwise a
     # cold vision request can consume the entire simulated return journey.
@@ -178,8 +193,8 @@ def inspect_trip(c, step, say, folder, key, index):
     print("QA report", c.last_utterance, flush=True)
     assert trace == ["go_" + key, "observe", "return_origin"]
     assert room.last_inspection and room.last_inspection.description in c.last_utterance
-    error = math.dist(origin, c.gps.getValues()[:2])
-    angle = abs(math.remainder(c.imu.getRollPitchYaw()[2] - yaw, math.tau))
+    error = return_error(c, origin, key, heading=yaw)
+    angle = c.qa_returns[-1]["error_rad"]
     print("QA return error", error, "metres", math.degrees(angle), "degrees", flush=True)
     assert error < .06 and angle < .1
     room.request = request
@@ -314,7 +329,7 @@ def relative_trip(c, step, path, model, say):
             trace.append(r.current)
         if not (r.current or r.queue or c.action):
             break
-    error = math.dist(origin, c.gps.getValues()[:2])
+    error = return_error(c, origin, "relative")
     print("QA relative executed", trace, "return error", error, c.last_utterance, flush=True)
     assert tuple(trace) == expected and error < .06
     assert not (r.current or r.queue or r.drive.key or r.saved)
@@ -389,7 +404,7 @@ def tour_trip(c, step, path, model, say):
         tick(c, step)
         if not (r.current or r.queue or c.action):
             break
-    error = math.dist(start, c.gps.getValues()[:2])
+    error = return_error(c, start, "flexible")
     print("QA tour", trace, "return error", error, c.last_utterance, flush=True)
     assert sorted(trace[:-1]) == ["go_back", "go_board", "go_screen"]
     assert trace[:-1] != ["go_board", "go_back", "go_screen"]
@@ -490,7 +505,7 @@ def tour_trip(c, step, path, model, say):
         tick(c, step)
         if not (r.current or r.queue or c.action):
             break
-    error = math.dist(start.stand, c.gps.getValues()[:2])
+    error = return_error(c, start.stand, "amended")
     print("QA amended itinerary", trace, "departure error", error, flush=True)
     assert trace == ["go_door", "go_board", "return_origin"] and error < .06
     c.dispatch_spoken_text("stop", keyboard=True)
@@ -675,7 +690,7 @@ def lesson_trip(c, step, *, return_first, spoken=None):
     if return_first:
         assert not r.last_explanation
         until(lambda: bool(r.last_explanation), stationary=True)
-    error = math.dist(origin, c.gps.getValues()[:2])
+    error = return_error(c, origin, "reassigned", limit=.08)
     print("QA trip explanation", r.last_explanation, flush=True)
     assert "gravit" in r.last_explanation.casefold() and "can't physically move" not in r.last_explanation
     print("QA trip position error", error, flush=True)
@@ -785,7 +800,7 @@ def lesson_dialogue(c, step, *, return_first=False):
         print("QA simpler", r.last_explanation, flush=True)
     until(lambda: r.drive.key == "origin")
     until(lambda: not r.drive.key)
-    error = math.dist(origin, c.gps.getValues()[:2])
+    error = return_error(c, origin, "lesson", limit=.08)
     print("QA lesson return error", error, flush=True)
     if return_first:
         assert r.last_explanation == first
@@ -1014,6 +1029,7 @@ def run(Controller, step, folder):
     os.environ["TULPAR_AUTO_DEMO"] = "0"
     with patch("__main__.warm_local_dialogue"), patch.object(Controller, "say"):
         c = Controller()
+    c.qa_returns = []
     try:
         if not __debug__:
             raise RuntimeError("The Webots Python interpreter must enable assertions.")
@@ -1134,6 +1150,9 @@ def run(Controller, step, folder):
             say(6)
             wait(3)
             assert not r.drive.key and not r.queue
+        if c.qa_returns:
+            (folder / "returns.json").write_text(json.dumps(c.qa_returns, indent=2, allow_nan=False),
+                                                 encoding="utf8")
         print("QA PASSED", flush=True)
         c.robot.simulationQuit(0)
     except BaseException:
@@ -1214,7 +1233,7 @@ def main(suite, *, folder=None):
     env = dict(os.environ, QA_MODEL=str(model.resolve()), QA_ROOT=str(root), WEBOTS_HOME=str(home),
                QA_TITLE="Circular orbits" if suite == "alternate" else "Gravitation",
                QA_SUITE="slide" if suite == "alternate" else suite)
-    mode = "realtime" if suite in {"latency", "panel", "slide", "alternate"} else "fast"
+    mode = execution_mode(suite)
     manifest = check_manifest(root, folder, suite, mode, model)
     (folder / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf8")
     cmd = [str(home / "msys64/mingw64/bin/webots.exe"), "--minimize", "--batch",
@@ -1253,6 +1272,9 @@ def campaign_summary(folder, suites):
         digest = hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest()
         if meta["suite"] != name or meta["microphone"] is not False or digest != meta["bundle_sha256"]:
             raise ValueError(f"Invalid {name} manifest")
+        if (meta["mode"] != execution_mode(name) or meta["paced_audio"] != (name == "latency")
+                or meta["panel_order"] != (list(CONDITIONS) if name == "panel" else None)):
+            issues.append(f"{name} has unexpected timing or panel settings")
         row.update(mode=meta["mode"], bundle_sha256=digest)
         settings = {k: meta[k] for k in ("revision", "sources_modified", "vosk", "backend",
                                          "ollama_model", "vision_model")}
