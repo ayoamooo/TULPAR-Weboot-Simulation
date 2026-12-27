@@ -546,6 +546,26 @@ The panel suite also records the condition order. Inspect `checks.log` and
 completion marker. A timeout preserves the partial log and counts as a failure.
 An absent result is incomplete. Keep these runs separate from the D1 lab.
 
+### Review a classroom campaign
+
+Use the actual directory printed by the `all` command. This exporter
+rebuilds the run record from the individual results and checks it against
+the stored summary before producing the offline report.
+
+```powershell
+python -B tools/classroom_report.py .tmp/classroom-<id> outputs/classroom/<id>
+```
+
+Open `TULPAR-classroom.html` and use the run record filter to find
+failures and requests to repeat. The accompanying `TULPAR-classroom.json`
+contains the numerical observations. It excludes spoken prompts, replies,
+camera frames and local folder paths. Each `returns.json` measures horizontal
+distance to the saved departure position. The lesson checks allow 8 cm,
+the itinerary and inspection checks 6 cm. The five inspection returns
+also require heading error below 0.1 rad. Missing checks stay in the
+denominator and failed checks cannot contribute successful measurements.
+
+### Manual check
 
 The classroom tests load the exported world and check routes to all registered
 destinations, interruptions, invalid proposals, sensor faults, map updates and
