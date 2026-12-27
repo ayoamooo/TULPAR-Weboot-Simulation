@@ -14,7 +14,7 @@ from queue import Full
 from core.command_policy import RESUMPTIONS, is_affirmative
 from core.classroom_drive import ClassroomDrive
 from core.classroom_map import Place, read_furniture, relative_positions
-from core.classroom_tour import CANCEL, PROGRESS, SKIP, Tour, best_order, parse_tour, tour_prompt
+from core.classroom_tour import CANCEL, PROGRESS, SKIP, Tour, best_order, parse_tour, tour_edit, tour_prompt
 from core.classroom_spatial import (
     CORRECTION, UNCLEAR, SpatialRequest, infer_anchor, parse_spatial, rank_furniture,
     spatial_candidate, spatial_label,
@@ -884,6 +884,8 @@ class Classroom:
             self.clarify_tail = ()
             self.request(text)
             return
+        if (edit := tour_edit(phrase)) and self.amend_tour(edit, text):
+            return
         revised = revised_request(phrase)
         if revised is not None:
             self.lesson_origin = None
@@ -1175,6 +1177,44 @@ class Classroom:
                 "busy": "I'm still busy with the last request. Please try again in a moment.",
             }.get(reason, "I stopped the task."),
         )
+
+    def amend_tour(self, edit, text):
+        if self.proposed and self.tour_offer:
+            if self.c.robot.getTime() > self.expires:
+                self.cancel()
+                self.c.say("That route has expired. Please give me the stops again.")
+                return True
+            tour, steps = self.tour_offer, self.proposed
+        elif self.tour and (self.current or self.queue):
+            # A visit ends on arrival. Never replay a gesture already started.
+            underway = self.current and self.current.startswith("go_")
+            if not underway and edit[0] == "current":
+                self.c.say("I'm between stops. Which destination should I change?")
+                return True
+            tour = self.tour
+            steps = (self.current, *self.queue) if underway else tuple(self.queue)
+        elif self.saved and self.saved[4] and not (self.proposed or self.current):
+            tour, steps = self.saved[4], self.saved[0].steps
+        else:
+            return False
+        updated = tour.amend(steps, edit)
+        if updated is None:
+            self.cancel(remember=True)
+            self.c.say("I couldn't make that change. Please name one remaining stop and its replacement.")
+            return True
+        self.cancel()
+        steps, tour = updated
+        if not steps:
+            self.c.say("No stops left. I've cancelled the trip.", utterance_type="safety")
+        elif steps == ("return_origin",):
+            if tour.origin:
+                self.accept(Plan(steps, confirm=True), text, tour=tour,
+                            prompt="That leaves only the trip back. Should I return to where I started?")
+            else:
+                self.c.say("No stops left. I've cancelled the trip.")
+        else:
+            self.propose_tour(steps, tour, text)
+        return True
 
     def skip_stop(self):
         # Skip only the current visit and its gestures. Never add new motion.

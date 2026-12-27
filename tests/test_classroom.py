@@ -1283,6 +1283,94 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(self.room.drive.key, "home")
         self.assertIsNone(self.room.tour)
 
+    def test_edit_future_stop_on_the_move_retains_gestures_origin_and_confirmation(self):
+        r, c = self.room, self.c
+        r.handle("Visit the door and wave, then the board and nod, then come back")
+        r.handle("yes")
+        origin = r.tour.origin
+        c.gps.getValues.return_value = (1.0, .05, 0)
+        r.handle("Could you replace the board with the bookshelf please?", semantic=True)
+        self.assertFalse(r.drive.key or r.queue or r.saved)
+        self.assertEqual(r.proposed, ("go_door", "wave", "go_shelf", "nod", "return_origin"))
+        self.assertIn("return to where I started", c.say.call_args.args[0])
+        r.handle("yes")
+        self.assertEqual((r.drive.key, r.queue), ("door", ["wave", "go_shelf", "nod", "return_origin"]))
+        self.assertIs(r.tour.origin, origin)
+        r.handle("skip this stop")
+        self.assertEqual((r.drive.key, r.queue), ("shelf", ["nod", "return_origin"]))
+
+    def test_named_skip_removes_only_its_gestures_and_reindexes_pending_relations(self):
+        r = self.room
+        r.handle("Visit the door, then the board and wave, then the desk closest to the door and nod")
+        r.handle("Skip the board")
+        self.assertEqual(r.proposed, ("go_door", "go_1L", "nod"))
+        self.assertEqual(r.tour_offer.references[0][0], 1)
+        r.handle("yes")
+        self.assertEqual((r.drive.key, r.queue), ("door", ["go_1L", "nod"]))
+
+    def test_paused_edit_cannot_resume_a_replaced_stop(self):
+        r = self.room
+        r.handle("Visit the door and the screen in any order and wave at each stop")
+        r.handle("yes")
+        r.handle("pause")
+        r.handle("Change the door to the board")
+        self.assertTrue(r.tour_offer.flexible)
+        self.assertIn("go_board", r.proposed)
+        self.assertFalse(r.saved or r.drive.key)
+        r.handle("no")
+        r.handle("resume")
+        self.assertFalse(r.drive.key or r.proposed or r.saved)
+
+    def test_invalid_edit_cannot_authorise_an_old_offer_or_delete_a_pronoun_anchor(self):
+        r = self.room
+        for change in ("Replace the door with the piano", "Skip the door", "Remove the bookshelf"):
+            r.handle("Visit the door, then the chair closest to it and wave")
+            self.assertTrue(r.proposed)
+            r.handle(change)
+            r.handle("yes")
+            self.assertFalse(r.drive.key or r.queue or r.proposed)
+
+    def test_edit_during_arrival_does_not_revisit_the_completed_destination(self):
+        r = self.room
+        r.handle("Visit the board and nod then the door and wave then come back")
+        r.handle("yes")
+        r.current = None
+        r.drive.cancel()
+        r.handle("Switch the door for the screen")
+        self.assertEqual(r.proposed, ("nod", "go_screen", "wave", "return_origin"))
+        self.assertIn("nod here", self.c.say.call_args.args[0])
+        r.handle("yes")
+        self.assertEqual(r.current, "nod")
+        self.assertEqual(r.queue, ["go_screen", "wave", "return_origin"])
+
+    def test_removing_the_last_visit_preserves_only_an_existing_return(self):
+        r = self.room
+        r.handle("Visit the door then the bookshelf and come back")
+        r.handle("yes")
+        start = r.tour.origin
+        r.handle("skip this stop")
+        r.handle("Remove the bookshelf from the route")
+        self.assertEqual(r.proposed, ("return_origin",))
+        self.assertFalse(r.drive.key)
+        r.handle("yes")
+        self.assertIs(r.drive.departure, start)
+
+    def test_expired_or_ambiguous_edits_do_not_move_the_robot(self):
+        r, c = self.room, self.c
+        r.handle("Visit the board, then the door and the screen")
+        c.robot.getTime.return_value = r.expires + 1
+        r.handle("Replace the board with the bookshelf")
+        self.assertFalse(r.proposed or r.drive.key)
+        r.handle("Visit the board then the door and then the board")
+        self.assertTrue(r.proposed)
+        r.handle("Replace the board with the bookshelf")
+        r.handle("yes")
+        self.assertFalse(r.proposed or r.drive.key)
+        r.handle("Visit the board then the door in any order")
+        r.handle("Replace the board with the door")
+        r.handle("yes")
+        self.assertFalse(r.proposed or r.drive.key)
+
     def test_tour_binds_the_confirmed_pose_and_keeps_it_after_pause(self):
         r, c = self.room, self.c
         r.handle("Could you visit the bookshelf, wave, then the door and nod, and come back?",

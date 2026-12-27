@@ -21,6 +21,35 @@ class Tour:
     references: tuple[tuple[int, SpatialRequest], ...] = ()
     alternatives: tuple[str, ...] = ()
 
+    def amend(self, steps, edit):
+        """Change exactly one remaining visit, preserving gestures and the departure pose."""
+        source, target = edit
+        visits = [i for i, step in enumerate(steps) if step.startswith("go_")]
+        if not visits or (source == "current" and visits[0] != 0):
+            return None
+        matches = [i for i in visits if steps[i][3:] == source]
+        if source == "current":
+            matches = [0]
+        if len(matches) != 1 or (target and target not in LABELS):
+            return None
+        i = matches[0]
+        end = next((j for j in visits if j > i), len(steps) - int(steps[-1] == "return_origin"))
+        group = ("go_" + target, *steps[i + 1:end]) if target else ()
+        updated = steps[:i] + group + steps[end:]
+        destinations = [s for s in updated if s.startswith("go_")]
+        if target and any(j != i and steps[j] == "go_" + target for j in visits):
+            return None
+        refs = []
+        for index, ref in self.references:
+            if index == i:
+                continue
+            # Removing the antecedent must not silently retarget "nearest to it".
+            if not target and index == end and ref.anchor == "focus":
+                return None
+            refs.append((index if index < i else index + len(group) - (end - i), ref))
+        return updated, replace(self, flexible=self.flexible and len(destinations) > 1,
+                                references=tuple(refs), alternatives=(), deferred=frozenset())
+
     def resolve_descriptions(self):
         """Worker side: infer only the names of missing anchors, never robot actions."""
         resolved = []
@@ -65,6 +94,27 @@ CANCEL = re.compile(r"(?:please )?(?:cancel|abort|forget|drop) (?:this|the|that|
 PROGRESS = re.compile(r"(?:what(?:'s| is) (?:next|left)(?: on (?:the|your) (?:route|list))?|"
                       r"where (?:are you going|will you go) next|which stops (?:are left|remain))")
 CHANGE = re.compile(r"^(?:actually|on second thought|change of plans|scratch that|i meant|i mean|no)(?: and| then)? ")
+
+
+EDIT_VERB = re.compile(r"\b(?:replace|swap|change|switch|skip|remove|drop)\b")
+
+
+def tour_edit(phrase):
+    """Only an explicit, standalone edit may reuse part of an existing itinerary."""
+    body = REQUEST.sub("", CHANGE.sub("", phrase)).removesuffix(" please")
+    if NEGATIVE.search(body) or re.search(r"\b(?:and|then|or|after|before|unless)\b", body):
+        return None
+    if match := re.fullmatch(r"(?:replace|swap|change|switch) (.+?) (?:with|for|to) (.+)", body):
+        source, new = match.groups()
+        target = destination(new)
+        if target not in LABELS:
+            target = "unknown"  # Never turn an unrecognised replacement into a removal.
+    elif match := re.fullmatch(r"(?:skip|remove|drop) (.+?)(?: from (?:the|my) (?:tour|route|trip))?", body):
+        source, target = match[1], None
+    else:
+        return None
+    key = "current" if source in {"this stop", "the current stop"} else destination(source)
+    return (key, target) if key == "current" or key in LABELS else None
 
 
 def split_landmarks(part):
@@ -176,7 +226,11 @@ def stop_groups(steps):
 
 
 def tour_prompt(steps, tour):
-    groups = stop_groups(steps)
+    # Between visits there may still be gestures due at the current location.
+    first = next((i for i, step in enumerate(steps) if step.startswith("go_")), None)
+    if first is None:
+        return "Should I " + describe_steps(steps) + "?"
+    groups = stop_groups(steps[first:])
     gestures = [group[1:] for group in groups]
     common = tour.flexible and all(actions == gestures[0] for actions in gestures)
     visits = []
@@ -185,16 +239,21 @@ def tour_prompt(steps, tour):
         if not common and group[1:]:
             location += " and " + describe_steps(group[1:]) + " there"
         visits.append(location)
+    prompt = "Should I "
+    if first:
+        prompt += describe_steps(steps[:first]) + " here, then "
     if tour.flexible:
-        prompt = "Should I visit " + ", ".join(visits[:-1]) + " and " + visits[-1] + " in any order"
+        prompt += "visit " + ", ".join(visits[:-1]) + " and " + visits[-1] + " in any order"
     else:
-        prompt = "Should I visit " + ", then ".join(visits)
+        prompt += "visit " + ", then ".join(visits)
     if tour.alternatives:
         blocked = " and the ".join(spatial_label(key) for key in tour.alternatives)
         prompt = "I can't reach the " + blocked + ". As an alternative, " + prompt[0].lower() + prompt[1:]
     if common and gestures[0]:
         prompt += ", " + describe_steps(gestures[0]) + " at each stop"
-    return prompt + (" and come back here" if steps[-1] == "return_origin" else "") + "?"
+    if steps[-1] == "return_origin":
+        prompt += " and return to where I started" if tour.origin else " and come back here"
+    return prompt + "?"
 
 
 def best_order(steps, rects, xy, origin, *, avoid=frozenset(), obstacles=()):

@@ -448,6 +448,23 @@ def tour_trip(c, step, path, model, say):
     assert r.drive.key == "door" and r.queue == ["go_shelf", "return_origin"]
     assert r.tour.origin == start and not r.saved
     print("QA unclear interruption and explicit resume", r.drive.key, r.queue, flush=True)
+    edit = synthetic_turn(path, model, "Please replace the bookshelf with the board.")
+    c.transcripts.put(edit)
+    tick(c, step)
+    print("QA mid-trip edit", r.proposed, c.last_utterance, flush=True)
+    assert r.proposed == ("go_door", "go_board", "return_origin")
+    assert not (r.current or r.queue or r.drive.key or r.saved)
+    say(8)
+    trace = []
+    for _ in range(11000):
+        if r.current and (not trace or trace[-1] != r.current):
+            trace.append(r.current)
+        tick(c, step)
+        if not (r.current or r.queue or c.action):
+            break
+    error = math.dist(start.stand, c.gps.getValues()[:2])
+    print("QA amended itinerary", trace, "departure error", error, flush=True)
+    assert trace == ["go_door", "go_board", "return_origin"] and error < .06
     c.dispatch_spoken_text("stop", keyboard=True)
     assert not (r.current or r.queue or r.drive.key or r.saved)
 

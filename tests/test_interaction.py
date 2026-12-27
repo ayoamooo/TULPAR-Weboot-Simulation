@@ -255,7 +255,12 @@ class ControllerInteractionTests(unittest.TestCase):
 
     def test_explicit_change_interrupts_only_an_active_job_and_never_an_echo(self):
         outgoing = "Heading to the red bookshelf."
+        self.assertTrue(addressed_interruption("Skip the board", "Should I visit the door then the board?",
+                                               task_active=True))
+        self.assertFalse(addressed_interruption("Skip the board", "Should I skip the board?",
+                                                task_active=True))
         for text in ("Actually, go to the door and wave instead", "Skip this stop",
+                     "Replace the bookshelf with the screen", "Remove the door from the route",
                      "Change of plans", "Go to the door instead", "Cancel the trip"):
             with self.subTest(text=text):
                 self.assertTrue(addressed_interruption(text, outgoing, task_active=True))
@@ -264,6 +269,19 @@ class ControllerInteractionTests(unittest.TestCase):
         for text in ("Go to the door", "If you go to the door instead", "Yes", "Resume",
                      '"Actually go to the door"', "Actually don't go to the door"):
             self.assertFalse(addressed_interruption(text, outgoing, task_active=True))
+
+    def test_named_edit_can_interrupt_a_pause_announcement(self):
+        c = fake_controller()
+        c.aktobe = True
+        c.last_robot_speech_time = 9.9
+        c.last_utterance = "I've paused. Please repeat your request or say resume."
+        c.robot_speech_suppression_duration_s = 4
+        c.speaker.isSpeaking.return_value = True
+        c.room = MagicMock(current=None, queue=[], proposed=(), waiting_image=False, saved=object())
+        c.room.drive.key = None
+        c.dispatch_spoken_text(controller_module.SpeechTurn("Replace the door with the board"))
+        c.speaker.stop.assert_called_once()
+        c.room.handle.assert_called_once_with("Replace the door with the board", alternative="", semantic=True)
 
     def test_only_a_fresh_addressed_request_can_interrupt(self):
         outgoing = "How many chairs are in this room? I can count them."

@@ -128,6 +128,21 @@ Ask “What's next?” to hear the pending steps. “Skip this stop” drops the
 current visit and its remaining gestures. “Pause” and “Resume” preserve the
 return pose. “Cancel the trip” discards the whole task.
 
+To change a single visit, name the stop while the trip is awaiting
+confirmation, underway or paused. For example, try the following exchange.
+
+1. “Visit the door and wave, then the bookshelf and nod, then come back.”
+2. Say “Yes” and wait until the robot starts moving.
+3. “Please replace the bookshelf with the board.”
+4. Listen to the revised plan and say “Yes”. The robot still waves at the
+   door, nods at the board and returns to the original departure point.
+
+“Skip the bookshelf” removes that visit and its gestures. The robot pauses
+and asks before executing a revised itinerary. The shorter “Skip this stop”
+continues straight to the next authorised visit. A named edit applies to one
+unique remaining stop. If the name occurs twice or the new object is unknown,
+TULPAR asks for clarification. Completed visits stay completed.
+
 If the path changes, the driver first looks for a detour. On a flexible
 trip it can defer a blocked destination and retry it after another arrival.
 If none of the remaining stops is reachable, or a required stop in a fixed
@@ -322,7 +337,7 @@ None of these checks opens the microphone.
 | `python -B tools/voice_gate_checks.py` | Compare onset detection at three speech rates, in quiet and with additive noise |
 | `python -B tools/noise_checks.py` | Count gate activations, repeat requests and delivered transcripts on 40 one-second inputs without speech |
 | `python -B tools/classroom_checks.py latency` | Paced synthetic PCM through recognition and real-time Webots playback, including task changes on the outward and return legs |
-| `python -B tools/classroom_checks.py tour` | Spoken route changes, confirmation, return error, a temporary map obstruction and interruption of a noisy relative-seat request in an isolated controller |
+| `python -B tools/classroom_checks.py tour` | Spoken route changes, temporary map obstruction, noisy relative seats, injected unclear interruption, resume and an audio-driven single-stop replacement with return error |
 | `python -B tools/classroom_checks.py relative` | Synthetic speech and confirmation for a mixed chair and desk trip, then a typed replacement during landmark inference with flexible order and a gesture at each stop |
 | `python -B tools/dialogue_timing.py` | Warm local planning times on 12 fixed texts, without audio or Webots |
 | `python -B tools/classroom_checks.py conversation` | Read a slide, change topic and check six typed questions, including a recap. Reports wall time to dispatch and checks topic words and absence of motion, without grading scientific accuracy. |
