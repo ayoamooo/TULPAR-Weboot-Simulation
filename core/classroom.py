@@ -513,7 +513,9 @@ class Classroom:
             self.describe_position(skill.removeprefix("locate_"))
             return
         if skill == "route_progress":
-            if self.drive.key and self.drive.route:
+            if self.drive.clearance_deadline is not None:
+                c.say("I'm waiting for the path to the " + place_name(self.drive.key) + " to clear.")
+            elif self.drive.key and self.drive.route:
                 points = [tuple(c.gps.getValues()[:2]), *self.drive.route]
                 remaining = sum(math.dist(a, b) for a, b in zip(points, points[1:]))
                 c.say(f"About {remaining:.1f} metres left to the {place_name(self.drive.key)}."
@@ -1413,11 +1415,16 @@ class Classroom:
             result = self.drive.step(c)
             if result == "running":
                 return
-            if (result == "blocked" and self.tour and self.tour.flexible
-                    and self.current.startswith("go_") and self.order_stops(blocked=True)):
-                c.tracks(0, 0)
-                self.advance(ordered=True)
-                return
+            if result in {"blocked", "map_blocked"}:
+                if self.tour and self.current.startswith("go_"):
+                    if self.tour.flexible and self.order_stops(blocked=True):
+                        c.tracks(0, 0)
+                        self.advance(ordered=True)
+                        return
+                    if result == "map_blocked":
+                        self.drive.wait_for_clearance(c)
+                        return
+                result = "blocked"
             if result != "arrived":
                 self.fail(result)
                 return

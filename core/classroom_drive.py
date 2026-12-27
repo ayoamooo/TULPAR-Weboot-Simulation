@@ -29,6 +29,7 @@ class ClassroomDrive:
         self.route.clear()
         self.places.pop("origin", None)
         self.departure = None
+        self.clearance_deadline = None
         self.key = None
 
     def start(self, c, key, *, face_only=False, departure=None, obstacles=()):
@@ -95,12 +96,41 @@ class ClassroomDrive:
         )
         return self.face_only or bool(self.route)
 
-    def reroute(self, c, xy):
+    def reroute(self, c, xy, *, map_change=False):
         self.replans += 1
-        if self.replans > 6 or not self.plan(c, xy):
+        if self.replans > 6:
             return "blocked"
+        if not self.plan(c, xy):
+            return "map_blocked" if map_change else "blocked"
         if self.replans == 1:
             c.say("The path changed. I'm taking another route.")
+        return "running"
+
+    def wait_for_clearance(self, c):
+        """Keep an authorised visit while a piece of mapped furniture is being moved."""
+        c.tracks(0, 0)
+        self.clearance_deadline = c.robot.getTime() + 4.0
+        self.changed_while_waiting = False
+        c.log("classroom_route", "waiting", target_id=self.key)
+        c.say("The path is blocked. I'll wait a moment.")
+
+    def check_clearance(self, c, now, xy, obstacle):
+        c.tracks(0, 0)
+        if now >= self.clearance_deadline:
+            return "blocked"
+        if now - self.checked < .25:
+            return "running"
+        self.checked = now
+        if self.refresh():
+            # Require a second identical map sample before trying to depart.
+            self.changed_while_waiting = True
+        elif self.changed_while_waiting and not obstacle:
+            self.changed_while_waiting = False
+            if self.plan(c, xy):
+                self.clearance_deadline = None
+                c.target = self.places[self.key].face
+                c.log("classroom_route", "reopened", target_id=self.key)
+                c.say("The path is clear. I'll continue.")
         return "running"
 
     def step(self, c):
@@ -118,6 +148,8 @@ class ClassroomDrive:
         if check.status in ("retry", "sensor_fault"):
             c.tracks(0, 0)
             return "running" if check.status == "retry" else "sensor_fault"
+        if self.clearance_deadline is not None:
+            return self.check_clearance(c, now, xy, check.status == "obstacle")
         if now - self.checked >= 0.25:
             self.checked = now
             target = self.rects.get(self.key)
@@ -125,13 +157,13 @@ class ClassroomDrive:
             if self.refresh():
                 # Preserve an unchanged seat's sampled approach when the map is rebuilt.
                 if target != self.rects.get(self.key):
-                    return self.reroute(c, xy)
+                    return self.reroute(c, xy, map_change=True)
                 if self.key.startswith("chair_"):
                     self.places[self.key] = approach
                 if self.route:
                     grid = Grid([*self.rects.values(), *self.extra])
                     if any(not grid.clear(a, b) for a, b in zip([xy, *self.route], self.route)):
-                        return self.reroute(c, xy)
+                        return self.reroute(c, xy, map_change=True)
 
         place = self.places[self.key]
         returning = self.key == "origin"

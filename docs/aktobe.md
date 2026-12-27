@@ -145,8 +145,12 @@ TULPAR asks for clarification. Completed visits stay completed.
 
 If the path changes, the driver first looks for a detour. On a flexible
 trip it can defer a blocked destination and retry it after another arrival.
-If none of the remaining stops is reachable, or a required stop in a fixed
-sequence is blocked, the robot stops. Sensor faults also stop the trip.
+If moving furniture cuts off an active visit and no other authorised leg
+is available, TULPAR brakes and waits up to four simulation seconds.
+Two matching map samples, a fresh route and a clear range reading are
+required to continue. The panel shows **Waiting for clearance**. During
+this interval you can pause, stop or change the trip. A new assignment
+supersedes the wait. A persistent blockage or sensor failure ends the trip.
 If the closest chair is inaccessible, listen for the alternative in the
 confirmation question. TULPAR checks the choices again when you say “yes”.
 A changed selection needs a new confirmation. After departure, each visit

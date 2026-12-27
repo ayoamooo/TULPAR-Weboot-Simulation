@@ -61,6 +61,8 @@ def snapshot(c):
         if room.waiting_image
         else "Thinking"
         if c.dialogue_pending_epoch is not None
+        else "Waiting for clearance"
+        if getattr(drive, "clearance_deadline", None) is not None
         else "Moving"
         if drive.key
         else "Speaking"

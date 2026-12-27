@@ -1475,6 +1475,81 @@ class TaskTests(unittest.TestCase):
         self.assertIn("blocked", c.say.call_args.args[0])
         c.recover.assert_not_called()
 
+    def obstruct_first_visit(self):
+        r, c = self.room, self.c
+        r.handle("Visit the board and nod then the screen and wave then come back")
+        r.handle("yes")
+        seat = r.drive.nodes["chair_3L_1"].getPosition
+        previous = seat.return_value
+        seat.return_value = (*r.drive.places["board"].stand, 0)
+        c.robot.getTime.return_value += .3
+        r.update()
+        self.assertIsNotNone(r.drive.clearance_deadline)
+        self.assertFalse(r.drive.route)
+        c.tracks.assert_called_with(0, 0)
+        r.map_answer("route_progress", "")
+        self.assertIn("waiting", c.say.call_args.args[0])
+        return seat, previous
+
+    def test_fixed_visit_waits_for_stable_map_and_range_before_restarting(self):
+        r, c = self.room, self.c
+        seat, previous = self.obstruct_first_visit()
+        origin = r.tour.origin
+        seat.return_value = previous
+        c.robot.getTime.return_value += .3
+        r.update()
+        self.assertFalse(r.drive.route)
+        c.range_sensor.getValue.return_value = .25
+        c.robot.getTime.return_value += .3
+        r.update()
+        self.assertFalse(r.drive.route)
+        c.tracks.assert_called_with(0, 0)
+        c.range_sensor.getValue.return_value = 1.5
+        c.robot.getTime.return_value += .3
+        r.update()
+        self.assertTrue(r.drive.route)
+        self.assertIsNone(r.drive.clearance_deadline)
+        self.assertEqual(r.tour.origin, origin)
+        self.assertEqual(r.current, "go_board")
+        self.assertEqual(r.queue, ["nod", "go_screen", "wave", "return_origin"])
+        c.recover.assert_not_called()
+
+    def test_edited_trip_cannot_restart_when_old_path_reopens(self):
+        r, c = self.room, self.c
+        seat, previous = self.obstruct_first_visit()
+        r.handle("Replace the board with the door")
+        seat.return_value = previous
+        for _ in range(16):
+            c.robot.getTime.return_value += .3
+            r.update()
+        self.assertFalse(r.drive.key or r.current or r.saved)
+        self.assertIsNone(r.drive.clearance_deadline)
+        self.assertEqual(r.proposed, ("go_door", "nod", "go_screen", "wave", "return_origin"))
+        r.handle("yes")
+        self.assertEqual(r.drive.key, "door")
+
+    def test_blocked_trip_times_out_without_skipping_a_required_visit(self):
+        r, c = self.room, self.c
+        self.obstruct_first_visit()
+        c.robot.getTime.return_value = r.drive.clearance_deadline
+        r.update()
+        c.stop.assert_called_once_with("classroom_blocked", announce=False)
+        self.assertFalse(r.drive.route)
+        c.tracks.assert_called_with(0, 0)
+
+    def test_clearance_wait_cannot_override_a_sensor_failure(self):
+        r, c = self.room, self.c
+        seat, previous = self.obstruct_first_visit()
+        seat.return_value = previous
+        c.range_fault_injected = True
+        for _ in range(10):
+            c.robot.getTime.return_value += .3
+            r.update()
+            if c.stop.called:
+                break
+        c.stop.assert_called_once_with("classroom_sensor_fault", announce=False)
+        self.assertFalse(r.drive.route)
+
     def test_blockage_cannot_loop_or_reorder_a_strict_tour(self):
         for order, count in ((" in any order", 2), ("", 1)):
             r, c = self.room, self.c

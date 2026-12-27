@@ -468,6 +468,44 @@ def tour_trip(c, step, path, model, say):
     c.dispatch_spoken_text("stop", keyboard=True)
     assert not (r.current or r.queue or r.drive.key or r.saved)
 
+    # Test a strict visit using a transient map input, without modifying the room.
+    from core.telemetry import snapshot
+    c.dispatch_spoken_text("Visit the board and nod then the screen and wave then come back", keyboard=True)
+    c.dispatch_spoken_text("yes", keyboard=True)
+    assert r.drive.key == "board"
+    route = ["nod", "go_screen", "wave", "return_origin"]
+    origin = r.tour.origin
+    blocked = read_furniture(r.drive.nodes)
+    blocked["chair_3L_1"] = Rect(*r.drive.places["board"].stand, .25, .22)
+    for attempt in range(2):
+        with patch("core.classroom_drive.read_furniture", return_value=blocked):
+            for _ in range(24):
+                tick(c, step)
+                if r.drive.clearance_deadline is not None:
+                    break
+            assert snapshot(c)["state"] == "Waiting for clearance"
+            assert r.drive.key == "board" and r.queue == route and not r.drive.route
+            for _ in range(20):
+                tick(c, step)
+            stopped = tuple(c.gps.getValues()[:2])
+            for _ in range(24):
+                tick(c, step)
+            assert math.dist(stopped, c.gps.getValues()[:2]) < .01
+            if attempt:
+                c.transcripts.put(change)
+                tick(c, step)
+        for _ in range(32):
+            tick(c, step)
+        assert r.drive.clearance_deadline is None
+        if not attempt:
+            assert r.drive.key == "board" and r.drive.route and r.queue == route and r.tour.origin == origin
+            print("QA resumed fixed order after clearance", r.drive.key, r.queue, flush=True)
+        else:
+            assert not (r.drive.key or r.queue or r.saved or r.current)
+            assert r.proposed == ("go_door", "wave")
+            print("QA replaced while blocked", r.proposed, flush=True)
+    c.dispatch_spoken_text("stop", keyboard=True)
+
 
 def spatial_trip(c, step, path, model, say):
     """Independent ground truth from the supervisor, then a full spoken trip."""
