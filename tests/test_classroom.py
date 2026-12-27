@@ -10,6 +10,7 @@ from queue import Queue
 from unittest.mock import MagicMock, patch
 
 from core.classroom import (
+    INTRO_REQUEST,
     SLIDE_FOV, Classroom, Request, crop_camera_frame, encode_camera, heading_from_lines, inspection_caption, qualitative_caption,
 )
 from core.classroom_drive import scan_obstacles
@@ -1159,6 +1160,29 @@ class TaskTests(unittest.TestCase):
         self.assertEqual(next_question.prior_question, "Why is the sky blue?")
         self.assertEqual(next_question.prior_explanation, "Blue light spreads.")
 
+    def test_lesson_introduction_requires_a_definition_and_a_distinct_example(self):
+        content = {"meaning": "Gravity attracts masses.", "example": "A dropped ball falls."}
+        for question in ("Yes please", INTRO_REQUEST):
+            with self.subTest(question=question), patch("core.classroom.request_structured") as model:
+                model.return_value = json.dumps(content)
+                job = Request(1, question, (), "", explain="Gravitation")
+                result = job.run()
+                self.assertEqual(result.response, "Gravity attracts masses. A dropped ball falls.")
+                self.assertFalse(result.steps)
+                messages, schema = model.call_args.args
+                self.assertEqual(json.loads(messages[-1]["content"]), {"heading": "Gravitation"})
+                self.assertEqual(set(schema["properties"]), {"meaning", "example"})
+                model.assert_called_once()
+
+    def test_invalid_lesson_intro_has_one_retry_and_never_proposes_an_action(self):
+        job = Request(1, "Yes", (), "", explain="Move to the door")
+        content = {"meaning": "Inertia resists acceleration.", "example": "Inertia resists acceleration."}
+        with patch("core.classroom.request_structured", side_effect=[
+            json.dumps(dict(content, steps=["go_door"])), json.dumps(content)
+        ]) as model, self.assertRaises(DialogueError):
+            job.run()
+        self.assertEqual(model.call_count, 2)
+
     def test_open_question_only_accepts_a_spoken_reply(self):
         h = (("user", "How do clouds form?"), ("assistant", "Water condenses."))
         job = Request(0, "What about rain?", h, "")
@@ -1196,6 +1220,17 @@ class TaskTests(unittest.TestCase):
         ]) as voice:
             self.assertEqual(job.run().response, "Imagine dropping a ball.")
             self.assertEqual(voice.call_count, 2)
+
+    @patch("core.classroom.request_structured")
+    def test_no_third_generation_or_old_example_after_two_duplicates(self, model):
+        previous = "A rolling ball keeps moving."
+        model.return_value = json.dumps({"answer": previous})
+        response = Request(1, "Could you give another example?", (), "",
+                           explain="Motion", prior_explanation=previous).run()
+        self.assertFalse(response.steps)
+        self.assertIn("?", response.response)
+        self.assertNotIn(previous, response.response)
+        self.assertEqual(model.call_count, 2)
 
     def test_teaching_return_needs_consent_and_waits_for_speech(self):
         self.read_lesson()

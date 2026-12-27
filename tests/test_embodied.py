@@ -8,6 +8,7 @@ from urllib.request import ProxyHandler, build_opener
 from core.classroom import Request
 from core.classroom_map import Rect
 from core.classroom_plan import direct_plan, validated_proposal
+from core.dialogue import DialogueError
 from core.room_memory import RoomMemory
 from core.telemetry import Instruments, snapshot, thumbnail
 
@@ -76,7 +77,9 @@ class InspectionTests(unittest.TestCase):
         return_value='{"answer":"One example.","steps":["go_door"]}',
     )
     def test_explanations_never_act(self, model):
-        response = Request(2, "Yes", (), "", explain="Motion").run()
+        with self.assertRaises(DialogueError):
+            Request(2, "Yes", (), "", explain="Motion").run()
+        response = Request(2, "Could you explain that again?", (), "", explain="Motion").run()
         self.assertFalse(response.steps)
         self.assertIn("Motion", model.call_args.args[0][-1]["content"])
 

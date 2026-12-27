@@ -272,6 +272,12 @@ checks that the abandoned question stays out of subsequent context.
 Question-to-dispatch durations in that check use typed input. For synthetic
 speech onset measurements use the separate `latency` check.
 
+After the operator accepts an explanation of the slide, the local tutor
+produces a definition and an example in one request. The controller checks
+both fields and rejects unexpected actions. A follow-up that asks for a
+different example can trigger one retry if the answer repeats verbatim or
+reverses a comparison. These checks cannot establish factual accuracy.
+
 ### Follow-up explanations
 
 Try “I'm struggling with today's lecture. Could you help me?” Confirm the
