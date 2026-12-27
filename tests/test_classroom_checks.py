@@ -10,6 +10,46 @@ from unittest.mock import patch
 from tools import classroom_checks as checks
 
 
+class InterruptionProbeTests(TestCase):
+    def test_wheels_need_three_new_consecutive_stable_samples(self):
+        with patch.object(checks.time, "monotonic", side_effect=(10., 11.02, 11.25)):
+            probe = checks.InterruptionProbe("outward_change", changing_route=True)
+            probe.braking(1., .7)
+            self.assertFalse(probe.brake)
+            probe.recognised = 11.
+            probe.last_voiced = 10.4
+            probe.braking(2., 1.2)
+            probe.braking(2.01, 0.)
+            probe.sample(2., 0.)
+            probe.sample(2.032, 0.)
+            probe.sample(2.032, 0.)
+            probe.sample(2.064, .02)
+            self.assertNotIn("brake_to_still_sim_s", probe.row)
+            probe.sample(2.096, .06)
+            probe.sample(2.128, .01)
+            probe.sample(2.160, 0.)
+            self.assertNotIn("brake_to_still_sim_s", probe.row)
+            probe.sample(2.192, .05)
+            probe.sample(2.224, .02)
+            self.assertEqual(probe.row["recognition_to_brake_s"], .02)
+            self.assertEqual(probe.row["voice_to_brake_s"], .62)
+            self.assertEqual(probe.row["voice_to_still_s"], .85)
+            self.assertEqual(probe.row["speed_at_brake_rad_s"], 1.2)
+            self.assertEqual(probe.row["brake_to_still_sim_s"], .192)
+            self.assertEqual(probe.row["recognition_to_still_s"], .25)
+
+    def test_address_cue_is_distinct_from_later_full_transcript(self):
+        with patch.object(checks.time, "monotonic", side_effect=(10., 11.04)):
+            probe = checks.InterruptionProbe("count_overlap")
+            probe.cue = 11.
+            probe.interrupted("quiet_for_address")
+            probe.interrupted("interrupted")
+            probe.recognised = 12.
+            probe.braking(1., 0.)
+            self.assertEqual(probe.row, dict(case="count_overlap", hush_event="quiet_for_address",
+                                             input_to_hush_s=1.04, cue_to_hush_s=.04))
+
+
 class ClassroomCheckTests(TestCase):
     def setUp(self):
         scratch = TemporaryDirectory()

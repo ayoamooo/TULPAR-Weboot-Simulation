@@ -794,7 +794,49 @@ def lesson_dialogue(c, step, *, return_first=False):
     assert error < .08 and not r.queue and r.lesson_origin is None
 
 
-def voice_latency(c, step, path, model):
+class InterruptionProbe:
+    """Keep only numeric observations for one synthetic turn, never its audio or text."""
+
+    def __init__(self, case, *, changing_route=False):
+        self.row = {"case": case}
+        self.changing_route = changing_route
+        self.started = time.monotonic()
+        self.cue = self.recognised = self.last_voiced = self.brake = None
+        self.stable = 0
+
+    def interrupted(self, event):
+        if "hush_event" in self.row:
+            return
+        now = time.monotonic()
+        self.row.update(hush_event=event, input_to_hush_s=round(now - self.started, 4))
+        if event == "quiet_for_address" and self.cue is not None:
+            self.row["cue_to_hush_s"] = round(now - self.cue, 4)
+
+    def braking(self, now, speed):
+        if not self.changing_route or self.recognised is None or self.brake is not None:
+            return
+        self.brake = self.last_sample = now
+        wall = time.monotonic()
+        self.row.update(recognition_to_brake_s=round(wall - self.recognised, 4),
+                        speed_at_brake_rad_s=round(speed, 4))
+        if self.last_voiced is not None:
+            self.row["voice_to_brake_s"] = round(wall - self.last_voiced, 4)
+
+    def sample(self, now, speed):
+        if self.brake is None or now <= self.last_sample or "brake_to_still_sim_s" in self.row:
+            return
+        # Wheel speed is sampled before voice dispatch. Count only newer ticks.
+        self.last_sample = now
+        self.stable = self.stable + 1 if math.isfinite(speed) and abs(speed) <= .05 else 0
+        if self.stable >= 3:
+            wall = time.monotonic()
+            self.row.update(brake_to_still_sim_s=round(now - self.brake, 4),
+                            recognition_to_still_s=round(wall - self.recognised, 4))
+            if self.last_voiced is not None:
+                self.row["voice_to_still_s"] = round(wall - self.last_voiced, 4)
+
+
+def voice_latency(c, step, path, model, folder):
     """Pace synthetic PCM through the interactive recogniser and measure Webots playback."""
     from threading import Thread
     from core.classroom_plan import room_count_query
@@ -812,28 +854,46 @@ def voice_latency(c, step, path, model):
     redirect = "Actually, go to the bookshelf instead."
     voice, clips = synthesise([*(q for q, _ in turns), replacement, redirect, "Yes"])
     print("QA synthetic voice", voice, flush=True)
-    results, interrupted = [], []
-    log = c.log
+    results, observations = [], []
+    probe = None
+    log, tracks = c.log, c.tracks
+
+    def observe_tracks(left, right):
+        tracks(left, right)
+        if probe and left == right == 0 and not c.room.drive.key:
+            probe.braking(c.robot.getTime(), c.current_wheel_speed)
 
     def record(command, outcome, **fields):
         if command == "spoken_text" and outcome == "ignored_during_robot_speech":
             print("QA echo guard ignored the turn", flush=True)
         if command == "voice_latency":
             results.append(fields)
-        if command == "voice_output" and outcome == "interrupted":
-            interrupted.append(time.monotonic())
+            if probe is not None and "anchor" not in probe.row:
+                probe.row.update(fields)
+        if probe and command == "voice_output" and outcome in {"quiet_for_address", "interrupted"}:
+            probe.interrupted(outcome)
         log(command, outcome, **fields)
 
-    c.log = record
+    c.log, c.tracks = record, observe_tracks
+
+    def address(cue):
+        if probe is not None:
+            probe.cue = cue.captured_at
+        c.transcripts.put(cue)
+
     def transmit(timing):
         from core.free_speech import SpeechTurn
+        if probe is not None and probe.recognised is None:
+            probe.recognised = timing.recognised_at
+            if timing.endpoint_at is not None:
+                probe.last_voiced = timing.last_voiced_at
         value = timing.transcript
         print("QA decoded (synthetic)", value.text if isinstance(value, SpeechTurn) else value, flush=True)
         c.transcripts.put(timing)
 
     mic = VoskMicrophone(path, transmit, print, stop_assist=True,
                          free_speech_root=Path(os.environ["QA_ROOT"]), time_responses=True,
-                         read_only_query=room_count_query, on_address=c.transcripts.put)
+                         read_only_query=room_count_query, on_address=address)
     mic.prepare_decoder(model)
     assert mic.second_pass
     mic.second_pass.start()
@@ -842,6 +902,8 @@ def voice_latency(c, step, path, model):
         deadline = time.monotonic() + seconds
         while not predicate() and time.monotonic() < deadline:
             tick(c, step)
+            if probe is not None:
+                probe.sample(c.robot.getTime(), c.current_wheel_speed)
         return bool(predicate())
 
     def feed(clip):
@@ -851,34 +913,49 @@ def voice_latency(c, step, path, model):
             time.sleep(max(0, deadline - time.monotonic()))
             mic.feed_frame(frame)
 
+    def begin(case, prompt, *, changing_route=False):
+        nonlocal probe
+        probe = InterruptionProbe(case, changing_route=changing_route)
+        observations.append(probe.row)
+        worker = Thread(target=feed, args=(clips[prompt],), daemon=True)
+        worker.start()
+        return worker
+
+    def finish_change():
+        nonlocal probe
+        assert until(lambda: "brake_to_still_sim_s" in probe.row, 2), "Wheels did not settle"
+        assert not c.room.drive.key and c.room.proposed, "Changed route moved before approval"
+        print("QA interruption", probe.row, flush=True)
+        probe = None
+
     try:
         assert until(lambda: mic.second_pass.ready, 60), "Whisper startup"
         for i, (q, overlapping) in enumerate(turns):
             if i:
-                until(lambda: c.robot.getTime() - c.last_robot_speech_time >
-                      c.robot_speech_suppression_duration_s + .4, 25)
+                assert until(lambda: c.robot.getTime() - c.last_robot_speech_time >
+                             c.robot_speech_suppression_duration_s + .4, 25), "Speech guard did not clear"
             if overlapping:
                 c.say("The Earth rotates once a day, moving different parts of its surface into "
                       "sunlight and into darkness. As the planet rotates, the Sun appears to "
                       "rise in the east and set in the west. This explains the cycle of day and night.")
                 assert until(lambda: c.last_speaker_playback_state, 4), "Prior speech did not begin"
             start_count = len(results)
-            worker = Thread(target=feed, args=(clips[q],), daemon=True)
-            worker.start()
+            worker = begin(("gravity", "count", "count_overlap", "stop_overlap")[i], q)
             received = until(lambda: len(results) > start_count, 65)
             worker.join(timeout=2)
             print("QA latency", i, "overlap" if overlapping else "quiet",
                   results[-1] if received else "missed", c.last_utterance, flush=True)
-            assert received
+            assert received and not worker.is_alive() and "anchor" in probe.row
             if i == 0:
                 assert "gravity" in c.last_utterance.casefold()
             if i in (1, 2):
                 assert "16 chairs" in c.last_utterance
                 assert results[-1]["turn_to_dispatch_s"] < .5
             if i == 2:
-                assert interrupted
+                assert "hush_event" in probe.row
             if i == 3:
                 assert c.last_utterance == "Stopped."
+            probe = None
 
         assert until(lambda: c.robot.getTime() - c.last_robot_speech_time >
                      c.robot_speech_suppression_duration_s + .4, 10)
@@ -887,8 +964,7 @@ def voice_latency(c, step, path, model):
         assert c.room.queue == ["go_board", "wave", "return_origin"]
         assert c.room.drive.key == "shelf"
         start_count = len(results)
-        worker = Thread(target=feed, args=(clips[replacement],), daemon=True)
-        worker.start()
+        worker = begin("outward_change", replacement, changing_route=True)
         assert until(lambda: bool(c.room.proposed), 40), "No replacement proposal"
         worker.join(timeout=2)
         print("QA replacement", c.room.proposed, c.room.drive.key, flush=True)
@@ -896,6 +972,7 @@ def voice_latency(c, step, path, model):
         assert not (c.room.queue or c.room.current or c.room.tour)
         assert until(lambda: len(results) > start_count, 5), "Replacement prompt did not play"
         print("QA replacement prompt timing", results[-1], flush=True)
+        finish_change()
         assert until(lambda: c.robot.getTime() - c.last_robot_speech_time >
                      c.robot_speech_suppression_duration_s + .4, 10)
         worker = Thread(target=feed, args=(clips["Yes"],), daemon=True)
@@ -911,18 +988,21 @@ def voice_latency(c, step, path, model):
         c.dispatch_spoken_text("Yes", keyboard=True)
         assert until(lambda: c.room.drive.key == "origin", 55), "Return never began"
         start_count = len(results)
-        worker = Thread(target=feed, args=(clips[redirect],), daemon=True)
-        worker.start()
+        worker = begin("return_change", redirect, changing_route=True)
         assert until(lambda: bool(c.room.proposed), 15), "No transition out of the return leg"
         worker.join(timeout=2)
         assert c.room.proposed == ("go_shelf",) and not (c.room.queue or c.room.drive.key or c.room.saved)
         assert until(lambda: len(results) > start_count, 5), "Missing redirect speech"
         print("QA changed on return", c.room.proposed, results[-1], flush=True)
+        finish_change()
         c.dispatch_spoken_text("No", keyboard=True)
         c.dispatch_spoken_text("Resume", keyboard=True)
         assert not (c.room.current or c.room.drive.key or c.room.proposed or c.room.saved)
     finally:
         mic.stop()
+        c.log, c.tracks = log, tracks
+        (folder / "latency.json").write_text(json.dumps(observations, indent=2, allow_nan=False),
+                                             encoding="utf8")
 
 
 def run(Controller, step, folder):
@@ -970,7 +1050,7 @@ def run(Controller, step, folder):
 
         wait(24)
         if os.environ["QA_SUITE"] == "latency":
-            voice_latency(c, step, path, model)
+            voice_latency(c, step, path, model, folder)
         elif os.environ["QA_SUITE"] == "relative":
             relative_trip(c, step, path, model, say)
         elif os.environ["QA_SUITE"] == "tour":
