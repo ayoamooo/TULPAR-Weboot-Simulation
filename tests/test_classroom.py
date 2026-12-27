@@ -275,6 +275,149 @@ class TaskTests(unittest.TestCase):
         c.robot.getDevice.return_value.getRangeImage.return_value = [math.inf] * 181
         self.room = Classroom(c)
 
+    def test_relative_positions_compare_with_landmark_not_robot_or_parking_point(self):
+        r, c = self.room, self.c
+        r.handle("Which seat is closest to the door?", semantic=True)
+        self.assertEqual(r.mentioned, "chair_1L_1")
+        self.assertIn("2.0 metres from the door", c.say.call_args.args[0])
+        self.assertIn("2.4 metres from me", c.say.call_args.args[0])
+        r.handle("How about the one nearest to the blackboard?")
+        self.assertEqual(r.mentioned, "chair_1R_2")
+        r.handle("Which student desk is farthest from the teacher's desk?")
+        self.assertEqual(r.mentioned, "4R")
+        r.handle("Which chair is closest to it?")
+        self.assertEqual(r.mentioned, "chair_4R_2")
+        self.assertFalse(r.drive.key or r.proposed or r.current)
+        self.assertTrue(c.dialogue_requests.empty())
+        r.handle("Face it", semantic=True)
+        self.assertEqual(r.drive.key, "chair_4R_2")
+        self.assertTrue(r.drive.face_only)
+
+    def test_relative_seat_requires_consent_to_a_reachable_alternative(self):
+        r, c = self.room, self.c
+        r.handle("Take me to the chair nearest to the door and nod", semantic=True)
+        self.assertIn("can't reach", c.say.call_args.args[0])
+        self.assertIn("instead", c.say.call_args.args[0])
+        self.assertEqual(r.proposed, ("go_chair_1L_2", "nod"))
+        self.assertFalse(r.drive.key or r.queue)
+        r.handle("No")
+        r.handle("Yes")
+        self.assertFalse(r.proposed or r.drive.key or r.queue)
+
+    def test_recheck_ranking_before_confirmation_and_track_id_after(self):
+        r, c = self.room, self.c
+        r.handle("Please turn towards the seat closest to the bookshelf.")
+        self.assertEqual(r.proposed, ("face_chair_4L_1",))
+        r.drive.nodes["chair_2R_1"].getPosition.return_value = (-4.0, -2.0, 0)
+        r.handle("yes")
+        self.assertIn("changed", c.say.call_args.args[0])
+        self.assertEqual(r.proposed, ("face_chair_2R_1",))
+        self.assertFalse(r.drive.key)
+        r.handle("yes")
+        self.assertTrue(r.drive.face_only)
+        self.assertEqual(r.drive.key, "chair_2R_1")
+
+    def test_relative_selection_cannot_silently_drop_constraints(self):
+        r = self.room
+        for phrase in (
+            "Go to the seat closest to the door or the screen",
+            "Go to the seat closest to the door and then drive home",
+            "Do not move to the closest student desk to the board",
+            "If I asked you to go to the nearest chair to the bookshelf would you?",
+            "Go to the closest empty seat to the board",
+            "Go to the chair closest to the piano",
+            "Go to the chair closest to the desk",
+            "Go to the chair closest to where students sit",
+            "Go to the one nearest to the window",
+            "Go to the chair closest to the door and don't wave",
+        ):
+            with self.subTest(phrase=phrase):
+                r.handle(phrase, semantic=True)
+                self.assertFalse(r.proposed or r.current or r.drive.key or r.queue)
+                self.assertTrue(self.c.dialogue_requests.empty())
+
+    def test_relative_replacement_drops_withdrawn_task_and_keeps_tail(self):
+        r = self.room
+        r.handle("Go to the screen")
+        r.handle("Forget the screen. Park by the closest chair to the bookshelf and wave.")
+        self.assertFalse(r.drive.key or r.saved)
+        self.assertEqual(r.proposed, ("go_chair_4L_1", "wave"))
+        r.handle("yes")
+        self.assertEqual(r.drive.key, "chair_4L_1")
+        self.assertEqual(r.queue, ["wave"])
+        r.handle("Which desk is closest to the presentation screen?")
+        self.assertIn("One match", self.c.say.call_args.args[0])
+        self.assertEqual(r.drive.key, "chair_4L_1")
+        self.assertEqual(r.queue, ["wave"])
+
+    def test_indirect_landmark_uses_live_geometry_and_validated_model_output(self):
+        r, c = self.room, self.c
+        phrase = "Face the chair closest to where the books are kept"
+        for raw in ("garbage", '{"noun":"chair_2L_1"}', '{"noun":"bookshelf","steps":["go_home"]}',
+                    '{"noun":"unknown"}', '{"noun":[]}', '{"noun":"door"}', '{"noun":"sink"}'):
+            r.handle(phrase, semantic=True)
+            job = c.dialogue_requests.get_nowait()
+            with patch("core.classroom_spatial.request_structured", return_value=raw):
+                r.receive(job, job.run())
+            self.assertFalse(r.drive.key or r.proposed)
+        r.handle(phrase, semantic=True)
+        job = c.dialogue_requests.get_nowait()
+        with patch("core.classroom_spatial.request_structured", return_value='{"noun":"bookshelf"}'):
+            result = job.run()
+        c.dialogue_epoch += 1
+        r.receive(job, result)
+        self.assertFalse(r.proposed)
+        r.handle(phrase, semantic=True)
+        job = c.dialogue_requests.get_nowait()
+        r.drive.nodes["shelf"].getPosition.return_value = (0.1, 3.1, 0)
+        r.receive(job, result)
+        self.assertEqual(r.proposed, ("face_chair_1R_2",))
+        self.assertFalse(r.drive.key)
+
+    def test_elliptical_correction_preserves_verb_and_requires_fresh_confirmation(self):
+        r = self.room
+        r.handle("Go to the student desk closest to the door")
+        self.assertEqual(r.proposed, ("go_1L",))
+        r.handle("Actually the one nearest the blackboard")
+        self.assertEqual(r.proposed, ("go_1R",))
+        self.assertFalse(r.drive.key)
+        r.handle("yes")
+        self.assertEqual(r.drive.key, "1R")
+        r.handle("Actually the one nearest the door instead")
+        self.assertFalse(r.drive.key or r.saved)
+        self.assertEqual(r.proposed, ("go_1L",))
+        r.handle("Actually which seat is nearest the door?")
+        self.assertEqual(r.mentioned, "chair_1L_1")
+        self.assertFalse(r.proposed or r.drive.key)
+
+    def test_generic_desk_inference_does_not_assume_a_lecturer(self):
+        r, c = self.room, self.c
+        with patch("core.classroom_spatial.request_structured", return_value='{"noun":"desk"}'):
+            r.handle("Face the seat closest to where people take notes")
+            job = c.dialogue_requests.get_nowait()
+            r.receive(job, job.run())
+            self.assertFalse(r.drive.key or r.proposed)
+            r.handle("Face the seat closest to where the lecturer takes notes")
+            job = c.dialogue_requests.get_nowait()
+            r.receive(job, job.run())
+            self.assertEqual(r.proposed, ("face_chair_1L_1",))
+
+    def test_relative_mode_expiry_and_invalid_map(self):
+        r, c = self.room, self.c
+        phrase = "Approach the chair nearest to the red bookshelf"
+        c.mode = "tabletop"
+        r.handle(phrase)
+        self.assertFalse(r.proposed or r.drive.key)
+        c.mode = "floor"
+        r.handle(phrase)
+        c.robot.getTime.return_value = 25
+        r.handle("yes")
+        self.assertFalse(r.proposed or r.drive.key)
+        r.handle(phrase)
+        r.drive.nodes["chair_3L_1"].getPosition.return_value = (math.nan, 1, 0)
+        r.handle("yes")
+        self.assertFalse(r.proposed or r.drive.key)
+
     def test_dialogue_window_is_bounded_and_recall_does_not_reenter_history(self):
         r, c = self.room, self.c
         for i in range(14):

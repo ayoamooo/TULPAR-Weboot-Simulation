@@ -35,7 +35,7 @@ CONDITIONS = (False, True, True, False, False, True)
 def tick(c, step):
     # Keep the Webots clock close to wall time during inference. Otherwise a
     # cold vision request can consume the entire simulated return journey.
-    paced = {"memory", "lesson", "lesson_reverse", "roundtrip", "board", "desk", "trip", "trip_reverse", "trip_voice", "conversation"}
+    paced = {"memory", "lesson", "lesson_reverse", "roundtrip", "board", "desk", "trip", "trip_reverse", "trip_voice", "conversation", "spatial"}
     if os.environ["QA_SUITE"] in paced and c.dialogue_pending_epoch is not None:
         time.sleep(step / 1000)
     if c.robot.step(step) == -1:
@@ -250,6 +250,71 @@ def free_speech(c, step, path, model, say):
     assert r.proposed == ("face_screen",)
     c.dispatch_spoken_text("No", keyboard=True)
     assert not (r.proposed or r.drive.key or r.queue or r.current)
+
+
+def spatial_trip(c, step, path, model, say):
+    """Independent ground truth from the supervisor, then a full spoken trip."""
+    r = c.room
+    seats = {k: v.getPosition()[:2] for k, v in r.drive.nodes.items() if k.startswith("chair_")}
+    shelf = r.drive.nodes["shelf"].getPosition()[:2]
+    expected = min(seats, key=lambda k: math.dist(seats[k], shelf))
+    origin = tuple(c.gps.getValues()[:2])
+    prompt = "Could you go to the chair closest to where the books are kept and wave?"
+    c.transcripts.put(synthetic_turn(path, model, prompt))
+    for _ in range(4000):
+        tick(c, step)
+        assert not r.drive.key and not r.current
+        if c.dialogue_pending_epoch is None:
+            break
+    print("QA grounded", expected, r.proposed, c.last_utterance, flush=True)
+    assert r.proposed == ("go_" + expected, "wave") and r.spatial_offer[0].anchor == "shelf"
+    say(8)
+    assert math.dist(origin, c.gps.getValues()[:2]) < .04
+    trace = []
+    for _ in range(8000):
+        tick(c, step)
+        if r.current and (not trace or trace[-1] != r.current):
+            trace.append(r.current)
+        if not r.current and not r.queue and not c.action:
+            break
+    gap = math.dist(c.gps.getValues()[:2], seats[expected])
+    print("QA arrival", trace, r.last_place, "seat distance", gap, flush=True)
+    assert trace == ["go_" + expected, "wave"] and r.last_place == expected and .8 < gap < 1.3
+    c.dispatch_spoken_text("Which student desk is farthest from the teacher's desk?", keyboard=True)
+    desk = r.drive.nodes["desk"].getPosition()[:2]
+    target = max((k for k in r.drive.nodes if k[0].isdigit()),
+                 key=lambda k: math.dist(desk, r.drive.nodes[k].getPosition()[:2]))
+    print("QA read-only", target, c.last_utterance, flush=True)
+    assert r.mentioned == target and not (r.proposed or r.drive.key)
+    c.dispatch_spoken_text("Face the one nearest to the door.", keyboard=True)
+    assert r.proposed == ("face_1L",) and not r.drive.key
+    c.dispatch_spoken_text("No", keyboard=True)
+    assert not (r.proposed or r.drive.key or r.current)
+    c.dispatch_spoken_text("Go to the desk nearest to the door", keyboard=True)
+    assert r.proposed == ("go_1L",)
+    c.dispatch_spoken_text("Yes", keyboard=True)
+    for _ in range(45):
+        tick(c, step)
+    assert r.drive.key == "1L"
+    c.dispatch_spoken_text("Actually, the one closest to the board instead", keyboard=True)
+    print("QA switch", r.proposed, c.last_utterance, flush=True)
+    assert r.proposed == ("go_1R",) and not (r.drive.key or r.saved)
+    c.dispatch_spoken_text("Yes", keyboard=True)
+    for _ in range(6000):
+        tick(c, step)
+        assert r.drive.key != "1L"
+        if not r.drive.key:
+            break
+    print("QA switched arrival", r.last_place, c.last_utterance, flush=True)
+    assert r.last_place == "1R" and not (r.drive.key or r.queue or r.current)
+    c.dispatch_spoken_text("Go to the seat closest to where you wash your hands", keyboard=True)
+    for _ in range(2000):
+        tick(c, step)
+        assert not (r.proposed or r.drive.key or r.current)
+        if c.dialogue_pending_epoch is None:
+            break
+    print("QA absent landmark", c.last_utterance, flush=True)
+    assert c.dialogue_pending_epoch is None and "landmark" in c.last_utterance
 
 
 def lesson_trip(c, step, *, return_first, spoken=None):
@@ -529,7 +594,7 @@ def run(Controller, step, folder):
         model = Model(str(path))
         turns = []
         if os.environ["QA_SUITE"] not in {"latency", "trip", "trip_reverse", "conversation"}:
-            prompts = (PHRASES[8],) if os.environ["QA_SUITE"] == "trip_voice" else PHRASES
+            prompts = (PHRASES[8],) if os.environ["QA_SUITE"] in {"trip_voice", "spatial"} else PHRASES
             voice, clips = synthesise(prompts)
             turns = [decode("stop_assist", model, path, clips[q]) if q in clips else [] for q in PHRASES]
             print("QA synthetic voice", voice, turns, flush=True)
@@ -557,6 +622,8 @@ def run(Controller, step, folder):
         wait(24)
         if os.environ["QA_SUITE"] == "latency":
             voice_latency(c, step, path, model)
+        elif os.environ["QA_SUITE"] == "spatial":
+            spatial_trip(c, step, path, model, say)
         elif os.environ["QA_SUITE"] == "trip_voice":
             prompt = "Forget about the bookshelf, read the slide and explain it after you come back."
             lesson_trip(c, step, return_first=True, spoken=(synthetic_turn(path, model, prompt), say))
@@ -664,6 +731,7 @@ def check_manifest(root, folder, suite, mode, model):
         "worlds/tulpar_aktobe.wbt", "controllers/tulpar_controller/tulpar_controller.py",
         "controllers/tulpar_controller/classroom_checks.py", "core/microphone.py",
         "core/classroom.py", "core/classroom_plan.py", "core/free_speech.py",
+        "core/classroom_spatial.py", "core/classroom_map.py", "core/classroom_drive.py",
     )}
     return {
         "suite": suite, "mode": mode, "revision": revision, "sources_modified": changed,
@@ -727,5 +795,5 @@ def main(suite):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("suite", choices=("latency", "conversation", "trip_voice", "trip", "trip_reverse", "lesson", "lesson_reverse", "free", "panel", "seat", "slide", "alternate", "roundtrip", "memory", "board", "desk"))
+    parser.add_argument("suite", choices=("latency", "spatial", "conversation", "trip_voice", "trip", "trip_reverse", "lesson", "lesson_reverse", "free", "panel", "seat", "slide", "alternate", "roundtrip", "memory", "board", "desk"))
     main(parser.parse_args().suite)

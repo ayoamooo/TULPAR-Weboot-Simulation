@@ -85,6 +85,27 @@ For a combined task, try “Go to the chair that just moved and explain what
 today's lecture is about”. The proposed trip to the screen requires a yes.
 The explanation uses only the recognised heading.
 
+### Choosing furniture relative to a landmark
+
+Ask “Which seat is closest to the door?” or “Which student desk is farthest
+from the teacher's desk?” TULPAR reports the straight-line distance to the
+landmark and to itself. It compares the current centres of registered furniture
+with the selected map point. The door and windows each have one reference
+point. If distances tie, the nearer item to TULPAR takes priority, followed by
+the stable scene ID. Seat names refer to their original desk and aisle side
+even when the seat has moved.
+
+Try “Go to the chair closest to where the books are kept and wave.” The local
+language model names the landmark when it is described by function. The map
+selects the seat and checks the path. Listen to the proposed destination before
+saying “yes”. A wrong interpretation can be declined with “no”. For a blocked
+seat the robot can offer a reachable alternative. If the selected item changes
+before confirmation, the robot asks again. Once driving, it follows the
+confirmed item. During a trip to a desk, say “Actually, the one nearest the
+board instead” to stop and confirm a different desk.
+
+### Instruments
+
 Press **J** inside Webots to open the instruments in the default browser.
 Drag the map to rotate it, select **Plan** for a top view and toggle **Lidar**
 to separate registered geometry from current range samples. The orange line marks
@@ -261,6 +282,7 @@ None of these checks opens the microphone.
 | `python -B tools/classroom_checks.py trip` | Replace an active route, read the slide, return and explain |
 | `python -B tools/classroom_checks.py trip_reverse` | Replace an active route, explain at the screen and then return |
 | `python -B tools/classroom_checks.py trip_voice` | In-memory synthetic speech through local recognition during a route announcement, with a spoken confirmation and camera check |
+| `python -B tools/classroom_checks.py spatial` | Synthetic speech and confirmation for a relative seat request, arrival and gesture, then typed distance, route replacement and missing landmark checks |
 | `python -B tools/classroom_checks.py free` | Isolated Webots controller, synthetic trip, confirmation, gesture and typed follow-up |
 
 In single warm runs on the development laptop with Qwen3 4B, the median

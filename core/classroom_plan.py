@@ -101,9 +101,11 @@ ALIASES = {
         "lecture screen",
         "interactive screen",
         "projector",
+        "slide projector",
+        "projection screen",
         "slides",
     ),
-    "board": ("board", "whiteboard", "white board", "blackboard", "teaching board"),
+    "board": ("board", "whiteboard", "white board", "blackboard", "chalkboard", "teaching board"),
     "desk": (
         "desk",
         "lectern",
@@ -111,6 +113,8 @@ ALIASES = {
         "teachers desk",
         "teacher desk",
         "professor's desk",
+        "lecturer's desk",
+        "instructor's desk",
     ),
     "shelf": (
         "shelf",

@@ -20,7 +20,8 @@ class ClassroomCheckTests(TestCase):
         self.folder = self.root / ".tmp/check-panel-abcdef0"
         for name in ("controllers/tulpar_controller/tulpar_controller.py", "worlds/tulpar_aktobe.wbt",
                      "tools/classroom_checks.py", "core/microphone.py", "core/classroom.py",
-                     "core/classroom_plan.py", "core/free_speech.py"):
+                     "core/classroom_plan.py", "core/free_speech.py", "core/classroom_spatial.py",
+                     "core/classroom_map.py", "core/classroom_drive.py"):
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text('if __name__ == "__main__": pass', encoding="utf8")
@@ -48,6 +49,8 @@ class ClassroomCheckTests(TestCase):
             self.assertNotIn(self.root.name, raw)
             self.assertEqual(manifest["panel_order"], list(checks.CONDITIONS))
             self.assertFalse(manifest["microphone"])
+            for name in ("classroom_spatial", "classroom_map", "classroom_drive"):
+                self.assertEqual(len(manifest["source_sha256"][f"core/{name}.py"]), 64)
             self.assertEqual(manifest["mode"], "realtime")
             self.assertEqual(len(manifest["source_sha256"]["worlds/tulpar_aktobe.wbt"]), 64)
             return subprocess.CompletedProcess(args, 0, "QA PASSED\n")

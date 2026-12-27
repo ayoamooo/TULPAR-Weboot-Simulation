@@ -7,13 +7,17 @@ import struct
 import subprocess
 import zlib
 from base64 import b64encode
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from queue import Full
 
 from core.command_policy import RESUMPTIONS, is_affirmative
 from core.classroom_drive import ClassroomDrive
-from core.classroom_map import Place, relative_positions
+from core.classroom_map import Place, read_furniture, relative_positions
+from core.classroom_spatial import (
+    CORRECTION, UNCLEAR, SpatialRequest, infer_anchor, parse_spatial, rank_furniture,
+    spatial_candidate, spatial_label,
+)
 from core.classroom_plan import (
     FACE,
     NEGATIVE,
@@ -239,6 +243,7 @@ class Request:
     can_return: bool = False
     prior_explanation: str = ""
     prior_question: str = ""
+    spatial: SpatialRequest | None = None
 
     def spoken_reply(self):
         """Generate only speech, keeping lesson context out of skill selection."""
@@ -329,6 +334,8 @@ class Request:
         raise DialogueError("The local model repeated its previous explanation")
 
     def run(self):
+        if self.spatial:
+            return infer_anchor(self.spatial.description)
         if self.explain or (self.frame is None and not self.lesson and conversation_question(self.text)):
             return self.spoken_reply()
         if self.frame is None:
@@ -397,6 +404,7 @@ class Classroom:
         self.wait_until = 0.0
         self.question = ""
         self.proposed = ()
+        self.spatial_offer = None
         self.clarify = ""
         self.clarify_tail = ()
         self.mentioned = None
@@ -516,7 +524,75 @@ class Classroom:
         self.mentioned = key
         return True
 
-    def request(self, text, frame=None, *, explain="", alternative=""):
+    def spatial_turn(self, phrase, *, revised=False):
+        previous = self.mentioned or self.drive.key or self.last_place
+        active = self.proposed[0] if self.proposed else self.current or ""
+        verb, _, key = active.partition("_")
+        if verb in {"go", "face"}:
+            previous = key
+        else:
+            verb = None
+        request = parse_spatial(phrase, previous, verb)
+        self.proposed = self.clarify_tail = ()
+        self.clarify = ""
+        self.offer = False
+        self.spatial_offer = None
+        correction = verb and CORRECTION.match(phrase)
+        if revised or self.waiting_image or (request and request.verb != "locate") or (
+            not request and (TRAVEL.search(phrase) or correction)
+        ):
+            self.cancel(remember=not (revised or correction))
+        if not request:
+            self.c.say(UNCLEAR)
+        elif request.description:
+            self.request(phrase, spatial=request)
+        else:
+            self.apply_spatial(request, phrase)
+
+    def apply_spatial(self, request, text, *, confirming=None):
+        c = self.c
+        if c.emergency_stop:
+            return
+        # This snapshot must not consume map changes needed by an active driver.
+        rects = read_furniture(self.drive.nodes)
+        xy = tuple(c.gps.getValues()[:2])
+        match = rank_furniture(request, rects, xy)
+        self.spatial_offer = None
+        self.proposed = ()
+        if not match:
+            c.say("I couldn't verify a clear approach." if request.verb == "go"
+                  else "I couldn't determine that from the map.")
+            return
+        key = match.key
+        name = spatial_label(key)
+        landmark = spatial_label(request.anchor)
+        if request.verb == "locate":
+            self.mentioned = key
+            distance = math.dist(xy, (rects[key].x, rects[key].y))
+            c.say(("One match is the " if match.tied else "The ") + name
+                  + (", " if match.tied else " is ") + f"{match.distance:.1f} metres from the "
+                  + landmark + f" and {distance:.1f} metres from me.")
+            return
+        steps = (request.verb + "_" + key, *request.tail)
+        if confirming and confirming.key == key and confirming.blocked == match.blocked:
+            self.accept(Plan(steps), text)
+            return
+        prefix = "The selection changed. " if confirming else ""
+        rank = "farthest from" if request.farthest else "nearest to"
+        action = "go to" if request.verb == "go" else "face"
+        tail = " and then " + describe_steps(request.tail) if request.tail else ""
+        if match.blocked:
+            item = "chair" if request.chairs else "desk"
+            prefix += f"I can't reach the {item} {rank} the {landmark}. "
+            qualifier = " instead"
+        else:
+            qualifier = f", {rank} the {landmark},"
+        prompt = f"{prefix}Should I {action} the {name}{qualifier}{tail}".rstrip(",") + "?"
+        self.accept(Plan(steps, confirm=True), text, prompt=prompt)
+        if self.proposed:
+            self.spatial_offer = request, match
+
+    def request(self, text, frame=None, *, explain="", alternative="", spatial=None):
         c = self.c
         c.cancel_pending_dialogue()
         state = c.describe_scene("status") + " " + c.describe_scene("visible_objects")
@@ -532,7 +608,7 @@ class Classroom:
         # Distances and counts are resolved when the query is executed.
         # No need to re-tokenise a changing list of coordinates on each turn.
         lesson = bool(self.topic and c.robot.getTime() <= self.topic_until)
-        if lesson and frame is None and not explain and conversation_question(text):
+        if not spatial and lesson and frame is None and not explain and conversation_question(text):
             # No skill selection for a factual follow-up. The reply cannot issue motor commands.
             explain = self.topic
         job = Request(
@@ -546,6 +622,7 @@ class Classroom:
             lesson=lesson,
             can_return=lesson and self.lesson_origin is not None,
             prior_explanation=self.last_explanation if explain and lesson else "",
+            spatial=spatial,
             prior_question=self.last_lesson_question if explain and lesson else "",
             alternative=alternative,
             referent=self.mentioned or self.drive.key or self.last_place,
@@ -564,6 +641,12 @@ class Classroom:
     def receive(self, job, plan):
         c = self.c
         if c.emergency_stop or job.epoch != c.dialogue_epoch:
+            return
+        if job.spatial:
+            if plan:
+                self.apply_spatial(replace(job.spatial, anchor=plan), job.text)
+            else:
+                c.say(UNCLEAR)
             return
         if job.frame is not None:
             self.waiting_image = False
@@ -639,7 +722,7 @@ class Classroom:
         c.say(plan.response)
         c.log("classroom_model", "answered", image=job.frame is not None)
 
-    def accept(self, plan, text, *, inspection=None, resuming=False):
+    def accept(self, plan, text, *, inspection=None, resuming=False, prompt=""):
         c = self.c
         if c.emergency_stop:
             return
@@ -688,11 +771,12 @@ class Classroom:
         if plan.confirm:
             if self.current:
                 self.cancel(remember=True)
+            self.spatial_offer = None
             self.proposed = plan.steps
             self.expires = c.robot.getTime() + 20.0
             self.question = text
             c.set_emotion("thinking")
-            c.say("Should I " + describe_steps(plan.steps) + "?")
+            c.say(prompt or "Should I " + describe_steps(plan.steps) + "?")
             c.log("classroom_plan", "confirmation_requested", count=len(plan.steps))
             return
         self.cancel(remember=True)
@@ -752,6 +836,9 @@ class Classroom:
             self.cancel()
             c.say("Cancelled.", utterance_type="safety")
             return
+        if spatial_candidate(revised or phrase) and not cancels_travel(phrase):
+            self.spatial_turn(revised or phrase, revised=bool(revised))
+            return
         if revised or lesson_trip_candidate(phrase):
             # A withdrawn task must never come back on Resume, even if
             # interpreting the new request fails or the operator declines it.
@@ -804,7 +891,10 @@ class Classroom:
                 c.say("That request has expired. Please tell me the destination again.")
                 return
         if affirmative:
-            if self.proposed:
+            if self.proposed and self.spatial_offer:
+                spatial, match = self.spatial_offer
+                self.apply_spatial(spatial, self.question, confirming=match)
+            elif self.proposed:
                 self.accept(Plan(self.proposed), self.question)
             else:
                 c.say("There is no pending request.")
