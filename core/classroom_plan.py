@@ -384,6 +384,9 @@ def replacement_request(text):
         if not (TRAVEL.search(parts[0]) or FACE.search(parts[0])) or NEGATIVE.search(parts[1]):
             return None
         return parts[0]
+    if proposed.endswith(" instead") and (TRAVEL.match(REQUEST.sub("", proposed))
+                                            or FACE.match(REQUEST.sub("", proposed))):
+        return proposed.removesuffix(" instead")
     if directive and (TRAVEL.search(proposed) or FACE.search(proposed)
                       or destination(proposed.removesuffix(" instead"))):
         return proposed.removesuffix(" instead")

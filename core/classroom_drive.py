@@ -31,7 +31,7 @@ class ClassroomDrive:
         self.departure = None
         self.key = None
 
-    def start(self, c, key, *, face_only=False, departure=None):
+    def start(self, c, key, *, face_only=False, departure=None, obstacles=()):
         self.refresh()
         self.cancel()
         if key == "origin":
@@ -40,7 +40,7 @@ class ClassroomDrive:
             self.departure = self.places[key] = departure
         self.key = key
         self.face_only = face_only
-        self.extra = []
+        self.extra = list(obstacles)
         self.started = self.checked = self.progress_at = c.robot.getTime()
         self.best = math.inf
         self.replans = 0
@@ -120,8 +120,18 @@ class ClassroomDrive:
             return "running" if check.status == "retry" else "sensor_fault"
         if now - self.checked >= 0.25:
             self.checked = now
+            target = self.rects.get(self.key)
             if self.refresh():
-                return self.reroute(c, xy)
+                # A distant movable object must not use up the reroute budget.
+                # Restore the live chair pose when refresh rebuilds the landmark map.
+                if self.key.startswith("chair_"):
+                    return self.reroute(c, xy)
+                if target != self.rects.get(self.key):
+                    return self.reroute(c, xy)
+                if self.route:
+                    grid = Grid([*self.rects.values(), *self.extra])
+                    if any(not grid.clear(a, b) for a, b in zip([xy, *self.route], self.route)):
+                        return self.reroute(c, xy)
 
         place = self.places[self.key]
         returning = self.key == "origin"

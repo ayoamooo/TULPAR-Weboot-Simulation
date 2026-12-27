@@ -104,6 +104,31 @@ before confirmation, the robot asks again. Once driving, it follows the
 confirmed item. During a trip to a desk, say “Actually, the one nearest the
 board instead” to stop and confirm a different desk.
 
+### Trips with several stops
+
+Give up to four named stops and up to eight actions in total, plus an optional
+return. Wait for the confirmation question to finish before saying “yes”.
+
+* “Go to the bookshelf, wave, then the door and nod, and come back.”
+  This keeps the spoken order. The return pose is measured at confirmation.
+* “Visit the board, the back of the room and the screen in any order and come
+  back.” TULPAR compares the lengths of grid routes to the parking points,
+  including the final trip back. It recalculates the remaining order before
+  each leg. The estimate excludes pivot time and the final heading adjustment.
+* “Visit the door and the screen in any order and nod at each stop.”
+  A gesture stays with its destination when the trip is reordered.
+
+Ask “What's next?” to hear the pending steps. “Skip this stop” drops the
+current visit and its remaining gestures. “Pause” and “Resume” preserve the
+return pose. “Cancel the trip” discards the whole task.
+
+If the path changes, the driver first looks for a detour. On a flexible
+trip it can defer a blocked destination and retry it after another arrival.
+If none of the remaining stops is reachable, or a required stop in a fixed
+sequence is blocked, the robot stops. Sensor faults also stop the trip.
+The multi-stop planner handles named landmarks and desks identified by row
+and side. Use a separate request for camera inspection or a relative seat.
+
 ### Instruments
 
 Press **J** inside Webots to open the instruments in the default browser.
@@ -227,7 +252,9 @@ TULPAR is speaking, start the request with “Tulpar” or “Hey robot” and u
 for example “Hey robot, how many chairs are in this room?” The controller compares
 recognised words against its outgoing speech and stops playback for a new
 addressed turn. Say confirmations after the robot finishes asking. The regular
-echo guard still applies to unaddressed speech. A correction such as “Hey
+echo guard still applies to unaddressed speech. During an active task, an
+explicit correction such as “Actually, go to the bookshelf instead” can also
+interrupt without a wake word. A correction such as “Hey
 robot, go to the door instead of the bookshelf” brakes the old route before
 offering the new one for confirmation. Declining the offer discards the trip.
 
@@ -271,7 +298,8 @@ None of these checks opens the microphone.
 | --- | --- |
 | `python -B tools/voice_gate_checks.py` | Compare onset detection at three speech rates, in quiet and with additive noise |
 | `python -B tools/noise_checks.py` | Count gate activations, repeat requests and delivered transcripts on 40 one-second inputs without speech |
-| `python -B tools/classroom_checks.py latency` | Paced synthetic PCM through recognition and real-time Webots playback, with a spoken interruption |
+| `python -B tools/classroom_checks.py latency` | Paced synthetic PCM through recognition and real-time Webots playback, including task changes on the outward and return legs |
+| `python -B tools/classroom_checks.py tour` | Synthetic route change and multi-stop request, spoken confirmation, return error and a temporary map obstruction in an isolated controller |
 | `python -B tools/dialogue_timing.py` | Warm local planning times on 12 fixed texts, without audio or Webots |
 | `python -B tools/classroom_checks.py conversation` | Read a slide, change topic and check six typed questions, including a recap. Reports wall time to dispatch and checks topic words and absence of motion, without grading scientific accuracy. |
 | `python -B tools/classroom_checks.py lesson` | Typed dialogue with local inference, screen capture, a simpler explanation and a measured trip back |

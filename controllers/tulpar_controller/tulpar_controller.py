@@ -1459,6 +1459,9 @@ class TulparController:
                 and addressed_interruption(
                     text, getattr(self, "last_utterance", ""),
                     active_destination=self.room.drive.key if decision.action == "conversation" else None,
+                    task_active=decision.action == "conversation" and bool(
+                        self.room.current or self.room.queue or self.room.proposed or self.room.waiting_image
+                    ),
                 )):
             self.speaker.stop()
             self.voice_playback = None

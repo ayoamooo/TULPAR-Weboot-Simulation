@@ -21,7 +21,8 @@ class ClassroomCheckTests(TestCase):
         for name in ("controllers/tulpar_controller/tulpar_controller.py", "worlds/tulpar_aktobe.wbt",
                      "tools/classroom_checks.py", "core/microphone.py", "core/classroom.py",
                      "core/classroom_plan.py", "core/free_speech.py", "core/classroom_spatial.py",
-                     "core/classroom_map.py", "core/classroom_drive.py"):
+                     "core/classroom_map.py", "core/classroom_drive.py", "core/classroom_tour.py",
+                     "core/voice_feedback.py"):
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text('if __name__ == "__main__": pass', encoding="utf8")

@@ -252,6 +252,91 @@ def free_speech(c, step, path, model, say):
     assert not (r.proposed or r.drive.key or r.queue or r.current)
 
 
+def tour_trip(c, step, path, model, say):
+    """Synthetic change during an announcement, then optimise and return to the actual departure."""
+    r = c.room
+    change = synthetic_turn(path, model, "Actually, go to the door and wave instead.")
+    visit = synthetic_turn(path, model, "Visit the board, the back of the room and the screen "
+                           "in any order and come back.")
+    c.dispatch_spoken_text("Go to the bookshelf, nod, then the board and come back", keyboard=True)
+    assert r.proposed == ("go_shelf", "nod", "go_board", "return_origin")
+    c.dispatch_spoken_text("Yes", keyboard=True)
+    for _ in range(28):
+        tick(c, step)
+    assert r.drive.key == "shelf"
+    assert c.robot.getTime() - c.last_robot_speech_time < c.robot_speech_suppression_duration_s
+    c.transcripts.put(change)
+    tick(c, step)
+    print("QA interrupted", r.proposed, c.last_utterance, flush=True)
+    assert not (r.drive.key or r.saved or r.queue or r.current)
+    assert r.proposed == ("go_door", "wave")
+    say(8)
+    trace = []
+    for _ in range(7000):
+        tick(c, step)
+        if r.current and (not trace or trace[-1] != r.current):
+            trace.append(r.current)
+        if not (r.current or r.queue or c.action):
+            break
+    print("QA replacement", trace, r.last_place, flush=True)
+    assert trace == ["go_door", "wave"] and r.last_place == "door" and not r.saved
+
+    for _ in range(1000):
+        if c.robot.getTime() - c.last_robot_speech_time > c.robot_speech_suppression_duration_s + .12:
+            break
+        tick(c, step)
+    c.transcripts.put(visit)
+    tick(c, step)
+    print("QA spoken tour", r.proposed, c.last_utterance, flush=True)
+    assert r.proposed == ("go_board", "go_back", "go_screen", "return_origin")
+    assert not r.drive.key
+    start = tuple(c.gps.getValues()[:2])
+    say(8)
+    tick(c, step)
+    trace = []
+    for _ in range(12000):
+        if r.current and (not trace or trace[-1] != r.current):
+            trace.append(r.current)
+            print("QA visit", r.current, "pending", r.queue, flush=True)
+        tick(c, step)
+        if not (r.current or r.queue or c.action):
+            break
+    error = math.dist(start, c.gps.getValues()[:2])
+    print("QA tour", trace, "return error", error, c.last_utterance, flush=True)
+    assert sorted(trace[:-1]) == ["go_back", "go_board", "go_screen"]
+    assert trace[:-1] != ["go_board", "go_back", "go_screen"]
+    assert trace[-1] == "return_origin" and error < .06
+    assert not (r.current or r.queue or r.drive.key or r.saved)
+
+    # Only the map input in this isolated check changes. No world or node edits.
+    from core.classroom_map import Rect, read_furniture
+    c.dispatch_spoken_text("Visit the board and the screen in any order", keyboard=True)
+    c.dispatch_spoken_text("yes", keyboard=True)
+    first = r.drive.key
+    assert first in {"board", "screen"}
+    other = "board" if first == "screen" else "screen"
+    point = r.drive.places[first].stand
+    rects = read_furniture(r.drive.nodes)
+    rects["chair_3L_1"] = Rect(*point, .25, .22)
+    with patch("core.classroom_drive.read_furniture", return_value=rects):
+        for _ in range(18):
+            tick(c, step)
+            if r.drive.key != first:
+                break
+        print("QA temporary blockage", first, r.drive.key, r.queue, flush=True)
+        assert r.drive.key == other and r.queue == ["go_" + first]
+    arrivals = []
+    for _ in range(6000):
+        before = r.drive.key
+        tick(c, step)
+        if before and not r.drive.key:
+            arrivals.append(r.last_place)
+        if not (r.current or r.queue or c.action):
+            break
+    print("QA after reopening", arrivals, flush=True)
+    assert arrivals == [other, first]
+
+
 def spatial_trip(c, step, path, model, say):
     """Independent ground truth from the supervisor, then a full spoken trip."""
     r = c.room
@@ -485,7 +570,8 @@ def voice_latency(c, step, path, model):
         ("Stop", True),
     )
     replacement = "Hey robot, could you go to the door instead of the bookshelf?"
-    voice, clips = synthesise([*(q for q, _ in turns), replacement, "Yes"])
+    redirect = "Actually, go to the bookshelf instead."
+    voice, clips = synthesise([*(q for q, _ in turns), replacement, redirect, "Yes"])
     print("QA synthetic voice", voice, flush=True)
     results, interrupted = [], []
     log = c.log
@@ -555,17 +641,22 @@ def voice_latency(c, step, path, model):
             if i == 3:
                 assert c.last_utterance == "Stopped."
 
-        from core.classroom_plan import Plan
         assert until(lambda: c.robot.getTime() - c.last_robot_speech_time >
                      c.robot_speech_suppression_duration_s + .4, 10)
-        c.room.accept(Plan(("go_shelf",)), "Set up the initial route")
+        c.dispatch_spoken_text("Visit the bookshelf then the board and wave and come back", keyboard=True)
+        c.dispatch_spoken_text("Yes", keyboard=True)
+        assert c.room.queue == ["go_board", "wave", "return_origin"]
         assert c.room.drive.key == "shelf"
+        start_count = len(results)
         worker = Thread(target=feed, args=(clips[replacement],), daemon=True)
         worker.start()
         assert until(lambda: bool(c.room.proposed), 40), "No replacement proposal"
         worker.join(timeout=2)
         print("QA replacement", c.room.proposed, c.room.drive.key, flush=True)
         assert c.room.proposed == ("go_door",) and not c.room.drive.key and not c.room.saved
+        assert not (c.room.queue or c.room.current or c.room.tour)
+        assert until(lambda: len(results) > start_count, 5), "Replacement prompt did not play"
+        print("QA replacement prompt timing", results[-1], flush=True)
         assert until(lambda: c.robot.getTime() - c.last_robot_speech_time >
                      c.robot_speech_suppression_duration_s + .4, 10)
         worker = Thread(target=feed, args=(clips["Yes"],), daemon=True)
@@ -574,6 +665,23 @@ def voice_latency(c, step, path, model):
         worker.join(timeout=2)
         assert until(lambda: c.room.last_place == "door", 60), "Did not reach the new goal"
         print("QA replacement arrived", c.room.last_place, flush=True)
+
+        # A second full utterance starts during the return announcement. This
+        # time there is no wake word and the operator declines the replacement.
+        c.dispatch_spoken_text("Visit the screen and come back", keyboard=True)
+        c.dispatch_spoken_text("Yes", keyboard=True)
+        assert until(lambda: c.room.drive.key == "origin", 55), "Return never began"
+        start_count = len(results)
+        worker = Thread(target=feed, args=(clips[redirect],), daemon=True)
+        worker.start()
+        assert until(lambda: bool(c.room.proposed), 15), "No transition out of the return leg"
+        worker.join(timeout=2)
+        assert c.room.proposed == ("go_shelf",) and not (c.room.queue or c.room.drive.key or c.room.saved)
+        assert until(lambda: len(results) > start_count, 5), "Missing redirect speech"
+        print("QA changed on return", c.room.proposed, results[-1], flush=True)
+        c.dispatch_spoken_text("No", keyboard=True)
+        c.dispatch_spoken_text("Resume", keyboard=True)
+        assert not (c.room.current or c.room.drive.key or c.room.proposed or c.room.saved)
     finally:
         mic.stop()
 
@@ -594,7 +702,7 @@ def run(Controller, step, folder):
         model = Model(str(path))
         turns = []
         if os.environ["QA_SUITE"] not in {"latency", "trip", "trip_reverse", "conversation"}:
-            prompts = (PHRASES[8],) if os.environ["QA_SUITE"] in {"trip_voice", "spatial"} else PHRASES
+            prompts = (PHRASES[8],) if os.environ["QA_SUITE"] in {"trip_voice", "spatial", "tour"} else PHRASES
             voice, clips = synthesise(prompts)
             turns = [decode("stop_assist", model, path, clips[q]) if q in clips else [] for q in PHRASES]
             print("QA synthetic voice", voice, turns, flush=True)
@@ -622,6 +730,8 @@ def run(Controller, step, folder):
         wait(24)
         if os.environ["QA_SUITE"] == "latency":
             voice_latency(c, step, path, model)
+        elif os.environ["QA_SUITE"] == "tour":
+            tour_trip(c, step, path, model, say)
         elif os.environ["QA_SUITE"] == "spatial":
             spatial_trip(c, step, path, model, say)
         elif os.environ["QA_SUITE"] == "trip_voice":
@@ -732,6 +842,7 @@ def check_manifest(root, folder, suite, mode, model):
         "controllers/tulpar_controller/classroom_checks.py", "core/microphone.py",
         "core/classroom.py", "core/classroom_plan.py", "core/free_speech.py",
         "core/classroom_spatial.py", "core/classroom_map.py", "core/classroom_drive.py",
+        "core/classroom_tour.py", "core/voice_feedback.py",
     )}
     return {
         "suite": suite, "mode": mode, "revision": revision, "sources_modified": changed,
@@ -795,5 +906,5 @@ def main(suite):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("suite", choices=("latency", "spatial", "conversation", "trip_voice", "trip", "trip_reverse", "lesson", "lesson_reverse", "free", "panel", "seat", "slide", "alternate", "roundtrip", "memory", "board", "desk"))
+    parser.add_argument("suite", choices=("latency", "tour", "spatial", "conversation", "trip_voice", "trip", "trip_reverse", "lesson", "lesson_reverse", "free", "panel", "seat", "slide", "alternate", "roundtrip", "memory", "board", "desk"))
     main(parser.parse_args().suite)

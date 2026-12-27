@@ -108,14 +108,18 @@ def should_suppress_during_robot_speech(
     )
 
 
-def addressed_interruption(transcript, last_utterance, *, active_destination=None):
+def addressed_interruption(transcript, last_utterance, *, active_destination=None, task_active=False):
     """Allow a new address or an explicit withdrawal of the active destination."""
     body = strip_conversation_wake_word(transcript)
-    if not body and active_destination and not any(q in transcript for q in '"“”‘'):
-        from core.classroom_plan import clean, revised_request
+    if (task_active or active_destination) and not any(q in transcript for q in '"“”‘'):
+        from core.classroom_plan import clean, replacement_request, revised_request
+        from core.classroom_tour import CANCEL, SKIP
 
-        if revised_request(clean(transcript), required_target=active_destination) is not None:
-            return not _matches_recent_robot_utterance(transcript, last_utterance or "")
+        phrase = clean(body or transcript)
+        if (CANCEL.fullmatch(phrase) or SKIP.fullmatch(phrase) or replacement_request(phrase)
+                or phrase in {"change of plans", "scratch that"}
+                or (active_destination and revised_request(phrase, required_target=active_destination) is not None)):
+            return not _matches_recent_robot_utterance(body or transcript, last_utterance or "")
     if not body:
         return False
     phrase = " ".join(re.findall(r"[a-z0-9']+", body.lower()))

@@ -4,6 +4,7 @@ import json
 import math
 import re
 import unittest
+from itertools import permutations
 from pathlib import Path
 from queue import Queue
 from unittest.mock import MagicMock, patch
@@ -30,6 +31,7 @@ from core.classroom_plan import (
     infer_plan,
     validated_proposal,
 )
+from core.classroom_tour import best_order
 from core.command_policy import parse_spoken_command
 from core.dialogue import DialogueError
 from core.range_safety import RangeSafetyMonitor
@@ -61,6 +63,31 @@ class NavigationTests(unittest.TestCase):
         cls.rects = read_furniture({key: nodes[name] for key, (name, _, _) in FURNITURE.items()})
         cls.places = landmarks(cls.rects)
         cls.grid = Grid(cls.rects.values())
+
+    def test_flexible_order_minimises_grid_distance_including_requested_return(self):
+        keys = ("board", "back", "screen")
+        origin = self.places["door"]
+
+        def metres(order, returning):
+            starts = [origin.stand] + [self.places[k].stand for k in order]
+            if returning:
+                starts.append(origin.stand)
+            distance = 0
+            for start, goal in zip(starts, starts[1:]):
+                path = self.grid.route(start, goal)
+                self.assertTrue(path)
+                distance += sum(math.dist(a, b) for a, b in zip([start, *path], path))
+            return distance
+
+        for returning in (False, True):
+            suffix = ("return_origin",) if returning else ()
+            steps = tuple("go_" + k for k in keys) + suffix
+            chosen = best_order(steps, self.rects, origin.stand, origin)
+            order = [s[3:] for s in chosen if s.startswith("go_")]
+            self.assertCountEqual(order, keys)
+            self.assertEqual(chosen[len(keys):], suffix)
+            self.assertAlmostEqual(metres(order, returning),
+                                   min(metres(p, returning) for p in permutations(keys)))
 
     def test_registered_destinations_connected(self):
         self.assertEqual(set(self.places), set(LABELS))
@@ -1162,6 +1189,130 @@ class TaskTests(unittest.TestCase):
     def test_rear_goal_stays_outside_sonar_threshold(self):
         back = self.room.drive.places["back"]
         self.assertGreater(back.stand[0] - (-4.65) - 0.205, 0.50)
+
+    def test_standalone_return_is_not_a_tour(self):
+        self.room.handle("Come back")
+        self.assertEqual(self.room.drive.key, "home")
+        self.assertIsNone(self.room.tour)
+
+    def test_tour_binds_the_confirmed_pose_and_keeps_it_after_pause(self):
+        r, c = self.room, self.c
+        r.handle("Could you visit the bookshelf, wave, then the door and nod, and come back?",
+                 semantic=True)
+        self.assertEqual(r.proposed, ("go_shelf", "wave", "go_door", "nod", "return_origin"))
+        self.assertFalse(r.drive.key)
+        c.gps.getValues.return_value = (1.0, 0.05, 0)
+        r.handle("yes")
+        origin = r.tour.origin
+        self.assertEqual(origin.stand, (1.0, .05))
+        self.assertFalse(r.tour.flexible)
+        self.assertEqual(r.drive.key, "shelf")
+        r.handle("What's next?")
+        self.assertIn("wave", c.say.call_args.args[0])
+        self.assertEqual(r.drive.key, "shelf")
+        r.handle("pause")
+        self.assertFalse(r.drive.key)
+        c.gps.getValues.return_value = (0.15, 0, 0)
+        r.handle("resume")
+        self.assertIs(r.tour.origin, origin)
+        r.handle("skip this stop")
+        self.assertEqual((r.drive.key, r.queue), ("door", ["nod", "return_origin"]))
+        r.handle("skip this one")
+        self.assertEqual(r.drive.key, "origin")
+        self.assertIs(r.drive.departure, origin)
+        r.handle("cancel the trip")
+        r.handle("resume")
+        self.assertFalse(r.drive.key or r.queue or r.saved)
+
+    def test_unpunctuated_voice_list_and_a_gesture_at_each_stop(self):
+        r = self.room
+        r.handle("visit the door the screen and the board in any order and nod at each stop then come back",
+                 semantic=True)
+        self.assertEqual(r.proposed, ("go_door", "nod", "go_screen", "nod", "go_board", "nod", "return_origin"))
+        self.assertFalse(r.drive.key)
+        r.handle("no")
+        r.handle("visit the back of the room the door and the screen in any order", semantic=True)
+        self.assertEqual(r.proposed, ("go_back", "go_door", "go_screen"))
+        r.handle("no")
+        r.handle("visit the door the piano and the board in any order", semantic=True)
+        self.assertFalse(r.proposed or r.drive.key)
+
+    def test_flexible_tour_scores_real_paths_and_keeps_gestures_together(self):
+        r, c = self.room, self.c
+        r.handle("Visit the bookshelf and wave, then the door and nod in any order")
+        self.assertFalse(r.drive.key)
+        r.handle("yes")
+        self.assertEqual((r.current, r.queue), ("go_door", ["nod", "go_shelf", "wave"]))
+        r.handle("skip the current stop")
+        self.assertEqual((r.current, r.queue), ("go_shelf", ["wave"]))
+        r.handle("skip this stop")
+        self.assertFalse(r.current or r.queue or r.saved)
+        c.command.assert_not_called()
+
+    def test_flexible_tour_postpones_obstructed_stop_but_never_omits_it(self):
+        r, c = self.room, self.c
+        r.handle("Visit the board and nod then the screen and wave in any order")
+        r.handle("yes")
+        original = r.drive.key
+        other = "board" if original == "screen" else "screen"
+        gestures = {"board": "nod", "screen": "wave"}
+        r.drive.nodes["chair_3L_1"].getPosition.return_value = (*r.drive.places[original].stand, 0)
+        c.robot.getTime.return_value += .3
+        r.update()
+        self.assertEqual(r.drive.key, other)
+        self.assertEqual(r.queue, [gestures[other], "go_" + original, gestures[original]])
+        self.assertIn("blocked", c.say.call_args.args[0])
+        c.recover.assert_not_called()
+
+    def test_blockage_cannot_loop_or_reorder_a_strict_tour(self):
+        for order, count in ((" in any order", 2), ("", 1)):
+            r, c = self.room, self.c
+            r.cancel()
+            c.recover.reset_mock()
+            r.handle("Visit the board then the screen" + order)
+            r.handle("yes")
+            with patch.object(r.drive, "step", return_value="blocked"):
+                for _ in range(count):
+                    r.update()
+            c.recover.assert_called_once()
+            self.assertEqual(c.recover.call_args.args[0], "blocked")
+
+    def test_route_ignores_motion_outside_corridor_without_losing_live_map(self):
+        r, c = self.room, self.c
+        r.handle("Go to the back of the room")
+        original = list(r.drive.route)
+        for i in range(9):
+            r.drive.nodes["chair_1L_1"].getPosition.return_value = (.1, -2.1 - i * .02, 0)
+            c.robot.getTime.return_value += .3
+            r.update()
+        self.assertEqual(r.drive.replans, 0)
+        self.assertEqual(r.drive.route, original)
+        self.assertAlmostEqual(r.drive.rects["chair_1L_1"].y, -2.26)
+        c.recover.assert_not_called()
+
+    def test_explicit_new_job_during_tour_return_drops_every_old_action(self):
+        r = self.room
+        r.handle("Go to the door and wave then come back")
+        r.handle("yes")
+        r.handle("skip this stop")
+        self.assertEqual(r.drive.key, "origin")
+        r.handle("Actually go to the bookshelf and nod instead", semantic=True)
+        self.assertEqual(r.proposed, ("go_shelf", "nod"))
+        self.assertFalse(r.saved or r.drive.key or r.queue or r.tour)
+        r.handle("no")
+        r.handle("resume")
+        self.assertFalse(r.drive.key or r.current or r.queue)
+
+    def test_tour_rejects_unknown_or_overlong_requests_as_a_whole(self):
+        for text in ("Visit the board, the sink and the screen in any order",
+                     "Go to the door and dance then go to the board",
+                     "Visit the board and the board in any order",
+                     "Go to the door then the screen then the board then the shelf then the windows",
+                     "Visit the screen then don't go to the door and come back"):
+            with self.subTest(request=text):
+                self.room.handle(text, semantic=True)
+                self.assertFalse(self.room.proposed or self.room.drive.key or self.room.queue)
+                self.assertTrue(self.c.dialogue_requests.empty())
 
     def test_pause_resume_and_cancel(self):
         room = self.room

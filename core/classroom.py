@@ -14,6 +14,7 @@ from queue import Full
 from core.command_policy import RESUMPTIONS, is_affirmative
 from core.classroom_drive import ClassroomDrive
 from core.classroom_map import Place, read_furniture, relative_positions
+from core.classroom_tour import CANCEL, PROGRESS, SKIP, best_order, flexible_prompt, parse_tour
 from core.classroom_spatial import (
     CORRECTION, UNCLEAR, SpatialRequest, infer_anchor, parse_spatial, rank_furniture,
     spatial_candidate, spatial_label,
@@ -405,6 +406,7 @@ class Classroom:
         self.question = ""
         self.proposed = ()
         self.spatial_offer = None
+        self.tour = self.tour_offer = None
         self.clarify = ""
         self.clarify_tail = ()
         self.mentioned = None
@@ -417,9 +419,11 @@ class Classroom:
         c = self.c
         if remember and (self.current or self.queue):
             steps = (self.current, *self.queue) if self.current else tuple(self.queue)
-            self.saved = (Plan(steps), self.question, self.inspection, self.lesson_origin)
+            self.saved = (Plan(steps), self.question, self.inspection, self.lesson_origin, self.tour)
         elif not remember:
             self.saved = None
+        if self.current and self.current.startswith(("nod", "shake", "look_", "inspect", "observe")):
+            c.head_motion.gesture = c.head_motion.aim = None
         self.reset()
         c.tracks(0, 0)
         c.action = c.target = c.active_target_id = None
@@ -722,7 +726,7 @@ class Classroom:
         c.say(plan.response)
         c.log("classroom_model", "answered", image=job.frame is not None)
 
-    def accept(self, plan, text, *, inspection=None, resuming=False, prompt=""):
+    def accept(self, plan, text, *, inspection=None, resuming=False, prompt="", tour=None):
         c = self.c
         if c.emergency_stop:
             return
@@ -732,7 +736,7 @@ class Classroom:
             resuming and self.lesson_origin is not None and plan.steps[:1] == ("inspect_slide",)
             and plan.steps[1:] in TRIP_TAILS
         )
-        if not fresh_lesson and ("discuss_topic" in plan.steps or (
+        if not tour and not fresh_lesson and ("discuss_topic" in plan.steps or (
             "return_origin" in plan.steps and not inspection and "observe" not in plan.steps
         )):
             if (not self.topic or c.robot.getTime() > self.topic_until
@@ -771,6 +775,7 @@ class Classroom:
         if plan.confirm:
             if self.current:
                 self.cancel(remember=True)
+            self.tour_offer = tour
             self.spatial_offer = None
             self.proposed = plan.steps
             self.expires = c.robot.getTime() + 20.0
@@ -782,16 +787,19 @@ class Classroom:
         self.cancel(remember=True)
         self.question = discussion_clause(text) if plan.steps in TRIP_TAILS else text
         self.inspection = inspection
+        self.tour = tour
         if not resuming and any(s.startswith("go_") for s in plan.steps):
             self.lesson_origin = None
-        if ("observe" in plan.steps and not inspection) or "inspect_slide" in plan.steps:
+        if (tour and not tour.origin) or ("observe" in plan.steps and not inspection) or "inspect_slide" in plan.steps:
             x, y = c.gps.getValues()[:2]
             yaw = c.imu.getRollPitchYaw()[2]
             if not all(math.isfinite(v) for v in (x, y, yaw)):
                 self.fail("sensor_fault")
                 return
             start = Place((x, y), (x + math.cos(yaw), y + math.sin(yaw)))
-            if "inspect_slide" in plan.steps:
+            if tour:
+                self.tour = replace(tour, origin=start)
+            elif "inspect_slide" in plan.steps:
                 self.topic = self.last_explanation = self.last_lesson_question = ""
                 if not resuming or self.lesson_origin is None:
                     self.lesson_origin = start
@@ -818,8 +826,20 @@ class Classroom:
             self.cancel(remember=True)
             c.say("Paused.", utterance_type="safety")
             return
+        if CANCEL.fullmatch(phrase) or phrase in {"change of plans", "scratch that"}:
+            self.cancel()
+            c.say("Cancelled.", utterance_type="safety")
+            return
+        if self.tour and (self.current or self.queue):
+            if PROGRESS.fullmatch(phrase):
+                c.say("Next I'll " + describe_steps(self.queue) + "." if self.queue
+                      else "This is the last step.")
+                return
+            if SKIP.fullmatch(phrase):
+                self.skip_stop()
+                return
         if self.current == "discuss_topic" or (
-            self.queue[:1] == ["return_origin"] and not self.inspection and not self.current
+            self.queue[:1] == ["return_origin"] and not self.inspection and not self.tour and not self.current
         ):
             # A new turn supersedes the unfinished explanation and follow-on trip.
             self.cancel()
@@ -838,6 +858,16 @@ class Classroom:
             return
         if spatial_candidate(revised or phrase) and not cancels_travel(phrase):
             self.spatial_turn(revised or phrase, revised=bool(revised))
+            return
+        tour_plan = parse_tour(revised or text)
+        if tour_plan is not None:
+            self.cancel()
+            if not tour_plan:
+                c.say("Please name up to four stops and say what to do at each one.")
+                return
+            steps, tour = tour_plan
+            prompt = flexible_prompt(steps) if tour.flexible else ""
+            self.accept(Plan(steps, confirm=True), text, tour=tour, prompt=prompt)
             return
         if revised or lesson_trip_candidate(phrase):
             # A withdrawn task must never come back on Resume, even if
@@ -895,7 +925,7 @@ class Classroom:
                 spatial, match = self.spatial_offer
                 self.apply_spatial(spatial, self.question, confirming=match)
             elif self.proposed:
-                self.accept(Plan(self.proposed), self.question)
+                self.accept(Plan(self.proposed), self.question, tour=self.tour_offer)
             else:
                 c.say("There is no pending request.")
             return
@@ -944,15 +974,15 @@ class Classroom:
             return
         if phrase in RESUMPTIONS:
             if self.saved:
-                plan, original, inspection, origin = self.saved
+                plan, original, inspection, origin, tour = self.saved
                 self.saved = None
                 if "inspect_slide" in plan.steps:
                     # An intervening task may have reset the current lesson pose.
                     self.lesson_origin = origin
-                elif not inspection and "return_origin" in plan.steps and origin is not self.lesson_origin:
+                elif not tour and not inspection and "return_origin" in plan.steps and origin is not self.lesson_origin:
                     c.say("That return point is no longer current. Please ask for a new trip.")
                     return
-                self.accept(plan, original, inspection=inspection, resuming=True)
+                self.accept(plan, original, inspection=inspection, resuming=True, tour=tour)
             else:
                 c.say("I don't have a suspended task.")
             return
@@ -1111,9 +1141,45 @@ class Classroom:
             }.get(reason, "I stopped the task."),
         )
 
-    def advance(self):
+    def skip_stop(self):
+        # Skip only the current visit and its gestures. Never add new motion.
+        if not self.current or self.current == "return_origin":
+            self.c.say("There isn't a current stop to skip.")
+            return
+        steps = list(self.queue)
+        while steps and not steps[0].startswith("go_") and steps[0] != "return_origin":
+            steps.pop(0)
+        tour, text = self.tour, self.question
+        self.cancel()
+        if steps:
+            self.accept(Plan(tuple(steps)), text, tour=tour)
+        else:
+            self.c.say("That was the last stop. I've stopped.", utterance_type="safety")
+
+    def order_stops(self, *, blocked=False):
+        c = self.c
+        steps = [self.current, *self.queue] if blocked else self.queue
+        self.drive.refresh()
+        if blocked:
+            # Never cycle between two inaccessible stops without an arrival.
+            self.tour = replace(self.tour, deferred=self.tour.deferred | {self.current})
+        ordered = best_order(steps, self.drive.rects, tuple(c.gps.getValues()[:2]), self.tour.origin,
+                             avoid=self.tour.deferred,
+                             obstacles=self.drive.extra if blocked else ())
+        if not ordered:
+            return False
+        if tuple(steps) != ordered:
+            c.log("classroom_plan", "reordered", steps=list(ordered), blocked=blocked)
+        self.queue = list(ordered)
+        return True
+
+    def advance(self, *, ordered=False):
         c = self.c
         if c.emergency_stop or not self.queue:
+            return
+        if (self.tour and self.tour.flexible and not ordered and self.queue[0].startswith("go_")
+                and not self.order_stops()):
+            self.fail("blocked")
             return
         step = self.current = self.queue.pop(0)
         now = c.robot.getTime()
@@ -1139,8 +1205,12 @@ class Classroom:
             kind, key = step.split("_", 1)
             departure = None
             if kind == "return":
-                departure = self.inspection.departure if self.inspection else self.lesson_origin
-            if c.mode != "floor" or not self.drive.start(c, key, face_only=kind == "face", departure=departure):
+                departure = (self.tour.origin if self.tour else
+                             self.inspection.departure if self.inspection else self.lesson_origin)
+            obstacles = self.drive.extra if ordered else ()
+            if c.mode != "floor" or not self.drive.start(
+                c, key, face_only=kind == "face", departure=departure, obstacles=obstacles
+            ):
                 self.fail("blocked")
                 return
             if kind == "go" and self.queue[:1] == ["observe"]:
@@ -1151,11 +1221,9 @@ class Classroom:
             if c.camera_view == "side":
                 c.set_camera_view("robot")
             c.set_emotion("thinking")
-            c.say(
-                ("I'll turn towards the " if kind == "face" else "Heading to the ")
-                + place_name(key)
-                + "."
-            )
+            prefix = "That stop is blocked. I'll try it later. " if ordered else ""
+            c.say(prefix + ("I'll turn towards the " if kind == "face" else "Heading to the ")
+                  + place_name(key) + ".")
             dispatch = getattr(c, "_interaction_dispatch", None)
             if dispatch is not None:
                 dispatch("movement", kind="movement")
@@ -1220,9 +1288,16 @@ class Classroom:
             result = self.drive.step(c)
             if result == "running":
                 return
+            if (result == "blocked" and self.tour and self.tour.flexible
+                    and self.current.startswith("go_") and self.order_stops(blocked=True)):
+                c.tracks(0, 0)
+                self.advance(ordered=True)
+                return
             if result != "arrived":
                 self.fail(result)
                 return
+            if self.tour:
+                self.tour = replace(self.tour, deferred=frozenset())
             if self.drive.key != "origin":
                 self.last_place = self.drive.key
             elif not self.inspection:
@@ -1246,7 +1321,7 @@ class Classroom:
             self.wait_until = now + 0.32
         if c.action or now < self.wait_until:
             return
-        if self.queue[:1] == ["return_origin"] and not self.inspection and self.current is None:
+        if self.queue[:1] == ["return_origin"] and not self.inspection and not self.tour and self.current is None:
             if now > self.topic_until or not self.lesson_origin:
                 self.queue.clear()
                 c.say("That return request has expired. I'll stay here.")

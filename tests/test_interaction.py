@@ -210,6 +210,18 @@ class ControllerInteractionTests(unittest.TestCase):
         ):
             self.assertFalse(addressed_interruption(text, previous, active_destination=active))
 
+    def test_explicit_change_interrupts_only_an_active_job_and_never_an_echo(self):
+        outgoing = "Heading to the red bookshelf."
+        for text in ("Actually, go to the door and wave instead", "Skip this stop",
+                     "Change of plans", "Go to the door instead", "Cancel the trip"):
+            with self.subTest(text=text):
+                self.assertTrue(addressed_interruption(text, outgoing, task_active=True))
+                self.assertFalse(addressed_interruption(text, outgoing))
+                self.assertFalse(addressed_interruption(text, text, task_active=True))
+        for text in ("Go to the door", "If you go to the door instead", "Yes", "Resume",
+                     '"Actually go to the door"', "Actually don't go to the door"):
+            self.assertFalse(addressed_interruption(text, outgoing, task_active=True))
+
     def test_only_a_fresh_addressed_request_can_interrupt(self):
         outgoing = "How many chairs are in this room? I can count them."
         for text in (
