@@ -1033,15 +1033,23 @@ def check_manifest(root, folder, suite, mode, model):
              "protos", "scenarios", "tools/classroom_checks.py"], cwd=root))
     except (OSError, subprocess.CalledProcessError):
         revision = changed = None
-    files = {name: digest(folder / name) for name in (
-        "worlds/tulpar_aktobe.wbt", "controllers/tulpar_controller/tulpar_controller.py",
-        "controllers/tulpar_controller/classroom_checks.py", "core/microphone.py",
-        "core/classroom.py", "core/classroom_plan.py", "core/free_speech.py",
-        "core/classroom_spatial.py", "core/classroom_map.py", "core/classroom_drive.py",
-        "core/classroom_tour.py", "core/voice_feedback.py",
-    )}
+    # Fingerprint the files that Webots actually receives, including any suite
+    # overrides. Do not inventory the operator's home directory or model cache.
+    scene = folder / "worlds/tulpar_aktobe.wbt"
+    files = {scene.relative_to(folder).as_posix(): digest(scene)}
+    for subdir, extensions in (
+        ("core", {".py", ".html", ".ps1"}),
+        ("controllers", {".py", ".html", ".ps1"}),
+        ("protos", {".proto", ".obj", ".png", ".jpg"}),
+        ("scenarios", {".csv"}),
+    ):
+        for path in sorted((folder / subdir).rglob("*")):
+            if path.suffix.lower() in extensions and path.is_file():
+                files[path.relative_to(folder).as_posix()] = digest(path)
+    frozen = json.dumps(files, sort_keys=True).encode("utf8")
     return {
         "suite": suite, "mode": mode, "revision": revision, "sources_modified": changed,
+        "bundle_sha256": hashlib.sha256(frozen).hexdigest(),
         "source_sha256": files, "microphone": False, "vosk": model.name,
         "backend": os.getenv("TULPAR_LLM_BACKEND", "ollama"),
         "ollama_model": os.getenv("TULPAR_OLLAMA_MODEL", "qwen3:4b"),

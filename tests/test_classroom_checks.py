@@ -43,6 +43,10 @@ class ClassroomCheckTests(TestCase):
         return json.loads((self.folder / "outcome.json").read_text(encoding="utf8"))
 
     def test_manifest_precedes_launch_and_omits_local_paths(self):
+        import hashlib
+        (self.root / "core/voice_activity.py").write_bytes(b"gate")
+        (self.root / "protos/AktobeScreen.proto").write_bytes(b"screen")
+        (self.root / "core/ignored.log").write_bytes(b"ignore")
         def launch(*args, **kwargs):
             raw = (self.folder / "manifest.json").read_text(encoding="utf8")
             manifest = json.loads(raw)
@@ -53,6 +57,12 @@ class ClassroomCheckTests(TestCase):
             for name in ("classroom_spatial", "classroom_map", "classroom_drive"):
                 self.assertEqual(len(manifest["source_sha256"][f"core/{name}.py"]), 64)
             self.assertEqual(manifest["mode"], "realtime")
+            files = manifest["source_sha256"]
+            self.assertNotIn("core/ignored.log", files)
+            self.assertEqual(files["core/voice_activity.py"], hashlib.sha256(b"gate").hexdigest())
+            self.assertEqual(files["protos/AktobeScreen.proto"], hashlib.sha256(b"screen").hexdigest())
+            self.assertEqual(manifest["bundle_sha256"],
+                             hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest())
             self.assertEqual(len(manifest["source_sha256"]["worlds/tulpar_aktobe.wbt"]), 64)
             return subprocess.CompletedProcess(args, 0, "QA PASSED\n")
 
