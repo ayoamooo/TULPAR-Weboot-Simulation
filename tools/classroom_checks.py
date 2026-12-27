@@ -599,8 +599,26 @@ def lesson_trip(c, step, *, return_first, spoken=None):
 
 def check_topic_change(c, speak, until):
     """Keep real camera evidence separate from a new, spoken topic."""
+    from threading import Event
+    from core.dialogue import ModelTurn
+
     r = c.room
     title, departure = r.topic, r.lesson_origin
+    # Interrupt after the request bytes have reached the local connection.
+    # The superseded question must never become context for the next turn.
+    sent = Event()
+    original = ModelTurn._response
+
+    def mark_sent(*args, **kwargs):
+        sent.set()
+        return original(*args, **kwargs)
+
+    abandoned = "Why do volcanoes erupt?"
+    with patch.object(ModelTurn, "_response", mark_sent):
+        speak(abandoned)
+        until(sent.is_set, stationary=True)
+        interrupted = c.active_inference
+        assert interrupted is not None and c.dialogue_pending_epoch is not None
     checks = (
         ("Why is the sky blue?", ("blue", "scatter")),
         ("Can you say that more simply?", ("blue", "sky", "scatter")),
@@ -614,12 +632,16 @@ def check_topic_change(c, speak, until):
         before = c.last_utterance
         start = time.perf_counter()
         speak(question)
+        if not durations:
+            until(lambda: c.active_inference is not interrupted, stationary=True)
+            print("QA cancelled worker freed", round(time.perf_counter() - start, 3), flush=True)
         until(lambda: c.dialogue_pending_epoch is None, stationary=True)
         durations.append(time.perf_counter() - start)
         answer = c.last_utterance.casefold()
         print("QA topic", question, round(durations[-1], 3), c.last_utterance, flush=True)
         assert not (r.proposed or r.queue or r.current or r.drive.key)
         assert title == r.topic and departure is r.lesson_origin
+        assert all(abandoned != text for _, text in c.dialogue_history)
         assert before != c.last_utterance and "gravit" not in answer and "slide" not in answer
         assert any(term in answer for term in related), question
         # A topic match alone missed a reversed explanation of low-angle sunlight.

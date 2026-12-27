@@ -7,6 +7,8 @@ from unittest.mock import patch
 
 from core.dialogue import (
     DialogueError,
+    ModelTurn,
+    request_structured,
     INTERACTION_SCHEMA,
     DialogueResponse,
     InteractionResponse,
@@ -25,6 +27,29 @@ from core.scene_targets import SCENE_TARGETS
 
 
 class DialogueValidationTests(unittest.TestCase):
+    @patch.dict(os.environ, {"TULPAR_LLM_BACKEND": "ollama", "TULPAR_OLLAMA_URL": "http://127.0.0.1:11434"})
+    @patch("core.dialogue.HTTPConnection")
+    def test_cancelled_turn_cannot_start_a_retry_or_access_a_remote_endpoint(self, connect):
+        turn = ModelTurn()
+        with turn.active():
+            turn.cancel()
+            with self.assertRaisesRegex(DialogueError, "cancelled"):
+                request_structured([], {})
+            with patch.dict(os.environ, {"TULPAR_OLLAMA_URL": "https://outside.invalid"}):
+                with self.assertRaisesRegex(DialogueError, "loopback"):
+                    request_structured([], {})
+        connect.assert_not_called()
+
+    @patch.dict(os.environ, {"TULPAR_LLM_BACKEND": "llama.cpp", "TULPAR_LLAMACPP_URL": "http://127.0.0.1:8080"})
+    @patch("core.dialogue.HTTPConnection")
+    def test_turn_connection_rejects_redirects_without_following_them(self, connect):
+        client = connect.return_value
+        client.getresponse.return_value.__enter__.return_value.status = 307
+        with ModelTurn().active(), self.assertRaisesRegex(DialogueError, "HTTP 307"):
+            request_structured([], {})
+        client.request.assert_called_once()
+        client.close.assert_called_once()
+
     @patch.dict(os.environ, {"TULPAR_LLM_BACKEND": "ollama", "TULPAR_OLLAMA_MODEL": "qwen3:4b"})
     @patch("core.dialogue.urlopen")
     def test_warmup_is_optional_and_has_no_user_content(self, send):

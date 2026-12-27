@@ -1,9 +1,13 @@
 """Stage 4: common interaction events, measured onsets and recovery cues."""
 
 import importlib.util
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import json
+import os
 from pathlib import Path
 from queue import Queue
 import sys
+from threading import Event, Thread
 import types
 import unittest
 from unittest.mock import MagicMock, patch
@@ -160,6 +164,67 @@ def fake_controller():
 
 
 class ControllerInteractionTests(unittest.TestCase):
+    def test_new_turn_overtakes_a_stalled_local_model_before_headers_or_mid_reply(self):
+        for headers in (False, True):
+            with self.subTest(headers=headers):
+                self.check_stalled_model(headers)
+
+    def check_stalled_model(self, headers):
+        waiting, release = Event(), Event()
+        calls = []
+
+        class LocalModel(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                calls.append(self.rfile.read(int(self.headers["Content-Length"])))
+                if len(calls) == 1:
+                    if headers:
+                        self.send_response(200)
+                        self.send_header("Content-Length", "1000")
+                        self.end_headers()
+                        self.wfile.write(b'{"message":')
+                        self.wfile.flush()
+                    waiting.set()
+                    release.wait(8)
+                    return
+                reply = json.dumps({"answer": "Light scatters in air."})
+                body = json.dumps({"message": {"content": reply}}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+        c = fake_controller()
+        c.aktobe = c.auto_demo = True  # skip the model preload
+        c.evaluation_profile = None
+        c.dialogue_epoch = 1
+        c.dialogue_requests, c.dialogue_results = Queue(), Queue()
+        worker = Thread(target=c._dialogue_loop, daemon=True)
+        with ThreadingHTTPServer(("127.0.0.1", 0), LocalModel) as server, patch.dict(os.environ, {
+            "TULPAR_OLLAMA_URL": "http://127.0.0.1:" + str(server.server_port),
+            "TULPAR_LLM_BACKEND": "ollama",
+        }):
+            Thread(target=server.serve_forever, args=(.02,), daemon=True).start()
+            try:
+                worker.start()
+                c.dialogue_requests.put(controller_module.ClassroomRequest(1, "What is gravity?", (), ""))
+                self.assertTrue(waiting.wait(3))
+                c.cancel_pending_dialogue()
+                c.dialogue_requests.put(controller_module.ClassroomRequest(2, "Why is the sky blue?", (), ""))
+                first = c.dialogue_results.get(timeout=3)
+                second = c.dialogue_results.get(timeout=3)
+                self.assertEqual((first[1], first[3]), (1, None))
+                self.assertEqual((second[1], second[3].response), (2, "Light scatters in air."))
+                self.assertEqual(len(calls), 2)
+            finally:
+                release.set()
+                c.dialogue_requests.put(None)
+                worker.join(3)
+                server.shutdown()
+            self.assertFalse(worker.is_alive())
+
     def test_only_directed_uncertainty_can_pause_and_it_cannot_authorise_motion(self):
         c = fake_controller()
         c.aktobe = True

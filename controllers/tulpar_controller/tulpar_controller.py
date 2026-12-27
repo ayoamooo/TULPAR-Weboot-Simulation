@@ -32,6 +32,7 @@ from core.free_speech import SpeechTurn, UnclearSpeech
 from core.speech_timing import AddressCue, TimedTranscript
 from core.dialogue import (
     DialogueError,
+    ModelTurn,
     generate_local_interaction,
     scene_navigation_interaction,
     warm_local_dialogue,
@@ -246,6 +247,7 @@ class TulparController:
         self.last_robot_speech_wall = None
         self.last_voice_retry = float("-inf")
         self.dialogue_epoch = 0
+        self.active_inference = None
         self.dialogue_pending_epoch = None
         self.dialogue_history = []  # transient conversation context; never written to logs
         self.dialogue_requests = Queue(maxsize=1)
@@ -333,21 +335,33 @@ class TulparController:
             request = self.dialogue_requests.get()
             if request is None:
                 return
-            if isinstance(request, ClassroomRequest):
-                try:
-                    result = request.run()
-                except DialogueError:
-                    result = None
-                self.dialogue_results.put(("classroom", request.epoch, request, result))
-                continue
-            epoch, transcript, history, scene_state = request
+            turn = self.active_inference = ModelTurn()
             try:
-                result = generate_local_interaction(
-                    transcript, history, scene_state=scene_state, classroom=self.aktobe
-                )
-                self.dialogue_results.put(("ok", epoch, transcript, result))
-            except DialogueError as error:
-                self.dialogue_results.put(("error", epoch, transcript, str(error)))
+                # An interruption can land between dequeue and registration.
+                epoch = request.epoch if isinstance(request, ClassroomRequest) else request[0]
+                if epoch != self.dialogue_epoch:
+                    continue
+                with turn.active():
+                    self._generate_reply(request)
+            finally:
+                self.active_inference = None
+
+    def _generate_reply(self, request):
+        if isinstance(request, ClassroomRequest):
+            try:
+                result = request.run()
+            except DialogueError:
+                result = None
+            self.dialogue_results.put(("classroom", request.epoch, request, result))
+            return
+        epoch, transcript, history, scene_state = request
+        try:
+            result = generate_local_interaction(
+                transcript, history, scene_state=scene_state, classroom=self.aktobe
+            )
+            self.dialogue_results.put(("ok", epoch, transcript, result))
+        except DialogueError as error:
+            self.dialogue_results.put(("error", epoch, transcript, str(error)))
 
     def with_voice_turn(self, timing, call, *args):
         before = self.dialogue_pending_epoch
@@ -525,6 +539,9 @@ class TulparController:
     def cancel_pending_dialogue(self):
         """Invalidate in-flight answers and discard requests that have not started."""
         self.dialogue_epoch = getattr(self, "dialogue_epoch", 0) + 1
+        active = getattr(self, "active_inference", None)
+        if active is not None:
+            active.cancel()
         self.dialogue_pending_epoch = None
         self.voice_pending = None
         requests = getattr(self, "dialogue_requests", None)
@@ -1767,6 +1784,7 @@ class TulparController:
                 self.console.close()
             if self.voice_listener:
                 self.voice_listener.stop()
+            self.cancel_pending_dialogue()
             try:
                 self.dialogue_requests.put_nowait(None)
             except Full:

@@ -259,6 +259,19 @@ The second transcript can help with a misheard word. Audio stays in memory.
 During warm-up or if Whisper is unavailable, Vosk can still recognise speech.
 With no language model, only requests understood by the local parser work.
 
+When another turn supersedes a pending answer, Webots signals the worker to
+close that turn's loopback connection. The worker checks for cancellation
+while waiting for headers and while reading the body, at intervals of up
+to 50 ms while idle. A second check prevents late replies entering speech,
+history or the motion queue. This does not guarantee when the model server
+will release its own compute resources.
+
+The `conversation` check interrupts a question after the HTTP request is
+sent. It measures when the controller worker becomes available again and
+checks that the abandoned question stays out of subsequent context.
+Question-to-dispatch durations in that check use typed input. For synthetic
+speech onset measurements use the separate `latency` check.
+
 ### Follow-up explanations
 
 Try “I'm struggling with today's lecture. Could you help me?” Confirm the

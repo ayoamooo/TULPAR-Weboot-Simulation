@@ -1,10 +1,17 @@
 """Local Ollama dialogue with a constrained, actuator-free response schema."""
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
+from http.client import HTTPConnection, HTTPResponse, HTTPSConnection
+from io import BufferedReader, RawIOBase
 import base64
 import json
 import os
 import re
+from select import select
+from threading import Event
+from time import monotonic
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
@@ -81,6 +88,83 @@ class InvalidTargetProposal(DialogueError):
     """Raised when the model proposes a target outside the registered scene."""
 
 
+_active_turn = ContextVar("tulpar_local_turn", default=None)
+
+
+class _ReplyReader(RawIOBase):
+    """Poll the connection when idle, including while waiting for HTTP headers.
+
+    Windows can leave recv blocked after shutdown from another thread.
+    Keep the socket on the worker and only signal an event from Webots.
+    """
+    def __init__(self, sock, cancelled):
+        self.sock = sock
+        self.raw = sock.makefile("rb", buffering=0)
+        self.cancelled = cancelled
+        self.timeout = sock.gettimeout()
+
+    def makefile(self, mode):
+        # HTTPResponse owns this buffer and closes it even on a partial reply.
+        return BufferedReader(self)
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        deadline = monotonic() + self.timeout
+        while not self.cancelled.is_set():
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise TimeoutError("Local model timed out.")
+            if ((hasattr(self.sock, "pending") and self.sock.pending())
+                    or select([self.raw], [], [], min(.05, remaining))[0]):
+                return self.raw.readinto(buffer)
+        raise DialogueError("Turn cancelled.")
+
+    def close(self):
+        self.raw.close()
+        super().close()
+
+
+class ModelTurn:
+    """Own one worker turn, including any validation retries or vision calls."""
+
+    def __init__(self):
+        self._cancelled = Event()
+
+    @contextmanager
+    def active(self):
+        token = _active_turn.set(self)
+        try:
+            yield
+        finally:
+            _active_turn.reset(token)
+
+    def cancel(self):
+        self._cancelled.set()
+
+    def _response(self, sock, *args, **kwargs):
+        return HTTPResponse(_ReplyReader(sock, self._cancelled), *args, **kwargs)
+
+    @contextmanager
+    def open(self, request, url, timeout):
+        # The caller has already validated the loopback URL. Use a dedicated
+        # connection so cancelling this turn cannot affect any other client.
+        connection = HTTPSConnection if url.scheme == "https" else HTTPConnection
+        if self._cancelled.is_set():
+            raise DialogueError("Turn cancelled.")
+        client = connection(url.hostname, url.port, timeout=timeout)
+        client.response_class = self._response
+        try:
+            client.request(request.get_method(), request.selector, request.data, dict(request.header_items()))
+            with client.getresponse() as response:
+                if not 200 <= response.status < 300:
+                    raise DialogueError(f"Local model returned HTTP {response.status}.")
+                yield response
+        finally:
+            client.close()
+
+
 class _NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         raise DialogueError("The local model endpoint tried to redirect the request.")
@@ -92,6 +176,8 @@ def urlopen(request, *, timeout):
     if (url.scheme not in {"http", "https"} or url.username is not None
             or url.hostname not in {"localhost", "127.0.0.1", "::1"}):
         raise DialogueError("The model requires a loopback address.")
+    if turn := _active_turn.get():
+        return turn.open(request, url, timeout)
     return build_opener(ProxyHandler({}), _NoRedirect()).open(request, timeout=timeout)
 
 
