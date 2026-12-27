@@ -807,7 +807,7 @@ class Classroom:
         if job.frame is None and not job.explain and not RECALL_QUESTION.match(clean(job.text)):
             c.dialogue_history.extend((("user", job.text), ("assistant", plan.response)))
             c.dialogue_history = c.dialogue_history[-SESSION_MESSAGES:]
-        c.set_emotion(plan.emotion)
+        c.set_emotion(plan.emotion, spoken=True)
         c.say(plan.response)
         c.log("classroom_model", "answered", image=job.frame is not None)
 

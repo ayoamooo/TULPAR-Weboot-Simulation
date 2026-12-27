@@ -206,6 +206,7 @@ class TulparController:
         self.range_retry_announced = False
         self.pending_stop_time = None
         self.emotion = "neutral"
+        self.spoken_face_pending = False
         self.last_face_frame_time = -1.0
         self.display_signature = ""
         self.measured_joints = None
@@ -458,6 +459,11 @@ class TulparController:
                     self.log("voice_latency", "playback", **timing.measurements(dispatched_at, time.monotonic()))
                 self._observe_interaction("observe_speaker", True, now)
 
+        # Present a conversational expression on the first output frame after
+        # Webots processes the speech command. Render even if audio failed.
+        if getattr(self, "spoken_face_pending", False):
+            self.draw_face(self.emotion, now)
+
         while True:
             try:
                 error = self.voice_errors.get_nowait()
@@ -532,7 +538,7 @@ class TulparController:
                 if result.action == "move_to_object":
                     self.handle_natural_object_request(transcript, result)
                 else:
-                    self.set_emotion(result.emotion)
+                    self.set_emotion(result.emotion, spoken=True)
                     self.say(result.response)
                 self.log("local_dialogue", "spoken", schema_valid=True, action=result.action,
                          response_char_count=len(result.response), emotion=result.emotion)
@@ -750,6 +756,7 @@ class TulparController:
         return aperture_at(self.speech_cues, now - start)
 
     def draw_face(self, emotion, time_s=None):
+        self.spoken_face_pending = False
         self.emotion = emotion
         if time_s is None:
             time_s = self.robot.getTime()
@@ -780,7 +787,7 @@ class TulparController:
             self.chest_light.set(int(light))
             self.last_light = light
         now = self.robot.getTime()
-        if now - self.last_face_frame_time >= 0.06:
+        if not self.spoken_face_pending and now - self.last_face_frame_time >= 0.06:
             self.draw_face(self.emotion, now)
 
     def capture_scene(self, name):
@@ -863,13 +870,20 @@ class TulparController:
             ):
                 self.trial_scenario_success = True
 
-    def set_emotion(self, emotion):
+    def set_emotion(self, emotion, *, spoken=False):
         record = self._interaction_dispatch(
             "face", signature=getattr(self, "display_signature", "")
         )
         interaction_id = record["id"] if record is not None else None
         self._interaction_dispatch("arm")
-        self.draw_face(emotion)
+        if spoken:
+            # The arm motors and speaker also take effect at robot.step().
+            # Keep the thinking face until the same output cycle. Immediate
+            # safety cues always replace any pending expression.
+            self.emotion = emotion
+            self.spoken_face_pending = True
+        else:
+            self.draw_face(emotion)
         extra = {"interaction_id": interaction_id} if interaction_id is not None else {}
         self.log("face_display", "emotion_started", emotion=emotion, **extra)
         self.log("arm_pose", "emotion_started", emotion=emotion, **extra)

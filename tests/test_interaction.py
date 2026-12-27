@@ -155,6 +155,7 @@ def fake_controller():
     c.camera.getHeight.return_value = 480
     c.face = MagicMock()
     c.last_face_frame_time = -1.0
+    c.spoken_face_pending = False
     c.last_utterance = None
     c.last_robot_speech_time = None
     c.last_speaker_playback_state = False
@@ -164,6 +165,43 @@ def fake_controller():
 
 
 class ControllerInteractionTests(unittest.TestCase):
+    @patch.object(controller_module, "draw_visor")
+    def test_spoken_expression_is_rendered_on_first_output_frame_even_without_audio(self, draw):
+        for audible in (True, False):
+            with self.subTest(audible=audible):
+                draw.reset_mock()
+                c = fake_controller()
+                c.chest_light, c.last_light = MagicMock(), None
+                c.dialogue_pending_epoch = None
+                c.transcripts, c.voice_errors, c.voice_quality, c.dialogue_results = (Queue() for _ in range(4))
+                c.set_emotion("happy", spoken=True)
+                c.say("That's a great question.")
+                record = c.interaction.active
+                self.assertIn("arm", record["dispatch"])
+                self.assertIn("speech", record["dispatch"])
+                self.assertNotIn("face", record["onset"])
+                c.robot.getTime = lambda: 10.032
+                c.speaker.isSpeaking.return_value = audible
+                c.update_face_animation()
+                draw.assert_not_called()
+                c.process_voice_io()
+                self.assertFalse(c.spoken_face_pending)
+                self.assertEqual(draw.call_args.args[1], "happy")
+                self.assertEqual(draw.call_args.kwargs["speaking"], audible)
+                self.assertIn("face", record["onset"])
+                self.assertEqual("speech" in record["onset"], audible)
+                c.process_voice_io()
+                draw.assert_called_once()
+
+    @patch.object(controller_module, "draw_visor")
+    def test_immediate_face_replaces_pending_reply(self, draw):
+        c = fake_controller()
+        c.set_emotion("happy", spoken=True)
+        c.draw_face("angry")
+        self.assertFalse(c.spoken_face_pending)
+        self.assertEqual(c.emotion, "angry")
+        draw.assert_called_once()
+
     def test_new_turn_overtakes_a_stalled_local_model_before_headers_or_mid_reply(self):
         for headers in (False, True):
             with self.subTest(headers=headers):
