@@ -1220,6 +1220,49 @@ class TaskTests(unittest.TestCase):
             job.run()
         self.assertEqual(model.call_count, 2)
 
+    @patch("core.classroom.request_structured")
+    def test_new_subject_does_not_copy_a_previous_illustration_or_the_slide(self, model):
+        for question in ("How does a compass work?", "Why is the sky blue?", "What is evaporation?"):
+            with self.subTest(question=question):
+                old = "A compass points north."
+                job = Request(0, question, (), "", explain="Motion",
+                              prior_question="Could you give me another example?", prior_explanation=old)
+                model.return_value = '{"answer":"I can explain the principle."}'
+                self.assertFalse(job.run().steps)
+                data = json.loads(model.call_args.args[0][-1]["content"])
+                self.assertEqual(data, dict(heading="", prior_question="", previous="", question=question))
+                self.assertEqual(job.prior_explanation, old)
+
+    @patch("core.classroom.request_structured", return_value='{"answer":"The same mechanism also applies here."}')
+    def test_dependent_turn_retains_the_subject_and_previous_answer(self, model):
+        for question in ("Why does that happen?", "How does it work?", "What about rain?",
+                         "What did we just talk about?"):
+            with self.subTest(question=question):
+                previous = "Condensation can produce droplets."
+                prior = "How do clouds form?"
+                job = Request(0, question, (), "", explain="Motion", prior_question=prior,
+                              prior_explanation=previous)
+                self.assertFalse(job.run().steps)
+                data = json.loads(model.call_args.args[0][-1]["content"])
+                self.assertEqual(data["previous"], previous)
+                self.assertEqual(data["prior_question"], prior)
+
+    @patch("core.classroom.request_structured")
+    def test_new_example_keeps_the_last_explanation_without_reviving_the_slide(self, model):
+        previous = "Condensation can produce droplets on cold glass."
+        question = "Can you give another example?"
+        job = Request(1, question, (), "", explain="Motion", prior_question="Why is it wet?",
+                      prior_explanation=previous)
+        model.side_effect = ['{"setting":"room","answer":"Could you pick a place?"}',
+                             '{"setting":"bathroom","answer":"Moist air cools on the mirror and forms fine droplets."}']
+        response = job.run()
+        messages, schema = model.call_args.args
+        self.assertEqual(schema["required"], ["setting", "answer"])
+        self.assertEqual(json.loads(messages[-1]["content"]), {"fact_to_illustrate": previous, "request": question})
+        self.assertIn("mirror", response.response)
+        self.assertFalse(response.steps)
+        self.assertEqual(model.call_count, 2)
+
     def test_open_question_only_accepts_a_spoken_reply(self):
         h = (("user", "How do clouds form?"), ("assistant", "Water condenses."))
         job = Request(0, "What about rain?", h, "")

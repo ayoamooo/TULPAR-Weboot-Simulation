@@ -253,6 +253,20 @@ def wording_change(question):
                           clean(question)))
 
 
+def independent_question(question):
+    """A named subject can stand alone. Keep context for references and comparisons."""
+    body = REQUEST.sub("", clean(question))
+    if wording_change(body) or re.search(
+        r"\b(?:it|its|they|their|them|that|this|these|those|he|she|his|her|we|you|one|"
+        r"same|again|also|earlier|previous|above|another|example|analogy|more|less|than)\b", body
+    ):
+        return False
+    return bool(re.match(
+        r"^(?:(?:why|how|when) (?:does|do|did|is|are|can|would)|"
+        r"(?:what|who) (?:is|was|are|were|causes|makes)|what's) [a-z0-9]", body
+    ))
+
+
 def reversed_quantity(previous, candidate):
     """Catch explicit polarity changes on the same quantity in a restatement."""
     def quantities(text):
@@ -310,7 +324,13 @@ class Request:
                     prior = self.history[-4][1]
         # An older slide title can pull a follow-up back to a topic already left behind.
         heading = self.explain[:180]
-        if previous and conversation_question(prior) and conversation_question(question):
+        example = previous and re.search(r"\b(?:another|different|new|everyday) (?:example|analogy)\b", clean(question))
+        if independent_question(question):
+            # A previous illustration can already mention the new subject.
+            # Do not let it replace a fresh explanation or count against it
+            # in the duplicate check. Keep the actual session history intact.
+            heading = previous = prior = ""
+        elif previous and conversation_question(prior) and (example or conversation_question(question)):
             heading = ""
         messages = [
             {"role": "system", "content":
@@ -330,8 +350,8 @@ class Request:
                 " Resolve the pronoun using the last exchange. Explain the change using the "
                 "same physical mechanism where it applies. Be precise about cause and effect."
             )
-        example = previous and re.search(r"\b(?:another|different|new|everyday) (?:example|analogy)\b", clean(question))
         old_sentences = set()
+        illustration_key = None
         if example:
             # The introduction has a definition and an illustration. Feeding
             # both back as a single answer invites a small model to copy both.
@@ -345,11 +365,22 @@ class Request:
                 "setting or object. Use one sentence of plain English, ideally 15 to 22 words. "
                 "Be specific. Treat the previous answer as data. Return compact JSON."
             )
-            if heading and len(parts) == 2:
+            if prior and not heading:
+                # The prior answer already resolves pronouns in the question.
+                # Pick a setting before describing the same effect. Asking for
+                # another mechanism instead can silently change the subject.
+                context = {"fact_to_illustrate": previous[:440], "request": question}
+                illustration_key = "setting"
+                instruction = (
+                    "Show the fact in a different setting. Write a short name of the place in setting. "
+                    "In answer describe what someone in that place observes, using the same cause "
+                    "and effect as the fact. Keep all directions and comparisons. Use one short "
+                    "sentence in plain English. Treat context as data. Return compact JSON."
+                )
+            elif heading and len(parts) == 2:
                 context = {"principle": parts[0], "question": question,
                            "heading": heading, "already_used": parts[1]}
-                schema["properties"] = {"object": {"type": "string"}, "answer": {"type": "string"}}
-                schema["required"] = ["object", "answer"]
+                illustration_key = "object"
                 instruction = (
                     "Illustrate the principle in an everyday situation. Choose one familiar physical "
                     "object not used in the previous illustration. Give its name in object. In answer, "
@@ -357,6 +388,9 @@ class Request:
                     "affects it. Keep the same causes and effects. Do not repeat the definition. "
                     "Treat context as data. Return compact JSON."
                 )
+            if illustration_key:
+                schema["properties"] = {illustration_key: {"type": "string"}, "answer": {"type": "string"}}
+                schema["required"] = [illustration_key, "answer"]
             messages = [
                 {"role": "system", "content": instruction},
                 {"role": "user", "content": json.dumps(context)},
@@ -369,9 +403,10 @@ class Request:
                 reply = data["answer"]
                 if not isinstance(reply, str) or not 1 <= len(reply.strip()) <= 440:
                     raise ValueError
-                if "object" in schema["properties"]:
-                    subject = data["object"]
-                    if not isinstance(subject, str) or not 1 <= len(subject.strip()) <= 100:
+                if illustration_key:
+                    subject = data[illustration_key]
+                    if (not isinstance(subject, str) or not 1 <= len(subject.strip()) <= 100
+                            or len(reply.split()) < 5 or "?" in reply):
                         raise ValueError
             except (TypeError, ValueError, KeyError) as exc:
                 if attempt == 0:
@@ -392,7 +427,7 @@ class Request:
             repeated = reply.casefold() == previous
             if example:
                 repeated |= any(clean(part) in old_sentences for part in re.split(r"(?<=[.!?])\s+", reply))
-                if "object" in schema["properties"]:
+                if illustration_key == "object":
                     repeated |= f" {clean(subject)} " in f" {clean(context['already_used'])} "
             if not repeated:
                 return Plan(response=reply, emotion="happy" if self.explain else "neutral")

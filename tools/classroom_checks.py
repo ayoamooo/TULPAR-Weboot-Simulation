@@ -760,6 +760,11 @@ def check_topic_change(c, speak, until):
         assert all(abandoned != text for _, text in c.dialogue_history)
         assert before != c.last_utterance and "gravit" not in answer and "slide" not in answer
         assert any(term in answer for term in related), question
+        if question == "Could you give me another example?":
+            # A previously observed topic drift mentioned sunlight, but simply
+            # replaced the discussion of atmospheric scattering with rainbows.
+            assert "rainbow" not in answer and "?" not in answer, answer
+            assert any(term in answer for term in ("scatter", "horizon", "sunrise", "sunset", "dawn", "dusk"))
         # A topic match alone missed a reversed explanation of low-angle sunlight.
         if any(word in answer for word in ("dawn", "sunrise", "sunset")):
             assert not any(error in answer for error in ("less atmosphere", "less air", "shorter path")), answer
