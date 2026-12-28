@@ -822,6 +822,9 @@ def lesson_dialogue(c, step, *, return_first=False):
         assert r.last_explanation == first
         until(lambda: r.last_explanation != first, stationary=True)
         print("QA example after returning", r.last_explanation, flush=True)
+        example = r.last_explanation.strip()
+        assert len(example.split()) >= 5 and "?" not in example, "Expected an illustration after the return"
+        assert example.casefold().rstrip(".!") not in first.casefold(), "Repeated part of the original answer"
     assert error < .08 and not r.queue and r.lesson_origin is None
 
 

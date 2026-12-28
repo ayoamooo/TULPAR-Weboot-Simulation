@@ -1259,6 +1259,34 @@ class TaskTests(unittest.TestCase):
             self.assertEqual(voice.call_count, 2)
 
     @patch("core.classroom.request_structured")
+    def test_lesson_example_keeps_the_principle_and_rejects_a_copied_sentence(self, model):
+        first = "Friction slows sliding objects. A puck slides further on ice."
+        question = "Come back and give me an everyday example."
+        job = Request(1, question, (), "", explain="Friction", prior_explanation=first)
+        model.side_effect = ['{"object":"ice rink","answer":"A puck slides further on ice."}',
+                             '{"object":"bicycle","answer":"Bicycle brakes rub the rim to slow the wheel."}']
+        reply = job.run()
+        self.assertIn("Bicycle brakes", reply.response)
+        self.assertFalse(reply.steps)
+        retry = json.loads(model.call_args.args[0][-1]["content"])
+        self.assertEqual(retry["principle"], "Friction slows sliding objects.")
+        self.assertEqual(retry["heading"], "Friction")
+        self.assertEqual(retry["question"], question)
+        self.assertNotIn("puck", repr(retry))
+        self.assertEqual(model.call_args.args[1]["required"], ["object", "answer"])
+
+    @patch("core.classroom.request_structured")
+    def test_second_example_changes_the_object_and_never_routes_the_subject(self, model):
+        first = "Masses attract one another. A falling apple accelerates toward Earth."
+        job = Request(1, "Another example please", (), "", explain="Gravitation", prior_explanation=first)
+        model.side_effect = ['{"object":"apple","answer":"An apple falls from a branch."}',
+                             '{"object":"ball","answer":"Gravity pulls a ball back to the ground.","steps":["go_door"]}']
+        reply = job.run()
+        self.assertIn("ball", reply.response)
+        self.assertFalse(reply.steps)
+        self.assertEqual(model.call_count, 2)
+
+    @patch("core.classroom.request_structured")
     def test_no_third_generation_or_old_example_after_two_duplicates(self, model):
         previous = "A rolling ball keeps moving."
         model.return_value = json.dumps({"answer": previous})
