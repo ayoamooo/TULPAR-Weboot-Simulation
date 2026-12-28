@@ -955,6 +955,17 @@ class Classroom:
             self.cancel()
             c.say("Cancelled.", utterance_type="safety")
             return
+        # Occupancy is not part of a Webots furniture pose. Check this
+        # constraint before a spatial selector or a tour can discard it.
+        if (re.search(r"\b(?:empty|free|vacant|occupied|available|unoccupied)\b", phrase)
+                and re.search(r"\b(?:chairs?|seats?|desks?|tables?)\b", phrase)
+                and not cancels_travel(phrase)):
+            if revised is not None or replacement_request(text):
+                self.cancel()
+            elif not self.current or TRAVEL.match(REQUEST.sub("", phrase)):
+                self.cancel(remember=True)
+            c.say("The map doesn't tell me which seats are occupied. I can locate the nearest chair.")
+            return
         tour_plan = parse_tour(revised or text)
         if tour_plan is not None:
             self.cancel()
@@ -1091,13 +1102,6 @@ class Classroom:
         if identity := model_identity(phrase):
             c.cancel_pending_dialogue()
             c.say(identity)
-            return
-        if re.search(r"\b(?:empty|free|vacant|occupied|available|unoccupied)\b", phrase) and re.search(
-            r"\b(?:chairs?|seats?|desks?|tables?)\b", phrase
-        ):
-            if self.current and TRAVEL.match(REQUEST.sub("", phrase)):
-                self.cancel(remember=True)
-            c.say("The map doesn't tell me which seats are occupied. I can locate the nearest chair.")
             return
         if skill := room_count_query(phrase):
             self.map_answer(skill)

@@ -1077,6 +1077,30 @@ class TaskTests(unittest.TestCase):
             self.assertIsNone(self.room.drive.key)
             self.assertFalse(self.room.proposed)
         self.assertTrue(self.c.dialogue_requests.empty())
+        self.assertIn("occupied", self.c.say.call_args.args[0])
+
+    def test_occupancy_takes_priority_over_distance_and_prevents_partial_visits(self):
+        r, c = self.room, self.c
+        for question in ("Go to the nearest empty seat", "Is the nearest chair occupied?",
+                         "Visit the door then an available desk", "Go to a free seat near the board"):
+            with self.subTest(question=question):
+                r.handle("Visit the board then the screen")
+                self.assertTrue(r.proposed)
+                r.handle(question, semantic=True)
+                self.assertIn("occupied", c.say.call_args.args[0])
+                r.handle("yes")
+                self.assertFalse(r.proposed or r.drive.key or r.queue or r.saved)
+                self.assertTrue(c.dialogue_requests.empty())
+
+    def test_occupancy_question_preserves_trip_but_replacement_withdraws_it(self):
+        r = self.room
+        r.handle("Go to the board")
+        r.handle("Are there any vacant chairs?", semantic=True)
+        self.assertEqual(r.drive.key, "board")
+        r.handle("Actually go to the nearest empty seat instead", semantic=True)
+        self.assertFalse(r.drive.key or r.saved or r.proposed or r.queue)
+        r.handle("resume")
+        self.assertFalse(r.drive.key)
 
     def test_seat_binding_cannot_drift_during_confirmation(self):
         self.move_chair()
