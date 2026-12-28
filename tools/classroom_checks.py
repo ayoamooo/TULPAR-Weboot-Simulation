@@ -5,6 +5,7 @@ isolated copy of the scene, a fresh controller and no microphone model path.
 """
 from __future__ import annotations
 
+from contextlib import nullcontext
 import json
 import hashlib
 import math
@@ -1027,7 +1028,10 @@ def run(Controller, step, folder):
     os.environ.pop("TULPAR_VOSK_MODEL", None)
     os.environ.pop("TULPAR_EVALUATION", None)
     os.environ["TULPAR_AUTO_DEMO"] = "0"
-    with patch("__main__.warm_local_dialogue"), patch.object(Controller, "say"):
+    # Time the same startup path as the classroom. Do not delay the first
+    # question to wait for the language model. Other suites isolate their work.
+    preload = nullcontext() if os.environ["QA_SUITE"] == "latency" else patch("__main__.warm_local_dialogue")
+    with preload, patch.object(Controller, "say"):
         c = Controller()
     c.qa_returns = []
     try:
@@ -1200,6 +1204,7 @@ def check_manifest(root, folder, suite, mode, model):
         "ollama_model": os.getenv("TULPAR_OLLAMA_MODEL", "qwen3:4b"),
         "vision_model": os.getenv("TULPAR_VISION_MODEL", "qwen2.5vl:3b"),
         "paced_audio": suite == "latency",
+        "dialogue_preload": suite == "latency",
         "panel_order": CONDITIONS if suite == "panel" else None,
     }
 
@@ -1275,6 +1280,12 @@ def campaign_summary(folder, suites):
         if (meta["mode"] != execution_mode(name) or meta["paced_audio"] != (name == "latency")
                 or meta["panel_order"] != (list(CONDITIONS) if name == "panel" else None)):
             issues.append(f"{name} has unexpected timing or panel settings")
+        # The original campaigns predate this field. Preserve their summaries
+        # and distinguish them from a run that requested interactive preload.
+        if "dialogue_preload" in meta:
+            row["dialogue_preload"] = meta["dialogue_preload"]
+            if meta["dialogue_preload"] is not (name == "latency"):
+                issues.append(f"{name} has unexpected dialogue preload settings")
         row.update(mode=meta["mode"], bundle_sha256=digest)
         settings = {k: meta[k] for k in ("revision", "sources_modified", "vosk", "backend",
                                          "ollama_model", "vision_model")}

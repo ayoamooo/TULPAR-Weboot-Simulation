@@ -43,7 +43,7 @@ header>div,main{padding:10px}.actions{display:none}section,dl,tr{break-inside:av
 <main>
 <dl id="totals"></dl>
 <section id="voice"><h2>From speech to playback</h2>
-<p>One paced turn per condition. Each bar divides the wall time until Webots reports playback. Recognition includes the wait for the end of speech. An early Stop can start its clock at recognition.</p>
+<p>One paced turn per condition. Each bar divides the wall time until Webots reports playback. Recognition includes the wait for the end of speech. An early Stop can start its clock at recognition. <span id="preload"></span></p>
 <div class="legend"><span><i style="background:var(--voice)"></i>Recognition</span><span><i style="background:var(--plan)"></i>Decision to dispatch</span><span><i style="background:var(--speaker)"></i>Speaker startup</span></div>
 <div class="box"><table><thead><tr><th>Request</th><th>Clock starts at</th><th>Recognition</th><th>Decision</th><th>Speaker</th><th>Wall time</th><th>Total</th></tr></thead><tbody id="turns"></tbody></table></div>
 <p id="hush"></p></section>
@@ -66,6 +66,9 @@ header>div,main{padding:10px}.actions{display:none}section,dl,tr{break-inside:av
 <script>
 "use strict";
 const data=/*DATA*/;
+document.getElementById("preload").textContent=data.suites.find(t=>t.suite==="latency")?.dialogue_preload
+ ? "The controller requested a local model preload at startup. The first question did not wait for it to finish."
+ : "This run has no recorded request to preload the dialogue model.";
 const $=id=>document.getElementById(id);
 const num=(x,d=1,u="")=>Number.isFinite(x)?x.toFixed(d)+u:"—";
 const ms=x=>Number.isFinite(x)?num(1000*x,1," ms"):"—";

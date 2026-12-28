@@ -186,6 +186,20 @@ class ClassroomCheckTests(TestCase):
         self.assertEqual(report["passed"], 1)
         self.assertIn("timing", report["issues"][0])
 
+    def test_campaign_records_the_preload_request_and_detects_changed_conditions(self):
+        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "QA PASSED")):
+            folder = checks.run_campaign(self.root, ("latency",))
+        path = folder / "latency/manifest.json"
+        meta = json.loads(path.read_text(encoding="utf8"))
+        self.assertIs(meta["dialogue_preload"], True)
+        self.assertTrue(checks.campaign_summary(folder, ("latency",))["results"][0]["dialogue_preload"])
+        meta["dialogue_preload"] = False
+        path.write_text(json.dumps(meta), encoding="utf8")
+        self.assertFalse(checks.campaign_summary(folder, ("latency",))["verified"])
+        del meta["dialogue_preload"]
+        path.write_text(json.dumps(meta), encoding="utf8")
+        self.assertNotIn("dialogue_preload", checks.campaign_summary(folder, ("latency",))["results"][0])
+
     def test_optimised_python_cannot_disable_webots_checks(self):
         with patch.dict(checks.os.environ, PYTHONOPTIMIZE="1"), self.assertRaisesRegex(SystemExit, "assertions"):
             checks.main("panel")

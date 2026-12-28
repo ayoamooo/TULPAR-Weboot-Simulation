@@ -165,6 +165,33 @@ def fake_controller():
 
 
 class ControllerInteractionTests(unittest.TestCase):
+    def test_only_classroom_preloads_before_device_setup(self):
+        class ReachedKeyboard(Exception):
+            pass
+        with patch.object(controller_module, "Supervisor") as supervisor, \
+                patch.object(controller_module, "Keyboard", side_effect=ReachedKeyboard), \
+                patch.object(controller_module, "Thread") as thread:
+            supervisor.return_value.getFromDef.return_value = None
+            with self.assertRaises(ReachedKeyboard):
+                TulparController()
+            thread.assert_not_called()
+            supervisor.return_value.getFromDef.return_value = object()
+            with self.assertRaises(ReachedKeyboard):
+                TulparController()
+            thread.assert_called_once_with(target=controller_module.warm_local_dialogue,
+                                           name="tulpar-dialogue-load", daemon=True)
+            thread.return_value.start.assert_called_once_with()
+
+    def test_preload_is_never_in_the_dialogue_queue(self):
+        c = fake_controller()
+        c.aktobe = True
+        c.evaluation_profile, c.auto_demo = "", False
+        c.dialogue_requests = Queue()
+        c.dialogue_requests.put(None)
+        with patch.object(controller_module, "warm_local_dialogue") as preload:
+            c._dialogue_loop()
+        preload.assert_not_called()
+
     def test_waiting_for_a_new_seat_approach_does_not_require_old_waypoints(self):
         c = fake_controller()
         c.aktobe, c.action = True, "approach"

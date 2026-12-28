@@ -90,6 +90,9 @@ class TulparController:
         self.robot = Supervisor()
         self.aktobe = self.robot.getFromDef("AKTOBE_CLASSROOM") is not None
         if self.aktobe:
+            # Overlap loading the weights with device setup and ASR startup.
+            # A slow speculative request must never hold the dialogue queue.
+            Thread(target=warm_local_dialogue, name="tulpar-dialogue-load", daemon=True).start()
             self.floor_start = [1.21, 0.0, 0.07]
             self.tabletop_start = [2.65, -2.33, 0.85]
         self.session_id = uuid4().hex
@@ -330,8 +333,6 @@ class TulparController:
 
     def _dialogue_loop(self):
         """Keep local LLM latency off the Webots motor-control loop."""
-        if self.aktobe and not self.evaluation_profile and not self.auto_demo:
-            warm_local_dialogue()
         while True:
             request = self.dialogue_requests.get()
             if request is None:
