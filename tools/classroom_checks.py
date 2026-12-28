@@ -5,7 +5,7 @@ isolated copy of the scene, a fresh controller and no microphone model path.
 """
 from __future__ import annotations
 
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 import json
 import hashlib
 import math
@@ -209,26 +209,25 @@ def inspect_trip(c, step, say, folder, key, index):
     assert not room.drive.key and not c.dialogue_pending_epoch
 
 
-def synthetic_turn(path, model, prompt, *, snr=None, seed=0, allow_clarification=False):
+@contextmanager
+def synthetic_turns(path, model):
+    """Keep one streaming recogniser alive across a conversation, without opening the mic."""
     from queue import Queue
+    from core.classroom_plan import room_count_query
     from core.experiment import frames, synthesise
     from core.free_speech import SpeechTurn, UnclearSpeech
     from core.microphone import VoskMicrophone
     from core.speech_robustness import noisy
     from core.speech_timing import TimedTranscript
 
-    _, clips = synthesise([prompt])
     output = Queue()
     listener = VoskMicrophone(path, output.put, print, stop_assist=True,
-                              free_speech_root=Path(os.environ["QA_ROOT"]), time_responses=True)
-    listener.prepare_decoder(model)
-    assert listener.second_pass, "Install local Whisper Small first"
-    listener.second_pass.start()
-    try:
-        deadline = time.monotonic() + 60
-        while not listener.second_pass.ready:
-            assert not listener.second_pass.closed and time.monotonic() < deadline
-            time.sleep(.05)
+                              free_speech_root=Path(os.environ["QA_ROOT"]), time_responses=True,
+                              read_only_query=room_count_query)
+
+    def recognise(prompt, *, snr=None, seed=0, allow_clarification=False):
+        assert output.empty(), "Previous turn delivered an extra transcript"
+        _, clips = synthesise([prompt])
         for frame in frames(noisy(clips[prompt], snr, seed)):
             listener.feed_frame(frame)
         turn = output.get(timeout=30)
@@ -240,13 +239,24 @@ def synthetic_turn(path, model, prompt, *, snr=None, seed=0, allow_clarification
         assert isinstance(turn, SpeechTurn) and output.empty(), type(turn).__name__
         print("QA synthetic input", turn.text, flush=True)
         return turn
+
+    try:
+        listener.prepare_decoder(model)
+        assert listener.second_pass, "Install local Whisper Small first"
+        listener.second_pass.start()
+        deadline = time.monotonic() + 60
+        while not listener.second_pass.ready:
+            assert not listener.second_pass.closed and time.monotonic() < deadline
+            time.sleep(.05)
+        yield recognise
+        assert output.empty(), "Unexpected transcript after the final input"
     finally:
         listener.stop()
 
 
-def free_speech(c, step, path, model, say):
+def free_speech(c, step, recognise, say):
     prompt = "Can you park by the spot where they keep the books and give me a wave?"
-    c.transcripts.put(synthetic_turn(path, model, prompt))
+    c.transcripts.put(recognise(prompt))
     r = c.room
     for _ in range(5000):
         tick(c, step)
@@ -282,7 +292,7 @@ def free_speech(c, step, path, model, say):
     assert not (r.proposed or r.drive.key or r.queue or r.current)
 
 
-def relative_trip(c, step, path, model, say):
+def relative_trip(c, step, recognise, say):
     """Use actual scene centres as an independent check on a mixed spoken itinerary."""
     from core.speech_timing import TimedTranscript
     r = c.room
@@ -295,7 +305,7 @@ def relative_trip(c, step, path, model, say):
     desk = nearest(lambda k: k[0].isdigit(), "board")
     prompt = ("Go to the chair closest to where the books are kept and wave, "
               "then the desk closest to the board and nod, then come back.")
-    turn = synthetic_turn(path, model, prompt, allow_clarification=True)
+    turn = recognise(prompt, allow_clarification=True)
     if isinstance(turn, TimedTranscript):
         assert turn.transcript.gesture_conflict
         c.transcripts.put(turn)
@@ -306,9 +316,13 @@ def relative_trip(c, step, path, model, say):
         assert c.dialogue_pending_epoch is None
         for _ in range(600):
             tick(c, step)
+            assert not (r.drive.key or r.current or r.queue or r.proposed or r.saved)
+            assert c.dialogue_pending_epoch is None
             if c.robot.getTime() - c.last_robot_speech_time > c.robot_speech_suppression_duration_s + .12:
                 break
-        turn = synthetic_turn(path, model, prompt.replace("and nod,", "and nod your head,"))
+        else:
+            raise AssertionError("Clarification speech guard did not clear")
+        turn = recognise(prompt.replace("and nod,", "and nod your head,"))
         print("QA clarified with a fresh full utterance", flush=True)
     else:
         print("QA understood on first pass", flush=True)
@@ -356,12 +370,12 @@ def relative_trip(c, step, path, model, say):
     assert not (r.current or r.queue or r.drive.key or r.saved or r.proposed)
 
 
-def tour_trip(c, step, path, model, say):
+def tour_trip(c, step, recognise, say):
     """Synthetic change during an announcement, then optimise and return to the actual departure."""
     r = c.room
-    change = synthetic_turn(path, model, "Actually, go to the door and wave instead.")
-    visit = synthetic_turn(path, model, "Visit the board, the back of the room and the screen "
-                           "in any order and come back.")
+    change = recognise("Actually, go to the door and wave instead.")
+    visit = recognise("Visit the board, the back of the room and the screen "
+                      "in any order and come back.")
     c.dispatch_spoken_text("Go to the bookshelf, nod, then the board and come back", keyboard=True)
     assert r.proposed == ("go_shelf", "nod", "go_board", "return_origin")
     c.dispatch_spoken_text("Yes", keyboard=True)
@@ -441,8 +455,8 @@ def tour_trip(c, step, path, model, say):
     assert arrivals == [other, first]
 
     # Ground the noisy request against the live room, then interrupt its first leg.
-    far = synthetic_turn(path, model, "Visit the seat farthest from the board, then the bookshelf.",
-                         snr=12, seed=8107)
+    far = recognise("Visit the seat farthest from the board, then the bookshelf.",
+                    snr=12, seed=8107)
     for _ in range(1000):
         if c.robot.getTime() - c.last_robot_speech_time > c.robot_speech_suppression_duration_s + .12:
             break
@@ -492,7 +506,7 @@ def tour_trip(c, step, path, model, say):
     assert r.drive.key == "door" and r.queue == ["go_shelf", "return_origin"]
     assert r.tour.origin == start and not r.saved
     print("QA unclear interruption and explicit resume", r.drive.key, r.queue, flush=True)
-    edit = synthetic_turn(path, model, "Please replace the bookshelf with the board.")
+    edit = recognise("Please replace the bookshelf with the board.")
     c.transcripts.put(edit)
     tick(c, step)
     print("QA mid-trip edit", r.proposed, c.last_utterance, flush=True)
@@ -514,7 +528,7 @@ def tour_trip(c, step, path, model, say):
 
     # Test a strict visit using a transient map input, without modifying the room.
     from core.telemetry import snapshot
-    addition = synthetic_turn(path, model, "Please add the door before the screen.")
+    addition = recognise("Please add the door before the screen.")
     c.dispatch_spoken_text("Visit the board and nod then the screen and wave then come back", keyboard=True)
     c.dispatch_spoken_text("yes", keyboard=True)
     assert r.drive.key == "board"
@@ -570,7 +584,7 @@ def tour_trip(c, step, path, model, say):
     print("QA map fault stopped the tour without automatic restart", flush=True)
 
 
-def spatial_trip(c, step, path, model, say):
+def spatial_trip(c, step, recognise, say):
     """Independent ground truth from the supervisor, then a full spoken trip."""
     r = c.room
     seats = {k: v.getPosition()[:2] for k, v in r.drive.nodes.items() if k.startswith("chair_")}
@@ -578,7 +592,7 @@ def spatial_trip(c, step, path, model, say):
     expected = min(seats, key=lambda k: math.dist(seats[k], shelf))
     origin = tuple(c.gps.getValues()[:2])
     prompt = "Could you go to the chair closest to where the books are kept and wave?"
-    c.transcripts.put(synthetic_turn(path, model, prompt))
+    c.transcripts.put(recognise(prompt))
     for _ in range(4000):
         tick(c, step)
         assert not r.drive.key and not r.current
@@ -1071,21 +1085,20 @@ def run(Controller, step, folder):
         wait(24)
         if os.environ["QA_SUITE"] == "latency":
             voice_latency(c, step, path, model, folder)
-        elif os.environ["QA_SUITE"] == "relative":
-            relative_trip(c, step, path, model, say)
-        elif os.environ["QA_SUITE"] == "tour":
-            tour_trip(c, step, path, model, say)
-        elif os.environ["QA_SUITE"] == "spatial":
-            spatial_trip(c, step, path, model, say)
-        elif os.environ["QA_SUITE"] == "trip_voice":
-            prompt = "Forget about the bookshelf, read the slide and explain it after you come back."
-            lesson_trip(c, step, return_first=True, spoken=(synthetic_turn(path, model, prompt), say))
+        elif os.environ["QA_SUITE"] in {"relative", "tour", "spatial", "free", "trip_voice"}:
+            suite = os.environ["QA_SUITE"]
+            with synthetic_turns(path, model) as recognise:
+                if suite == "trip_voice":
+                    prompt = "Forget about the bookshelf, read the slide and explain it after you come back."
+                    lesson_trip(c, step, return_first=True, spoken=(recognise(prompt), say))
+                else:
+                    check = {"relative": relative_trip, "tour": tour_trip,
+                             "spatial": spatial_trip, "free": free_speech}[suite]
+                    check(c, step, recognise, say)
         elif os.environ["QA_SUITE"] in {"trip", "trip_reverse"}:
             lesson_trip(c, step, return_first=os.environ["QA_SUITE"] == "trip")
         elif os.environ["QA_SUITE"] in {"lesson", "lesson_reverse", "conversation"}:
             lesson_dialogue(c, step, return_first=os.environ["QA_SUITE"] == "lesson_reverse")
-        elif os.environ["QA_SUITE"] == "free":
-            free_speech(c, step, path, model, say)
         elif os.environ["QA_SUITE"] in {"roundtrip", "memory", "board", "desk"}:
             roundtrip(c, step, say, folder, os.environ["QA_SUITE"])
         elif os.environ["QA_SUITE"] == "panel":

@@ -11,6 +11,46 @@ from unittest.mock import patch
 from tools import classroom_checks as checks
 
 
+class SyntheticTurnTests(TestCase):
+    def test_clarification_uses_fresh_audio_in_one_recogniser_session(self):
+        from core.free_speech import SpeechTurn, UnclearSpeech
+        from core.speech_timing import TimedTranscript
+
+        with patch.dict(checks.os.environ, QA_ROOT="."), \
+                patch("core.microphone.VoskMicrophone") as microphone, \
+                patch("core.experiment.synthesise") as speak, \
+                patch("core.experiment.frames", side_effect=lambda clip: [clip]):
+            listener = microphone.return_value
+            listener.second_pass.ready = True
+            conflict = TimedTranscript(UnclearSpeech(gesture_conflict=True), 0., .5, .8, "whisper")
+            clear = SpeechTurn("nod your head")
+            speak.side_effect = [("voice", {"nod": b"first"}), ("voice", {"nod your head": b"second"})]
+            def feed(frame):
+                microphone.call_args.args[1]({b"first": conflict, b"second": clear}[frame])
+            listener.feed_frame.side_effect = feed
+            with checks.synthetic_turns(Path("english"), "model") as recognise:
+                self.assertIs(recognise("nod", allow_clarification=True), conflict)
+                self.assertIs(recognise("nod your head"), clear)
+                listener.stop.assert_not_called()
+            listener.prepare_decoder.assert_called_once_with("model")
+            listener.second_pass.start.assert_called_once_with()
+            listener.start.assert_not_called()
+            listener.stop.assert_called_once_with()
+            self.assertEqual(microphone.call_count, 1)
+            self.assertEqual(speak.call_count, 2)
+
+    def test_stray_transcript_fails_the_suite_and_releases_the_decoder(self):
+        with patch.dict(checks.os.environ, QA_ROOT="."), \
+                patch("core.microphone.VoskMicrophone") as microphone:
+            listener = microphone.return_value
+            listener.second_pass.ready = True
+            with self.assertRaisesRegex(AssertionError, "extra transcript"):
+                with checks.synthetic_turns(Path("english"), "model") as recognise:
+                    microphone.call_args.args[1]("stale")
+                    recognise("another turn")
+            listener.stop.assert_called_once_with()
+
+
 class InterruptionProbeTests(TestCase):
     def test_return_measurement_uses_original_pose_and_wraps_heading(self):
         c = SimpleNamespace(qa_returns=[], gps=SimpleNamespace(getValues=lambda: (2.03, 1.04, 2.5)),
