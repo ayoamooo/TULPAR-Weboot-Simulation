@@ -66,8 +66,10 @@ header>div,main{padding:10px}.actions{display:none}section,dl,tr{break-inside:av
 <script>
 "use strict";
 const data=/*DATA*/;
-document.getElementById("preload").textContent=data.suites.find(t=>t.suite==="latency")?.dialogue_preload
- ? "The controller requested a local model preload at startup. The first question did not wait for it to finish."
+const timing=data.suites.find(t=>t.suite==="latency");
+document.getElementById("preload").textContent=timing?.launcher_preload
+ ? (timing.preload_ok ? "The local model loaded alongside Webots. The first question did not wait for the load to finish." : "Launcher preload was requested but has no verified completion.")
+ : timing?.dialogue_preload ? "The controller requested a local model preload at startup."
  : "This run has no recorded request to preload the dialogue model.";
 const $=id=>document.getElementById(id);
 const num=(x,d=1,u="")=>Number.isFinite(x)?x.toFixed(d)+u:"—";

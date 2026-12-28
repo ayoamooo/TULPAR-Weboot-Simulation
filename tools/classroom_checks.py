@@ -14,6 +14,7 @@ from pathlib import Path
 import shutil
 import statistics
 import subprocess
+import sys
 import time
 from unittest.mock import patch
 from urllib.request import ProxyHandler, build_opener
@@ -1050,8 +1051,8 @@ def run_checks(Controller, step, folder):
     os.environ.pop("TULPAR_VOSK_MODEL", None)
     os.environ.pop("TULPAR_EVALUATION", None)
     os.environ["TULPAR_AUTO_DEMO"] = "0"
-    # Time the same startup path as the classroom. Do not delay the first
-    # question to wait for the language model. Other suites isolate their work.
+    # The latency suite launches the same preload as START-AKTOBE.cmd. Do not
+    # delay the question to wait for it. Other suites isolate their work.
     preload = nullcontext() if os.environ["QA_SUITE"] == "latency" else patch("__main__.warm_local_dialogue")
     with preload, patch.object(Controller, "say"):
         c = Controller()
@@ -1261,10 +1262,18 @@ def main(suite, *, folder=None):
                QA_SUITE="slide" if suite == "alternate" else suite)
     mode = execution_mode(suite)
     manifest = check_manifest(root, folder, suite, mode, model)
+    env.pop("TULPAR_LAUNCH_PRELOAD", None)
+    launch_preload = suite == "latency" and manifest["backend"].strip().lower() == "ollama"
+    manifest["launcher_preload"] = launch_preload
     (folder / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf8")
     cmd = [str(home / "msys64/mingw64/bin/webots.exe"), "--minimize", "--batch",
            "--mode=" + mode, "--port=1241", "--stdout", "--stderr",
            str(folder / "worlds/tulpar_aktobe.wbt")]
+    preloader = None
+    if launch_preload:
+        preloader = subprocess.Popen([sys.executable, "-B", "-m", "core.preload"], cwd=folder,
+                                     env=env.copy(), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        env["TULPAR_LAUNCH_PRELOAD"] = "1"
     try:
         result = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 encoding="utf8", errors="replace", timeout=240)
@@ -1273,13 +1282,20 @@ def main(suite, *, folder=None):
         (folder / "outcome.json").write_text(
             json.dumps({"passed": False, "timeout_s": error.timeout}), encoding="utf8")
         raise
+    finally:
+        if preloader is not None and preloader.poll() is None:
+            preloader.terminate()
+            preloader.wait(timeout=5)
     (folder / "webots.log").write_text(result.stdout, encoding="utf8")
     log = folder / "checks.log"
     evidence = log.read_text(encoding="utf8", errors="replace") if log.is_file() else ""
     print("\n".join(line for line in evidence.splitlines() if line.startswith("QA ")))
     passed = result.returncode == 0 and evidence.splitlines().count("QA PASSED") == 1
-    (folder / "outcome.json").write_text(
-        json.dumps({"passed": passed, "exit_code": result.returncode}), encoding="utf8")
+    outcome = {"passed": passed, "exit_code": result.returncode}
+    if preloader is not None:
+        outcome["preload_exit_code"] = preloader.returncode
+        passed = outcome["passed"] = passed and preloader.returncode == 0
+    (folder / "outcome.json").write_text(json.dumps(outcome), encoding="utf8")
     if not passed:
         print(result.stdout[-1400:])
         print(evidence[-1400:])
@@ -1310,6 +1326,11 @@ def campaign_summary(folder, suites):
             row["dialogue_preload"] = meta["dialogue_preload"]
             if meta["dialogue_preload"] is not (name == "latency"):
                 issues.append(f"{name} has unexpected dialogue preload settings")
+        if "launcher_preload" in meta:
+            expected_launch = name == "latency" and meta["backend"].strip().lower() == "ollama"
+            if meta["launcher_preload"] is not expected_launch:
+                issues.append(f"{name} has unexpected launcher settings")
+            row["launcher_preload"] = meta["launcher_preload"]
         row.update(mode=meta["mode"], bundle_sha256=digest)
         settings = {k: meta[k] for k in ("revision", "sources_modified", "vosk", "backend",
                                          "ollama_model", "vision_model")}
@@ -1323,12 +1344,16 @@ def campaign_summary(folder, suites):
         if not (run / "outcome.json").is_file():
             continue
         outcome = json.loads((run / "outcome.json").read_text(encoding="utf8"))
+        preload_ok = not meta.get("launcher_preload") or outcome.get("preload_exit_code") == 0
+        if meta.get("launcher_preload"):
+            row["preload_ok"] = preload_ok
         log = run / "checks.log"
         lines = log.read_text(encoding="utf8", errors="replace").splitlines() if log.is_file() else []
         row["clarification"] = "QA clarified with a fresh full utterance" in lines
         if "timeout_s" in outcome:
             row["status"] = "timeout"
-        elif outcome.get("passed") is True and outcome.get("exit_code") == 0 and lines.count("QA PASSED") == 1:
+        elif (outcome.get("passed") is True and outcome.get("exit_code") == 0 and preload_ok
+              and lines.count("QA PASSED") == 1):
             row["status"] = "passed"
         else:
             row["status"] = "failed"

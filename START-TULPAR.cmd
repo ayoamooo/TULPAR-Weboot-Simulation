@@ -23,4 +23,13 @@ if /I "%TULPAR_LLM_BACKEND%"=="ollama" if not defined TULPAR_OLLAMA_URL (
 )
 set "TULPAR_WORLD=tulpar_demo.wbt"
 if /I "%~1"=="aktobe" set "TULPAR_WORLD=tulpar_aktobe.wbt"
+rem Load weights while Webots opens the room. Direct launches use the controller fallback.
+set "TULPAR_LAUNCH_PRELOAD="
+if /I "%~1"=="aktobe" if /I "%TULPAR_LLM_BACKEND%"=="ollama" (
+  where pythonw.exe >nul 2>&1
+  if not errorlevel 1 (
+    start "" /D "%~dp0" pythonw.exe -B -m core.preload
+    if not errorlevel 1 set "TULPAR_LAUNCH_PRELOAD=1"
+  )
+)
 start "" /D "%WEBOTS_HOME%" "%TULPAR_WEBOTS%" --mode=realtime "%~dp0worlds\%TULPAR_WORLD%"

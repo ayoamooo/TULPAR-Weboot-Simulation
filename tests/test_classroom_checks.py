@@ -130,10 +130,11 @@ class ClassroomCheckTests(TestCase):
             (self.root / name).mkdir()
         for override in (
             patch.object(checks, "__file__", str(self.root / "tools/classroom_checks.py")),
-            patch.dict(checks.os.environ, TULPAR_VOSK_MODEL=str(model),
+            patch.dict(checks.os.environ, TULPAR_VOSK_MODEL=str(model), TULPAR_LLM_BACKEND="ollama",
                        TULPAR_OLLAMA_URL="http://localhost:11223"),
             patch.object(checks, "uuid4", return_value=SimpleNamespace(hex="abcdef0")),
             patch.object(subprocess, "check_output", side_effect=["revision", b""]),
+            patch.object(subprocess, "Popen", return_value=SimpleNamespace(returncode=0, poll=lambda: 0)),
             patch("builtins.print"),
         ):
             override.start()
@@ -183,6 +184,7 @@ class ClassroomCheckTests(TestCase):
             checks.main("panel")
         self.assertTrue(self.outcome()["passed"])
         self.assertEqual((self.folder / "webots.log").read_text(encoding="utf8"), "Terminating.\n")
+        subprocess.Popen.assert_not_called()
 
     def test_no_success_from_partial_marker(self):
         with self.launches((0, "No QA PASSED marker")):
@@ -264,6 +266,12 @@ class ClassroomCheckTests(TestCase):
         path = folder / "latency/manifest.json"
         meta = json.loads(path.read_text(encoding="utf8"))
         self.assertIs(meta["dialogue_preload"], True)
+        self.assertIs(meta["launcher_preload"], True)
+        self.assertEqual(subprocess.Popen.call_count, 1)
+        self.assertEqual(subprocess.Popen.call_args.args[0][-2:], ["-m", "core.preload"])
+        self.assertEqual(subprocess.Popen.call_args.kwargs["cwd"], folder / "latency")
+        self.assertEqual(meta["mode"], "realtime")
+        self.assertTrue(checks.campaign_summary(folder, ("latency",))["results"][0]["preload_ok"])
         self.assertTrue(checks.campaign_summary(folder, ("latency",))["results"][0]["dialogue_preload"])
         meta["dialogue_preload"] = False
         path.write_text(json.dumps(meta), encoding="utf8")
@@ -271,6 +279,17 @@ class ClassroomCheckTests(TestCase):
         del meta["dialogue_preload"]
         path.write_text(json.dumps(meta), encoding="utf8")
         self.assertNotIn("dialogue_preload", checks.campaign_summary(folder, ("latency",))["results"][0])
+
+    def test_failed_preloader_cannot_label_a_cold_run_as_preloaded(self):
+        subprocess.Popen.return_value = SimpleNamespace(returncode=1, poll=lambda: 1)
+        with self.launches((0, "QA PASSED")) as launch, self.assertRaises(SystemExit):
+            checks.run_campaign(self.root, ("latency",))
+        self.assertEqual(launch.call_args.kwargs["env"]["TULPAR_LAUNCH_PRELOAD"], "1")
+        folder = self.root / ".tmp/classroom-abcdef0"
+        report = checks.campaign_summary(folder, ("latency",))
+        self.assertFalse(report["verified"])
+        self.assertFalse(report["results"][0]["preload_ok"])
+        self.assertEqual(report["results"][0]["status"], "failed")
 
     def test_optimised_python_cannot_disable_webots_checks(self):
         with patch.dict(checks.os.environ, PYTHONOPTIMIZE="1"), self.assertRaisesRegex(SystemExit, "assertions"):

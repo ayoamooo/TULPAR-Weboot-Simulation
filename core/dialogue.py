@@ -354,7 +354,10 @@ def _warm_ollama(model, keep_alive):
     try:
         request = Request(endpoint + "/api/generate", data=json.dumps(payload).encode(),
                           headers={"Content-Type": "application/json"})
-        with urlopen(request, timeout=12) as response:
+        # This runs outside the dialogue and control queues. A cold load
+        # can exceed 12 s under memory pressure. Closing the socket early
+        # makes Ollama discard the load and repeat it for the first turn.
+        with urlopen(request, timeout=60) as response:
             result = json.load(response)
         return isinstance(result, dict) and result.get("done") is True
     except (DialogueError, OSError, ValueError):

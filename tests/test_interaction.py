@@ -165,6 +165,7 @@ def fake_controller():
 
 
 class ControllerInteractionTests(unittest.TestCase):
+    @patch.dict(os.environ, TULPAR_LAUNCH_PRELOAD="")
     def test_only_classroom_preloads_before_device_setup(self):
         class ReachedKeyboard(Exception):
             pass
@@ -181,6 +182,11 @@ class ControllerInteractionTests(unittest.TestCase):
             thread.assert_called_once_with(target=controller_module.warm_local_dialogue,
                                            name="tulpar-dialogue-load", daemon=True)
             thread.return_value.start.assert_called_once_with()
+            thread.reset_mock()
+            os.environ["TULPAR_LAUNCH_PRELOAD"] = "1"
+            with self.assertRaises(ReachedKeyboard):
+                TulparController()
+            thread.assert_not_called()
 
     def test_preload_is_never_in_the_dialogue_queue(self):
         c = fake_controller()

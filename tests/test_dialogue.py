@@ -24,9 +24,23 @@ from core.dialogue import (
     warm_local_vision,
 )
 from core.scene_targets import SCENE_TARGETS
+from core.preload import preload
 
 
 class DialogueValidationTests(unittest.TestCase):
+    @patch("core.preload.sleep")
+    @patch("core.preload.warm_local_dialogue", side_effect=[False, True])
+    def test_launcher_tolerates_local_service_starting(self, warm, sleep):
+        self.assertTrue(preload())
+        sleep.assert_called_once_with(.4)
+        self.assertEqual(warm.call_count, 2)
+
+    @patch("core.preload.monotonic", side_effect=[0., 60.])
+    @patch("core.preload.warm_local_dialogue", return_value=False)
+    def test_launcher_does_not_retry_a_slow_failed_load(self, warm, clock):
+        self.assertFalse(preload())
+        warm.assert_called_once_with()
+
     @patch.dict(os.environ, {"TULPAR_LLM_BACKEND": "ollama", "TULPAR_OLLAMA_URL": "http://127.0.0.1:11434"})
     @patch("core.dialogue.HTTPConnection")
     def test_cancelled_turn_cannot_start_a_retry_or_access_a_remote_endpoint(self, connect):
@@ -55,6 +69,7 @@ class DialogueValidationTests(unittest.TestCase):
     def test_warmup_is_optional_and_has_no_user_content(self, send):
         send.return_value = BytesIO(b'{"done":true}')
         self.assertTrue(warm_local_dialogue())
+        self.assertEqual(send.call_args.kwargs["timeout"], 60)
         payload = json.loads(send.call_args.args[0].data)
         self.assertEqual(set(payload), {"model", "options", "keep_alive", "stream"})
         self.assertEqual(payload["model"], "qwen3:4b")
@@ -257,6 +272,7 @@ class VisionLoadTests(unittest.TestCase):
         send.return_value.__enter__.return_value.read.return_value = b'{"done":true}'
         with patch.dict("os.environ", {"TULPAR_VISION_MODEL": "test-vision"}):
             self.assertTrue(warm_local_vision())
+        self.assertEqual(send.call_args.kwargs["timeout"], 60)
         self.assertEqual(json.loads(send.call_args.args[0].data), {
             "model": "test-vision", "stream": False, "keep_alive": "3m",
             "options": {"num_ctx": 2048},

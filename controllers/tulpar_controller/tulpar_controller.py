@@ -92,7 +92,8 @@ class TulparController:
         if self.aktobe:
             # Overlap loading the weights with device setup and ASR startup.
             # A slow speculative request must never hold the dialogue queue.
-            Thread(target=warm_local_dialogue, name="tulpar-dialogue-load", daemon=True).start()
+            if os.getenv("TULPAR_LAUNCH_PRELOAD") != "1":
+                Thread(target=warm_local_dialogue, name="tulpar-dialogue-load", daemon=True).start()
             self.floor_start = [1.21, 0.0, 0.07]
             self.tabletop_start = [2.65, -2.33, 0.85]
         self.session_id = uuid4().hex
