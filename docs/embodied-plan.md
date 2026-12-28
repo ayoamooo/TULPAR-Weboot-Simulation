@@ -27,10 +27,12 @@ An operator can ask what the class is studying. TULPAR identifies a plausible so
 
 ## Latest validation
 
-The [Webots validation report](webots-validation.md) covers the unchanged
-144-trial lab catalogue, separate Aktobe speech checks, camera inspection,
-route replacement and paired panel measurements. The checkpoints below
-describe earlier builds. For current behaviour see the [Aktobe guide](aktobe.md).
+On 28 December 2026 revision `d3b66cd` passed all 19 classroom checks
+and the unchanged 144-trial D1 catalogue. All 134 multi-channel trials
+met the 250 ms limit for both dispatch and measured onset. One classroom
+itinerary required a fresh utterance. The [Webots validation report](webots-validation.md)
+gives timings, earlier failures, camera limitations and reproduction steps.
+For operating instructions see the [Aktobe guide](aktobe.md).
 
 | Stage | Evidence and limits |
 | --- | --- |

@@ -51,9 +51,13 @@ TULPAR directly to distinguish the new request from speaker echo.
 ### Following a change of subject
 
 After reading a slide, try “Why is the sky blue?” and “Can you say that more
-simply?”. The robot can answer a factual question in one local generation.
-A follow-up uses the preceding exchange. The robot keeps the slide title and
-return position available separately. Questions about the room still use the
+simply?” Then ask “Why is it red at sunset?” and “How does a rainbow form?”
+For a self-contained question the local model can start fresh, even when
+the previous illustration mentioned the new subject. A pronoun, a comparison
+or a request for simpler wording keeps the preceding exchange in scope.
+For a new illustration the model first chooses a setting, then describes the
+same phenomenon there. The robot keeps the slide title and return position
+available separately. Questions about the room still use the
 scene and camera paths. When an example reverses an explicit comparison such
 as “more force” to “less force”, the controller retries once and can decline
 to give that example. This check covers a few English word pairs. Generated
@@ -95,6 +99,11 @@ with the selected map point. The door and windows each have one reference
 point. If distances tie, the nearer item to TULPAR takes priority, followed by
 the stable scene ID. Seat names refer to their original desk and aisle side
 even when the seat has moved.
+
+The map has no occupancy signal. For “Go to the nearest empty seat” the
+robot explains this limit and waits for a new request. It cannot silently
+drop “empty” and drive to the nearest chair. Asking about occupancy during
+a trip leaves that trip active. An explicit replacement cancels it.
 
 Try “Go to the chair closest to where the books are kept and wave.” The local
 language model names the landmark when it is described by function. The map
@@ -231,8 +240,9 @@ Try these as separate turns. Each movement starts from the current pose.
 
 Use English. "Hold on" is preferable to a single short "Pause" with the small Vosk
 model. Wait for the robot to finish speaking before replying. Stop and emergency stop
-are prioritised during playback. Confirmation and clarification expire after 20 seconds
-of simulation time. Avoid fast-forward when speaking.
+are prioritised during playback. Confirmation and clarification usually expire
+after 20 seconds of simulation time. Long tour prompts get at least the
+estimated speaking time plus eight seconds. Avoid fast-forward when speaking.
 
 ## Free speech in the classroom
 
@@ -254,6 +264,14 @@ before executing inferred actions. To check an indirect destination, a separate
 classification sees the user's description without the model's proposed ID.
 A disagreement triggers clarification. Navigation, obstacle checks and safety
 locks stay in the controller. A language model cannot add new motor skills.
+
+On Windows, `START-AKTOBE.cmd` asks the local Ollama service to load the
+dialogue weights while Webots opens the room. This optional step uses
+`pythonw.exe` and sends no prompt, audio or camera frame. Opening the world
+directly starts a background loader in the controller instead. The first
+question can arrive while the weights are loading. Neither the motion loop
+nor the Stop recogniser waits for the dialogue model. The D1 lab controls
+its own warm and cold conditions.
 
 Aktobe opens the voice activity gate after 160 ms of detected speech inside
 a 320 ms window. This is more sensitive to short or quiet turns. The D1 world
@@ -294,10 +312,13 @@ Question-to-dispatch durations in that check use typed input. For synthetic
 speech onset measurements use the separate `latency` check.
 
 After the operator accepts an explanation of the slide, the local tutor
-produces a definition and an example in one request. The controller checks
-both fields and rejects unexpected actions. A follow-up that asks for a
-different example can trigger one retry if the answer repeats verbatim or
-reverses a comparison. These checks cannot establish factual accuracy.
+produces a definition and an example in one request. For a new example
+after a two-sentence introduction, it receives the principle and the
+previous illustration separately. It selects an object and explains the
+effect on that object. Only the answer reaches the speaker. This turn
+cannot request travel. A copied sentence, a repeated object name or a
+reversed comparison can trigger one retry. These checks cannot establish
+factual accuracy.
 
 ### Follow-up explanations
 
@@ -524,6 +545,8 @@ the revision, model configuration and copied inputs agree across the run.
 The alternate slide changes only its isolated screen PROTO. A successful
 second utterance after a request to repeat is marked as a clarification.
 The relative trip still has to meet the same visit order and return tolerance.
+The same recogniser processes the original audio and the fresh clarification.
+The safety check requires the robot to stay still throughout the clarification.
 The `latency` folder includes `latency.json`. A hush event marks the
 controller's request to cut off its current voice. The input clock starts
 when the synthetic feed is launched. The cue clock starts at the frame
@@ -540,10 +563,15 @@ the configured model names and checksums of the copied test harness, world,
 controller scripts, panel, Python modules, PROTOs, meshes, textures and
 scenario tables. Compare `bundle_sha256` across repeats to spot differences
 in the simulation inputs, including temporary overrides used in a test.
-Model names alone do not verify the weights in use.
-The panel suite also records the condition order. Inspect `checks.log` and
-`outcome.json` together. A pass requires a zero exit code and an explicit
-completion marker. A timeout preserves the partial log and counts as a failure.
+Model names alone do not verify the weights in use. The panel suite records
+the condition order. The paced Ollama suite launches the same weight loader
+as the interactive Windows shortcut. A successful preload exit is required,
+but the test never waits for preload before feeding the first question.
+The controller writes `checks.log` directly. The launcher saves Webots output
+in `webots.log` because the last console lines can be lost during shutdown.
+Check both files alongside `outcome.json`. A pass requires a zero Webots exit
+code and exactly one full completion marker in the controller log.
+A timeout preserves the partial logs and counts as a failure.
 An absent result is incomplete. Keep these runs separate from the D1 lab.
 
 ### Review a classroom campaign
