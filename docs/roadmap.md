@@ -1,5 +1,25 @@
 # Development roadmap
 
+## Product priorities · 29 December 2026
+
+The baseline for this pass is `838a2b9`. The previous five close-out
+tasks established a reproducible evaluation on `d3b66cd`. That evidence
+describes a particular build. Use fresh evidence for changed behaviour.
+Keep the Aktobe room, furniture and laboratory protocol unchanged.
+
+| Priority | Work | Evidence required |
+| --- | --- | --- |
+| P0 · 1 | Intent and memory | Resolve new comparisons from the live map, refer to the selected object, explain a decision without changing a task and handle incomplete evidence. Test ambiguous turns, changed data and negation. |
+| P0 · 2 | Voice | Measure a sustained stream of synthetic speech, pauses, interruption, short turns and background noise. Measure warm and cold latency and preserve a separate Stop path. Report microphone limitations separately. |
+| P1 · 3 | Behaviour | Coordinate gaze, head and arm motion with changes in task and speaker state. Verify transitions, limits, interruption and a return to rest. |
+| P1 · 4 | Industrial design | Refine the robot alone. Inspect rendered geometry at several angles and at working distance. Protect sensor sightlines, moving joints and collision geometry. |
+| P1 · 5 | Vision | Improve reading from the virtual camera and measure latency. Verify a changed title, object checks, uncertainty on unclear images and cancellation. |
+| P1 · 6 | Trained audio models | Compare both exported pilots against local synthetic examples. Keep unverified keywords and acted vocal labels out of motor control and avoid inferring a person's mood. Record whether the results support deployment. |
+| P2 · 7 | Integration | Run unit tests, Webots classroom checks and the original 144 D1 trials in real time. Audit the logs, publish offline reports and verify CI. |
+
+Acceptance applies to the tested tasks. Open-ended English and real-room
+acoustics have no universal pass rate. Preserve all failed runs separately.
+
 The current [six-stage classroom plan](embodied-plan.md) links navigation,
 conversation, inspection and measured behaviour to the [Webots results](webots-validation.md).
 For daily use, open the [interactive Aktobe classroom](aktobe.md).
