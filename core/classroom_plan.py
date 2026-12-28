@@ -189,7 +189,7 @@ def room_count_query(text):
     """A complete, read-only map request that can bypass the second decode."""
     phrase = map_question(clean(strip_conversation_wake_word(text) or text))
     match = re.fullmatch(
-        r"(?:how many|count)(?: the)? (chairs|seats|(?:student )?desks)"
+        r"(?:how many|count)(?: the)? (chairs|seats|(?:students?'? )?desks)"
         r"(?: are there| (?:are )?in (?:the|this) (?:classroom|room))?", phrase
     )
     if match:

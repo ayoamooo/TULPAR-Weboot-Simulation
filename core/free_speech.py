@@ -60,6 +60,30 @@ def model_path(root):
                  for name in ("model.bin", "tokenizer.json", "config.json", "vocabulary.txt"))), None)
 
 
+def short_model_path(root):
+    """An explicit model override always wins. The fast path is entirely local."""
+    if os.environ.get("TULPAR_WHISPER_MODEL"):
+        return None
+    path = Path(root) / "voice-models/whisper-base.en"
+    if all((path / name).is_file() for name in ("model.bin", "tokenizer.json", "config.json", "vocabulary.txt")):
+        return path
+    return None
+
+
+def short_utterance(pcm, alternative):
+    """Bound both duration (including VAD padding) and transcript complexity."""
+    if 0 < len(pcm) <= 3 * 16000 * 2 and len(alternative.split()) <= 6:
+        return True
+    # A greeting and a polite preamble can triple a simple question's
+    # duration. Use its grammatical tail to choose the decoder only. Both
+    # decoders still receive the entire utterance, including any negation.
+    if 0 < len(pcm) <= 6 * 16000 * 2:
+        from core.classroom_plan import room_count_query
+        tail = re.search(r"\b(?:how many|count)\b.*", alternative.lower())
+        return bool(tail and room_count_query(tail[0].replace(" or in ", " in ")))
+    return False
+
+
 def load_model(root, path):
     runtime = Path(root) / "voice-models/whisper-runtime"
     if runtime.is_dir() and str(runtime) not in sys.path:
@@ -125,8 +149,9 @@ def reconcile(text, alternative, *, strong=False):
 
 class SecondPass:
     """One worker, one pending utterance. A new turn invalidates older audio."""
-    def __init__(self, root, path, deliver, error):
+    def __init__(self, root, path, deliver, error, *, short_path=None):
         self.root, self.path = root, path
+        self.short_path = short_path
         self.deliver, self.error = deliver, error
         self.lock = Lock()
         self.generation = 0
@@ -161,6 +186,13 @@ class SecondPass:
     def run(self):
         try:
             model = load_model(self.root, self.path)
+            short = None
+            if self.short_path:
+                try:
+                    short = load_model(self.root, self.short_path)
+                except Exception:
+                    self.short_path = None
+                    self.error("Short speech model unavailable. Using the main local recogniser.")
             with self.lock:
                 if self.closed:
                     return
@@ -170,7 +202,16 @@ class SecondPass:
                 if job is None:
                     break
                 generation, audio, alternative, timestamps, strong = job
-                decoded = transcribe(model, audio, alternative)
+                fast = short is not None and short_utterance(audio, alternative)
+                try:
+                    decoded = transcribe(short if fast else model, audio, alternative)
+                except Exception:
+                    if not fast:
+                        raise
+                    short = self.short_path = None
+                    fast = False
+                    self.error("Short speech recognition failed. Retrying with the main local recogniser.")
+                    decoded = transcribe(model, audio, alternative)
                 result = reconcile(decoded, alternative, strong=strong)
                 # Request a repeat only with evidence that Vosk also heard
                 # words. Never fall back to a guessed action from a weak decode.
@@ -179,7 +220,7 @@ class SecondPass:
                 del audio, job, alternative, decoded
                 with self.lock:
                     if not self.closed and generation == self.generation and result:
-                        self.deliver(timed(result, timestamps, "whisper"))
+                        self.deliver(timed(result, timestamps, "whisper_base" if fast else "whisper"))
                 del result
         except Exception:
             self.invalidate(close=True)

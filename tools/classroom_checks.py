@@ -1246,10 +1246,12 @@ def check_manifest(root, folder, suite, mode, model):
             if path.suffix.lower() in extensions and path.is_file():
                 files[path.relative_to(folder).as_posix()] = digest(path)
     frozen = json.dumps(files, sort_keys=True).encode("utf8")
+    short_model = root / "voice-models/whisper-base.en/model.bin"
     return {
         "suite": suite, "mode": mode, "revision": revision, "sources_modified": changed,
         "bundle_sha256": hashlib.sha256(frozen).hexdigest(),
         "source_sha256": files, "microphone": False, "vosk": model.name,
+        "short_voice_available": not os.getenv("TULPAR_WHISPER_MODEL") and short_model.is_file(),
         "backend": os.getenv("TULPAR_LLM_BACKEND", "ollama"),
         "ollama_model": os.getenv("TULPAR_OLLAMA_MODEL", "qwen3:4b"),
         "vision_model": os.getenv("TULPAR_VISION_MODEL", "qwen2.5vl:3b"),

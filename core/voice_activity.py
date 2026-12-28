@@ -15,6 +15,7 @@ class VoiceActivityUpdate:
     started: bool = False
     ended: bool = False
     voiced: bool = False
+    early: bool = False
 
 
 class VoiceActivityGate:
@@ -43,8 +44,10 @@ class VoiceActivityGate:
         self.vad = vad
         self.sample_rate = sample_rate
         self.frame_bytes = frame_bytes
+        self.pre_roll_frames = pre_roll_frames
         self.activation_speech_frames = activation_speech_frames
         self.release_silence_frames = release_silence_frames
+        self.read_only_end = False
         self._pre_roll = deque(maxlen=pre_roll_frames)
         self.active = False
         self._silence_frames = 0
@@ -67,11 +70,16 @@ class VoiceActivityGate:
 
         if is_speech:
             self._silence_frames = 0
+            self.read_only_end = False
         else:
             self._silence_frames += 1
-        if self._silence_frames >= self.release_silence_frames:
+        # End a complete read-only question sooner. Only a final decode
+        # can be dispatched, and the next speech frame cancels the hint.
+        release = min(20, self.release_silence_frames) if self.read_only_end else self.release_silence_frames
+        if self._silence_frames >= release:
             self.active = False
+            self.read_only_end = False
             self._silence_frames = 0
             self._pre_roll.clear()
-            return VoiceActivityUpdate((frame,), ended=True)
+            return VoiceActivityUpdate((frame,), ended=True, early=release < self.release_silence_frames)
         return VoiceActivityUpdate((frame,), voiced=is_speech)

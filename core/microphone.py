@@ -1,5 +1,6 @@
 """Optional offline microphone transcription through a local Vosk model."""
 
+from collections import deque
 from pathlib import Path
 from queue import Empty, Full, Queue
 from threading import Event, Thread
@@ -14,6 +15,7 @@ from core.voice_activity import FRAME_BYTES, SAMPLE_RATE, VoiceActivityGate
 
 DEFAULT_MODEL_RELATIVE_PATH = Path("voice-models") / "vosk-model-small-en-us-0.15"
 MIN_WORD_CONFIDENCE = 0.70
+STOP_VETO = frozenset({"never", "not", "don't", "dont", "without", "start", "if"})
 # Secondary recogniser only has permission to stop the simulation. Distractors
 # reduce forced matches when a phrase sounds similar to a stop request.
 STOP_VOCAB = ("[unk]", "stop", "please stop", "stop right now", "emergency stop",
@@ -36,7 +38,7 @@ def make_voice_gate(aggressiveness, *, interactive, second_pass):
 def rescue_stop(primary, secondary):
     """Reject ambiguous, negated and low-confidence secondary decodes."""
     words = set(primary.get("text", "").lower().split())
-    if words.intersection({"never", "not", "don't", "dont", "without", "start", "if"}):
+    if words.intersection(STOP_VETO):
         return None
     text = secondary.get("text", "").strip()
     if text not in {"stop", "please stop", "stop right now", "emergency stop"}:
@@ -137,15 +139,19 @@ class VoskMicrophone:
         self.on_transcript = on_transcript
         self.stop_assist = stop_assist
         self.stop_decoder = None
+        self.noise = self.stop_frames = self.raw_safety = None
         self.second_pass = None
         self.turn_audio = None
         self.fragments = []
         if free_speech_root:
-            from core.free_speech import SecondPass, model_path as whisper_path
+            from core.free_speech import SecondPass, model_path as whisper_path, short_model_path
             try:
                 path = whisper_path(free_speech_root)
                 if path:
-                    self.second_pass = SecondPass(free_speech_root, path, on_transcript, on_error)
+                    self.second_pass = SecondPass(
+                        free_speech_root, path, on_transcript, on_error,
+                        short_path=short_model_path(free_speech_root) if time_responses else None,
+                    )
             except OSError:
                 on_error("Whisper model is unavailable. Continuing with Vosk.")
         self.on_error = on_error
@@ -237,10 +243,22 @@ class VoskMicrophone:
         self.voice_gate = make_voice_gate(
             self.vad_aggressiveness, interactive=self.time_responses, second_pass=bool(self.second_pass),
         )
+        if self.time_responses:
+            try:
+                from core.voice_noise import StationaryNoise
+                self.noise = StationaryNoise()
+            except ImportError:
+                # The Vosk-only install has no NumPy dependency.
+                self.noise = None
+            if self.noise and self.stop_decoder is not None:
+                self.stop_frames = deque(maxlen=self.voice_gate.pre_roll_frames)
+                self.raw_safety = KaldiRecognizer(model, SAMPLE_RATE)
         self.safety_triggered = False
 
     def _finish_segment(self):
         primary = json.loads(self.recognizer.Result())
+        if self.raw_safety is not None:
+            self.raw_safety.Reset()
         if self.stop_decoder is not None:
             candidate = json.loads(self.stop_decoder.FinalResult())
             self.stop_decoder.Reset()
@@ -277,7 +295,7 @@ class VoskMicrophone:
                     return candidate
         return None
 
-    def _finish_turn(self):
+    def _finish_turn(self, *, read_only_end=False):
         audio, self.turn_audio = self.turn_audio, None
         fragments, self.fragments = self.fragments, []
         if audio is None or self.safety_triggered or self.turn_overflow:
@@ -288,6 +306,16 @@ class VoskMicrophone:
             "text": " ".join(item["text"] for item in fragments),
             "result": [word for item in fragments for word in item.get("result", [])],
         }
+        if read_only_end:
+            from core.free_speech import SpeechTurn, UnclearSpeech
+            query = self._read_only_transcript(primary) if len(fragments) == 1 else None
+            if query:
+                self.deliver(SpeechTurn(query))
+            elif primary["text"]:
+                # A revision of the partial hypothesis must never turn the
+                # shortened window into a route, a gesture or a confirmation.
+                self.deliver(UnclearSpeech.from_decodes(primary["text"]))
+            return
         # Short control responses keep their original confidence gate. Longer
         # sentences are decoded as one unit even if Vosk emitted partial finals.
         if (len(primary["text"].split()) <= 3 and len(audio) <= SAMPLE_RATE * 2 * 3
@@ -327,6 +355,10 @@ class VoskMicrophone:
     def feed_frame(self, frame, captured_at=None):
         if captured_at is None:
             captured_at = monotonic()
+        if self.stop_frames is not None:
+            self.stop_frames.append(frame)
+        if self.noise:
+            frame = self.noise.process(frame)
         update = self.voice_gate.process(frame)
         if update.started:
             self.address_sent = False
@@ -344,7 +376,9 @@ class VoskMicrophone:
                 self.turn_audio = bytearray()
                 self.turn_overflow = False
                 self.fragments = []
-        for audio in update.frames:
+        # The independent safety decoder always receives unfiltered samples
+        # from the matching pre-roll, even when recognition uses suppression.
+        for index, audio in enumerate(update.frames, -len(update.frames)):
             if self.safety_triggered:
                 break
             if self.turn_audio is not None:
@@ -353,11 +387,34 @@ class VoskMicrophone:
                 else:
                     self.turn_overflow = True
             if self.stop_decoder is not None:
-                self.stop_decoder.AcceptWaveform(audio)
+                raw = self.stop_frames[index] if self.stop_frames is not None else audio
+                self.stop_decoder.AcceptWaveform(raw)
+                if self.raw_safety is not None and self.noise.floor:
+                    self.raw_safety.AcceptWaveform(raw)
             if self.recognizer.AcceptWaveform(audio):
                 self._finish_segment()
                 continue
             partial = json.loads(self.recognizer.PartialResult()).get("partial", "").strip()
+            if (self.raw_safety is not None and self.noise.floor and not getattr(self, "fragments", ())
+                    and not update.voiced and not update.ended):
+                # Under sustained noise, require agreement between open
+                # vocabulary and the safety grammar on the raw input.
+                raw_partial = json.loads(self.raw_safety.PartialResult()).get("partial", "").strip()
+                if parse_spoken_command(raw_partial).action in {"stop", "emergency_on"}:
+                    candidate = json.loads(self.stop_decoder.PartialResult()).get("partial", "").strip()
+                    if candidate == raw_partial and not STOP_VETO.intersection(partial.split()):
+                        self.safety_triggered = True
+                        self.deliver(raw_partial)
+                        break
+            if (self.time_responses and self.read_only_query and self.turn_audio is not None
+                    and not self.fragments and not update.voiced and not update.ended):
+                # Never shorten the consent, movement or wake-word gates.
+                # This is an endpoint hint only. The actual transcript still
+                # needs a complete recogniser result and its confidence gate.
+                query = partial.replace(" or in ", " in ")
+                self.voice_gate.read_only_end = bool(
+                    query.endswith((" room", " classroom", " are there")) and self.read_only_query(query)
+                )
             if partial and self.on_address and not self.address_sent:
                 # A mixed speaker/mic stream can hide the initial "hey".
                 # A partial address can only mute playback. Full recognition
@@ -381,9 +438,11 @@ class VoskMicrophone:
                 self.recognizer.FinalResult()
                 if self.stop_decoder is not None:
                     self.stop_decoder.Reset()
+                if self.raw_safety is not None:
+                    self.raw_safety.Reset()
             self.recognizer.Reset()
             if self.second_pass:
-                self._finish_turn()
+                self._finish_turn(read_only_end=update.early)
 
     def _listen(self):
         try:

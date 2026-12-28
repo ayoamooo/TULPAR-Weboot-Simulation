@@ -382,6 +382,32 @@ The default Hugging Face cache is also checked. The directory must include
 The controller never downloads weights. Set `TULPAR_ASR=vosk` before launch
 to disable the second pass. The original lab world keeps its existing decoder.
 
+For short English turns you can also run `python -m tools.install_short_voice`
+once while connected. This verifies a pinned copy of
+[Whisper Base English](https://huggingface.co/Systran/faster-whisper-base.en/tree/3d3d5dee26484f91867d81cb899cfcf72b96be6c)
+in `voice-models/whisper-base.en`. When both models are available, the
+interactive recogniser uses Base for uncertain audio of at most three seconds
+and six first-pass words, plus furniture counts up to six seconds with a
+longer preamble. Small handles the remaining speech. An explicit
+`TULPAR_WHISPER_MODEL` disables automatic selection. All recognition runs
+locally. The online installer is separate from startup.
+
+A stable noise floor over 500 ms enables a light spectral filter if NumPy
+is installed. The independent stop recogniser still receives the original
+audio. After a complete room count, the system can shorten the usual 580 ms
+of silence to 400 ms. The final transcript must still qualify as a read-only
+query. It cannot confirm travel or trigger a gesture. A new turn invalidates
+pending results from older audio.
+
+Run `python -B -m tools.continuous_voice --out outputs/voice/stream.json`
+with a new file name to measure recognition on a paced stream. The Windows
+test synthesises 30 turns in memory at three speaking rates. Two blocks add
+continuous seeded noise, including during the gaps. It records delivery,
+word edits, intent agreement and time from the end of the synthesised clip.
+It never opens a microphone or moves the robot. A negative time for Stop
+means the decoder recognised it before the clip ended. The Webots latency
+suite separately measures playback, changes of destination and braking.
+
 When Vosk hears a distance qualifier and a room object together, Whisper
 gets a short list of classroom nouns to help distinguish similar sounds.
 The list contains no commands or confirmations. The controller still

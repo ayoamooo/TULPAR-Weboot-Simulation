@@ -90,6 +90,7 @@ def write_metrics(output, probes, rows, voice, snr, path, whisper):
     report = dict(revision=revision, sources_modified=modified, voice=voice, snr_db=snr,
                   suite="tours" if probes is TOURS else "general", prompts_sha256=fingerprint(probes),
                   vosk=path.name, whisper=whisper.name, device="cpu", compute_type="int8",
+                  short_model_used=any(r.get("decoder") == "whisper_base" for r in rows),
                   whisper_threads=4, paced=False, microphone=False, planner_timed=False,
                   summary={key: totals(rows, key) for key in ("vosk", "hybrid")}, rows=rows)
     output.parent.mkdir(exist_ok=True, parents=True)
