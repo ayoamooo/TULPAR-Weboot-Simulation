@@ -5,7 +5,7 @@ isolated copy of the scene, a fresh controller and no microphone model path.
 """
 from __future__ import annotations
 
-from contextlib import contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext, redirect_stderr, redirect_stdout
 import json
 import hashlib
 import math
@@ -1036,6 +1036,14 @@ def voice_latency(c, step, path, model, folder):
 
 
 def run(Controller, step, folder):
+    # Webots can stop forwarding controller output as soon as simulationQuit
+    # is called. Flush directly to the isolated run directory on every line.
+    with (folder / "checks.log").open("x", encoding="utf8", buffering=1) as log:
+        with redirect_stdout(log), redirect_stderr(log):
+            run_checks(Controller, step, folder)
+
+
+def run_checks(Controller, step, folder):
     from core.speech_robustness import decode, synthesise
     from vosk import Model, SetLogLevel
 
@@ -1261,17 +1269,20 @@ def main(suite, *, folder=None):
         result = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                 encoding="utf8", errors="replace", timeout=240)
     except subprocess.TimeoutExpired as error:
-        (folder / "checks.log").write_bytes(error.stdout or b"")
+        (folder / "webots.log").write_bytes(error.stdout or b"")
         (folder / "outcome.json").write_text(
             json.dumps({"passed": False, "timeout_s": error.timeout}), encoding="utf8")
         raise
-    (folder / "checks.log").write_text(result.stdout, encoding="utf8")
-    print("\n".join(line for line in result.stdout.splitlines() if line.startswith("QA ")))
-    passed = result.returncode == 0 and "QA PASSED" in result.stdout.splitlines()
+    (folder / "webots.log").write_text(result.stdout, encoding="utf8")
+    log = folder / "checks.log"
+    evidence = log.read_text(encoding="utf8", errors="replace") if log.is_file() else ""
+    print("\n".join(line for line in evidence.splitlines() if line.startswith("QA ")))
+    passed = result.returncode == 0 and evidence.splitlines().count("QA PASSED") == 1
     (folder / "outcome.json").write_text(
         json.dumps({"passed": passed, "exit_code": result.returncode}), encoding="utf8")
     if not passed:
         print(result.stdout[-1400:])
+        print(evidence[-1400:])
         raise SystemExit("Check failed or missing completion marker.")
 
 

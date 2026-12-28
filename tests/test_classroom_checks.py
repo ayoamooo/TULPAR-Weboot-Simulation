@@ -12,6 +12,15 @@ from tools import classroom_checks as checks
 
 
 class SyntheticTurnTests(TestCase):
+    def test_controller_flushes_the_marker_before_webots_termination(self):
+        def complete(controller, step, folder):
+            print("QA PASSED", flush=True)
+            self.assertEqual((folder / "checks.log").read_text(encoding="utf8"), "QA PASSED\n")
+        with TemporaryDirectory() as path, patch.object(checks, "run_checks", side_effect=complete):
+            checks.run(None, 32, Path(path))
+            with self.assertRaises(FileExistsError):
+                checks.run(None, 32, Path(path))
+
     def test_clarification_uses_fresh_audio_in_one_recogniser_session(self):
         from core.free_speech import SpeechTurn, UnclearSpeech
         from core.speech_timing import TimedTranscript
@@ -133,6 +142,18 @@ class ClassroomCheckTests(TestCase):
     def outcome(self):
         return json.loads((self.folder / "outcome.json").read_text(encoding="utf8"))
 
+    def launches(self, *results):
+        pending = iter(results)
+        def launch(cmd, **kwargs):
+            folder = Path(cmd[-1]).parent.parent
+            result = next(pending)
+            if isinstance(result, Exception):
+                raise result
+            code, output = result
+            (folder / "checks.log").write_text(output, encoding="utf8")
+            return subprocess.CompletedProcess(cmd, code, "Terminating.\n")
+        return patch.object(subprocess, "run", side_effect=launch)
+
     def test_manifest_precedes_launch_and_omits_local_paths(self):
         import hashlib
         (self.root / "core/voice_activity.py").write_bytes(b"gate")
@@ -155,17 +176,29 @@ class ClassroomCheckTests(TestCase):
             self.assertEqual(manifest["bundle_sha256"],
                              hashlib.sha256(json.dumps(files, sort_keys=True).encode()).hexdigest())
             self.assertEqual(len(manifest["source_sha256"]["worlds/tulpar_aktobe.wbt"]), 64)
-            return subprocess.CompletedProcess(args, 0, "QA PASSED\n")
+            (self.folder / "checks.log").write_text("QA PASSED\n", encoding="utf8")
+            return subprocess.CompletedProcess(args, 0, "Terminating.\n")
 
         with patch.object(subprocess, "run", side_effect=launch):
             checks.main("panel")
         self.assertTrue(self.outcome()["passed"])
+        self.assertEqual((self.folder / "webots.log").read_text(encoding="utf8"), "Terminating.\n")
 
     def test_no_success_from_partial_marker(self):
-        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess(
-                [], 0, "No QA PASSED marker")):
+        with self.launches((0, "No QA PASSED marker")):
             with self.assertRaises(SystemExit):
                 checks.main("panel")
+        self.assertFalse(self.outcome()["passed"])
+
+    def test_launcher_stdout_cannot_replace_missing_controller_log(self):
+        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "QA PASSED\n")):
+            with self.assertRaises(SystemExit):
+                checks.main("panel")
+        self.assertFalse(self.outcome()["passed"])
+
+    def test_duplicate_controller_markers_cannot_count_as_a_pass(self):
+        with self.launches((0, "QA PASSED\nQA PASSED\n")), self.assertRaises(SystemExit):
+            checks.main("panel")
         self.assertFalse(self.outcome()["passed"])
 
     def test_timeout_keeps_incomplete_diagnostics(self):
@@ -174,14 +207,14 @@ class ClassroomCheckTests(TestCase):
             with self.assertRaises(subprocess.TimeoutExpired):
                 checks.main("panel")
         self.assertEqual(self.outcome(), {"passed": False, "timeout_s": 240})
-        self.assertEqual((self.folder / "checks.log").read_bytes(), b"QA pair 1")
+        self.assertEqual((self.folder / "webots.log").read_bytes(), b"QA pair 1")
 
     def test_campaign_preserves_clarification_and_only_allows_the_planned_slide_change(self):
         suites = ("slide", "alternate", "relative")
         (self.root / "protos/AktobeScreen.proto").write_text("lecture.png", encoding="utf8")
         subprocess.check_output.side_effect = ["revision", b""] * len(suites)
         logs = ("QA PASSED", "QA PASSED", "QA clarified with a fresh full utterance\nQA PASSED")
-        with patch.object(subprocess, "run", side_effect=[subprocess.CompletedProcess([], 0, text) for text in logs]):
+        with self.launches(*[(0, text) for text in logs]):
             folder = checks.run_campaign(self.root, suites)
         report = json.loads((folder / "summary.json").read_text(encoding="utf8"))
         self.assertTrue(report["verified"])
@@ -202,9 +235,8 @@ class ClassroomCheckTests(TestCase):
     def test_campaign_keeps_failures_and_runs_later_cases(self):
         suites = ("tour", "latency", "panel")
         subprocess.check_output.side_effect = ["revision", b""] * len(suites)
-        results = (subprocess.CompletedProcess([], 1, "QA PASSED"), subprocess.TimeoutExpired([], 240),
-                   subprocess.CompletedProcess([], 0, "QA PASSED"))
-        with patch.object(subprocess, "run", side_effect=results), self.assertRaises(SystemExit):
+        results = ((1, "QA PASSED"), subprocess.TimeoutExpired([], 240), (0, "QA PASSED"))
+        with self.launches(*results), self.assertRaises(SystemExit):
             checks.run_campaign(self.root, suites)
         folder = self.root / ".tmp/classroom-abcdef0"
         report = json.loads((folder / "summary.json").read_text(encoding="utf8"))
@@ -215,7 +247,7 @@ class ClassroomCheckTests(TestCase):
         self.assertEqual((pending["passed"], pending["planned"]), (1, 4))
 
     def test_campaign_cannot_claim_paced_voice_when_webots_ran_in_fast_mode(self):
-        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "QA PASSED")):
+        with self.launches((0, "QA PASSED")):
             folder = checks.run_campaign(self.root, ("latency",))
         path = folder / "latency/manifest.json"
         meta = json.loads(path.read_text(encoding="utf8"))
@@ -227,7 +259,7 @@ class ClassroomCheckTests(TestCase):
         self.assertIn("timing", report["issues"][0])
 
     def test_campaign_records_the_preload_request_and_detects_changed_conditions(self):
-        with patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, "QA PASSED")):
+        with self.launches((0, "QA PASSED")):
             folder = checks.run_campaign(self.root, ("latency",))
         path = folder / "latency/manifest.json"
         meta = json.loads(path.read_text(encoding="utf8"))
