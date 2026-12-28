@@ -57,6 +57,7 @@ class ClassroomDrive:
         self.started = self.checked = self.progress_at = c.robot.getTime()
         self.best = math.inf
         self.replans = 0
+        self.last_replan = ""
         self.settled = 0
         self.last_scan = -1.0
         self.last_return = None
@@ -108,7 +109,8 @@ class ClassroomDrive:
         )
         return self.face_only or bool(self.route)
 
-    def reroute(self, c, xy, *, map_change=False):
+    def reroute(self, c, xy, *, map_change=False, reason="I needed to correct my final approach."):
+        self.last_replan = "The furniture map changed." if map_change else reason
         self.replans += 1
         if self.replans > 6:
             return "blocked"
@@ -239,7 +241,7 @@ class ClassroomDrive:
                 c.tracks(0, 0)
                 self.extra.extend(hits)
                 c.log("classroom_lidar", "obstruction", cells=len(hits))
-                return self.reroute(c, xy)
+                return self.reroute(c, xy, reason="The lidar detected an obstruction ahead.")
         if distance < self.best - 0.025:
             self.best = distance
             self.progress_at = now
@@ -254,7 +256,7 @@ class ClassroomDrive:
                 return "blocked"
             self.last_return = obstacle
             self.extra.append(obstacle)
-            return self.reroute(c, xy)
+            return self.reroute(c, xy, reason="The forward range sensor detected an obstacle.")
         c.tracks(left, right)
         c.approach_motion_started = True
         return "running"

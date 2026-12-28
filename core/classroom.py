@@ -13,6 +13,7 @@ from queue import Full
 
 from core.command_policy import RESUMPTIONS, is_affirmative
 from core.classroom_drive import ClassroomDrive
+from core.classroom_reasoning import comparison_question, decision_question, explain_task, selection_request
 from core.classroom_map import Place, read_furniture, relative_positions
 from core.classroom_tour import CANCEL, PROGRESS, SKIP, Tour, best_order, parse_tour, tour_edit, tour_prompt
 from core.classroom_spatial import (
@@ -47,6 +48,7 @@ from core.classroom_plan import (
     room_count_query,
     past_observation,
     recall_selection,
+    references_focus,
     replacement_request,
     student_desk,
 )
@@ -500,6 +502,7 @@ class Classroom:
         self.next_observation = 0.0
         self.last_place = None
         self.saved = None
+        self.recent_exchanges = []
         self.normal_fov = None
         self.reset()
 
@@ -530,6 +533,11 @@ class Classroom:
         self.waiting_image = False
         self.offer = False
         self.nod_until = 0.0
+        self.failure = ""
+        self.comparison = None
+        self.comparison_until = 0.0
+        self.ranked_offer = None
+        self.unresolved_choice = False
 
     def cancel(self, *, remember=False):
         c = self.c
@@ -763,7 +771,8 @@ class Classroom:
         job = Request(
             c.dialogue_epoch,
             text,
-            tuple(c.dialogue_history),
+            tuple(self.recent_exchanges if self.recent_exchanges and RECALL_QUESTION.match(clean(text))
+                  else c.dialogue_history),
             state,
             frame,
             slide=self.current == "inspect_slide" and frame is not None,
@@ -870,6 +879,12 @@ class Classroom:
             return
         if job.explain or plan.heading:
             self.nod_until = c.robot.getTime() + 4.0
+        # Keep a separate read-only index including lesson follow-ups. Do
+        # not feed captions, synthetic teaching prompts or recall into it.
+        if (job.frame is None and job.text != INTRO_REQUEST and not is_affirmative(clean(job.text))
+                and not RECALL_QUESTION.match(clean(job.text))):
+            self.recent_exchanges.extend((("user", job.text[:500]), ("assistant", plan.response[:440])))
+            self.recent_exchanges = self.recent_exchanges[-SESSION_MESSAGES:]
         # Never replay a camera reading or a recalled quote into action selection.
         if job.frame is None and not job.explain and not RECALL_QUESTION.match(clean(job.text)):
             c.dialogue_history.extend((("user", job.text), ("assistant", plan.response)))
@@ -927,6 +942,7 @@ class Classroom:
         if plan.confirm:
             if self.current:
                 self.cancel(remember=True)
+            self.ranked_offer = None
             self.tour_offer = tour
             self.spatial_offer = None
             self.proposed = plan.steps
@@ -962,6 +978,70 @@ class Classroom:
         self.queue = list(plan.steps)
         c.log("classroom_plan", "accepted", steps=self.queue.copy())
         self.advance()
+
+    def measure(self, question):
+        # Do not consume changes that the navigation loop still needs to see.
+        return question.measure(
+            read_furniture(self.drive.nodes), tuple(self.c.gps.getValues()[:2]),
+            self.drive.extra if self.drive.key else (),
+        )
+
+    def ranked_request(self, question, steps, phrase, *, confirming=None):
+        evidence = self.measure(question)
+        choice = evidence.selected if evidence else None
+        if not choice:
+            self.proposed = ()
+            self.ranked_offer = self.mentioned = self.comparison = None
+            self.unresolved_choice = True
+            self.c.say(evidence.explain() if evidence else "I can't verify the distances now. Please name a place.")
+            return
+        bound = tuple(s.replace("_focus", "_" + choice) for s in steps)
+        if confirming == choice:
+            self.accept(Plan(bound), phrase)
+            return
+        note = "The ranking changed. " if confirming else ""
+        self.accept(Plan(bound, confirm=True), phrase, prompt=note + "Should I " + describe_steps(bound) + "?")
+        if self.proposed == bound:
+            self.mentioned, self.comparison = choice, evidence
+            self.comparison_until = self.c.robot.getTime() + 90
+            self.ranked_offer = (question, steps, choice)
+
+    def reason(self, phrase, now):
+        # Read-only questions about a pending offer keep the original deadline.
+        if self.comparison and self.comparison.selected and self.mentioned != self.comparison.selected:
+            self.comparison = None
+        if self.comparison and now > self.comparison_until:
+            self.mentioned = self.comparison = None
+            self.unresolved_choice = True
+        if decision_question(phrase):
+            if phrase == "how much closer" and self.comparison and now <= self.comparison_until:
+                diff = abs(self.comparison.first - self.comparison.second)
+                self.c.say(f"The difference was {diff:.2f} metres.")
+                return True
+            explanation = explain_task(self, now)
+            if explanation:
+                self.c.say(explanation)
+                return True
+        previous = self.comparison.question if self.comparison else None
+        if selected := selection_request(phrase, previous):
+            self.ranked_request(*selected, phrase)
+            return True
+        question = comparison_question(phrase, previous)
+        if not question:
+            return False
+        self.proposed = self.clarify_tail = ()
+        self.clarify = self.failure = ""
+        self.offer = False
+        self.spatial_offer = self.tour_offer = self.ranked_offer = None
+        self.comparison = self.measure(question)
+        self.comparison_until = now + 90
+        self.mentioned = self.comparison.selected if self.comparison else None
+        self.unresolved_choice = self.mentioned is None
+        if self.comparison:
+            self.c.say(self.comparison.explain())
+        else:
+            self.c.say("I couldn't verify both distances on the current map.")
+        return True
 
     def handle(self, text, *, alternative="", semantic=False):
         c = self.c
@@ -1002,6 +1082,13 @@ class Classroom:
             self.clarify = ""
             self.clarify_tail = ()
             self.request(text)
+            return
+        if self.reason(phrase, now):
+            return
+        if (self.unresolved_choice and not self.mentioned and not NEGATIVE.search(phrase)
+                and (references_focus(phrase) or re.search(r"\b(?:closer|farther|other|nearer) one\b", phrase))):
+            self.proposed = ()
+            c.say("Please name one place. I don't have a clear selection.")
             return
         if edit := tour_edit(phrase):
             if self.amend_tour(edit, text):
@@ -1091,7 +1178,10 @@ class Classroom:
                 c.say("That request has expired. Please tell me the destination again.")
                 return
         if affirmative:
-            if self.proposed and self.spatial_offer:
+            if self.proposed and self.ranked_offer:
+                question, steps, choice = self.ranked_offer
+                self.ranked_request(question, steps, self.question, confirming=choice)
+            elif self.proposed and self.spatial_offer:
                 spatial, match = self.spatial_offer
                 self.apply_spatial(spatial, self.question, confirming=match)
             elif self.proposed and self.tour_offer and self.tour_offer.references:
@@ -1293,18 +1383,16 @@ class Classroom:
     def fail(self, reason):
         c = self.c
         c.stop("classroom_" + reason, announce=False)
-        c.recover(
-            reason,
-            {
-                "blocked": "I can't find a clear path. I'll stay here.",
-                "sensor_fault": "I lost a sensor reading. I've stopped.",
-                "timeout": "I stopped because I couldn't make progress.",
-                "vision": "I couldn't analyse the camera image locally.",
-                "unseen": "I can't verify the requested object in my camera view. I'll stay here.",
-                "screen": "I can't verify that the screen is in view. I'll stay here.",
-                "busy": "I'm still busy with the last request. Please try again in a moment.",
-            }.get(reason, "I stopped the task."),
-        )
+        self.failure = {
+            "blocked": "I can't find a clear path. I'll stay here.",
+            "sensor_fault": "I lost a sensor reading. I've stopped.",
+            "timeout": "I stopped because I couldn't make progress.",
+            "vision": "I couldn't analyse the camera image locally.",
+            "unseen": "I can't verify the requested object in my camera view. I'll stay here.",
+            "screen": "I can't verify that the screen is in view. I'll stay here.",
+            "busy": "I'm still busy with the last request. Please try again in a moment.",
+        }.get(reason, "I stopped the task.")
+        c.recover(reason, self.failure)
 
     def amend_tour(self, edit, text):
         if self.proposed and self.tour_offer:

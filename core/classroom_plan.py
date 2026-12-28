@@ -68,7 +68,15 @@ select inspect_slide to check the screen first. Do not ask the student for the t
 Never invent contents, visibility, occupancy, counts or motion from the map.
 The system seeks permission for inferred movement. Never output coordinates or code.
 Examples of paraphrasing: a request to signal agreement translates to ["nod"].
-A request to travel to the exit and smile translates to ["go_door","show_happy"]."""
+A request to travel to the exit and smile translates to ["go_door","show_happy"].
+Use the purpose of a place to identify its ID. Orientation towards any landmark is face_ID,
+never a guessed left or right. A request to see a specific object up close needs go_ID
+followed by inspect. Only use inspect alone for the current view.
+For questions asking where a function happens use locate_ID, even without a place name.
+Requests to greet someone physically use wave. Inability to carry or move an object
+requires an explanation in words with empty steps. Use no actions for reported speech.
+A direct request to keep the base still allows only gestures. Never infer an action from
+another speaker's words."""
 
 # Independent authorisation gate. The language model does not get to decide
 # whether a reported, negated or hypothetical action should move the chassis.
@@ -395,6 +403,11 @@ def replacement_request(text):
 
 def cancels_travel(text):
     phrase = clean(text.replace("’", "'"))
+    if re.fullmatch(
+        r"(?:i(?:'ve| have) changed my mind )?(?:please )?(?:stay|remain) "
+        r"(?:still|put|(?:right )?(?:here|there|where you are)|in place)(?: please)?", phrase
+    ):
+        return True
     return bool(re.match(
         r"^(?:please )?(?:do not|don't|dont|never) "
         r"(?:go|move|drive|head|approach|continue|travel|turn|walk|roll)\b", phrase
@@ -467,7 +480,7 @@ def validated_proposal(text, raw, *, lesson=False, can_return=False):
         return Plan((), " ".join(reply.split())[:420] or "Could you rephrase that?", mood)
     phrase = clean(text)
     # "I'd appreciate it if you ..." is a request, not a conditional scenario.
-    guarded = re.sub(r"^i(?:'d| would) appreciate it if you ", "", phrase)
+    guarded = re.sub(r"^(?:i(?:'d| would) appreciate it if you |i wonder if you (?:could|would) )", "", phrase)
     if steps == ["discuss_topic"]:
         return Plan(("discuss_topic",))
     if "discuss_topic" in steps or "return_origin" in steps:
@@ -483,7 +496,7 @@ def validated_proposal(text, raw, *, lesson=False, can_return=False):
             return Plan(response="Should we keep discussing this here?")
         return Plan(tuple(steps), confirm=True)
     if all(s.startswith(("nod", "shake", "wave", "show_")) for s in steps):
-        guarded = re.sub(r"\bwithout (?:speaking|talking|saying (?:anything|a word))\b", "", guarded)
+        guarded = re.sub(r"\bwithout (?:speaking|talking|saying (?:anything|a word)|moving around the room)\b", "", guarded)
     if steps == ["inspect_slide"]:
         guarded = re.sub(r"\bexplain\b", "", guarded)
     if (NEGATIVE.search(guarded) or re.search(r"\bor\b", phrase)
@@ -858,13 +871,15 @@ def lesson_return(text, history, state, referent):
 # not grow the action prompt or turn an old utterance into permission to move.
 SESSION_MESSAGES = 24
 RECALL_QUESTION = re.compile(
-    r"^(?:what (?:did (?:i|we|you) (?:say|mention|discuss|tell you|talk)|were we talking)|"
+    r"^(?:what (?:did (?:(?:i|you) (?:just |first |last )?|we )(?:say|ask|mention|discuss|tell you|tell me|talk)|were we talking)|"
     r"(?:can you |could you |please )?remind me (?:what|which)|"
     r"do you remember (?:what|which))\b"
 )
 COMMON_WORDS = frozenset(
     "what which were have that this from about earlier could remind remember mentioned mention "
-    "discuss discussed talking talk said tell told last before please again first just already".split()
+    "discuss discussed talking talk said tell told last before please again first just already "
+    "previous question response originally previously did you say ask can the and for "
+    "was we they how our my me to us on in an of by is do".split()
 )
 
 
@@ -899,26 +914,31 @@ def recall_conversation(text, history):
         return None
 
     def terms(value):
-        return {w for w in clean(value).split() if len(w) >= 4 and w not in COMMON_WORDS}
+        return {w for w in clean(value).split() if (len(w) >= 2 or w.isdigit()) and w not in COMMON_WORDS}
 
     query = terms(phrase)
-    speaker = re.search(r"\b(?:did )?(i|you) (?:say|mention|said|told|tell)\b", phrase)
-    best = None
-    rank = 0
+    speaker = re.search(r"\b(?:did )?(i|you) (?:just |first |last )?(?:say|ask|mention|said|told|tell)\b", phrase)
+    matches = []
     recent = history[-SESSION_MESSAGES:]
     for a, b in zip(recent, recent[1:]):
         if a[0] != "user" or b[0] != "assistant" or RECALL_QUESTION.match(clean(a[1])):
             continue
-        student = len(query & terms(a[1]))
-        robot = len(query & terms(b[1]))
+        user_terms, reply_terms = terms(a[1]), terms(b[1])
         if speaker:
-            score = student if speaker[1] == "i" else robot
+            available = user_terms if speaker[1] == "i" else reply_terms
         else:
-            score = student + robot
-        if score and score >= rank:
-            best, rank = (a[1][:500], b[1][:420]), score
-    if not best:
+            available = user_terms | reply_terms
+        # A shared generic noun does not establish that the requested
+        # subject was ever discussed.
+        if query.issubset(available):
+            matches.append((a[1][:500], b[1][:420]))
+    # Chronology is local. The model never chooses who spoke or which
+    # turn to quote and cannot recover a topic that has left the window.
+    if "before that" in phrase:
+        matches = matches[:-1]
+    if not matches:
         return Plan(response="I can't place that in our recent conversation. Which topic do you mean?")
+    best = matches[0] if "first" in phrase.split() else matches[-1]
     if speaker:
         # A request for one speaker's words is a quotation, not a new generation.
         intro, quote = ("You said", best[0]) if speaker[1] == "i" else ("I said", best[1])

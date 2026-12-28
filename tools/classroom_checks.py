@@ -592,6 +592,26 @@ def spatial_trip(c, step, recognise, say):
     shelf = r.drive.nodes["shelf"].getPosition()[:2]
     expected = min(seats, key=lambda k: math.dist(seats[k], shelf))
     origin = tuple(c.gps.getValues()[:2])
+    board = r.drive.nodes["board"].getPosition()[:2]
+    places = {"board": board, "shelf": shelf}
+    closer = min(places, key=lambda key: math.dist(origin, places[key]))
+    c.dispatch_spoken_text("Between the bookshelf and the board, which is closer?", keyboard=True)
+    assert r.mentioned == closer and not r.current and not r.proposed
+    c.dispatch_spoken_text("Go to the closer one and nod", keyboard=True)
+    assert r.proposed == ("go_" + closer, "nod")
+    deadline = r.expires
+    c.dispatch_spoken_text("Why did you choose that?", keyboard=True)
+    assert "metres" in c.last_utterance and r.expires == deadline and not r.current
+    c.dispatch_spoken_text("no", keyboard=True)
+    assert not r.proposed and not r.drive.key
+    print("QA comparison", closer, "explanation and decline passed", flush=True)
+    for _ in range(350):
+        tick(c, step)
+        assert not r.drive.key and not r.current
+        if c.robot.getTime() - c.last_robot_speech_time > c.robot_speech_suppression_duration_s + .12:
+            break
+    else:
+        raise AssertionError("Comparison speech guard did not clear")
     prompt = "Could you go to the chair closest to where the books are kept and wave?"
     c.transcripts.put(recognise(prompt))
     for _ in range(4000):

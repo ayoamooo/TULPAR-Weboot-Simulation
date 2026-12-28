@@ -419,6 +419,7 @@ class ControllerInteractionTests(unittest.TestCase):
         self.assertFalse(addressed_interruption("Skip the board", "Should I skip the board?",
                                                 task_active=True))
         for text in ("Actually, go to the door and wave instead", "Skip this stop",
+                     "I have changed my mind, remain right where you are",
                      "Add the screen before the door", "Include the window after the board",
                      "Replace the bookshelf with the screen", "Remove the door from the route",
                      "Change of plans", "Go to the door instead", "Cancel the trip"):

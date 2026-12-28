@@ -316,6 +316,90 @@ class TaskTests(unittest.TestCase):
         c.robot.getDevice.return_value.getRangeImage.return_value = [math.inf] * 181
         self.room = Classroom(c)
 
+    def test_distance_questions_keep_both_choices_and_distinguish_travel(self):
+        r, c = self.room, self.c
+        r.handle("Between the bookshelf and the board, which is closer?", semantic=True)
+        self.assertEqual(r.mentioned, "board")
+        self.assertIn("3.56 metres", c.say.call_args.args[0])
+        r.handle("What about from the door?")
+        self.assertEqual(r.mentioned, "shelf")
+        self.assertIn("from the door", c.say.call_args.args[0])
+        r.handle("Which one is farther?")
+        self.assertEqual(r.mentioned, "board")
+        self.assertEqual(r.comparison.question.reference, "door")
+        r.handle("Which is a shorter drive?")
+        self.assertEqual(r.mentioned, "board")
+        self.assertIn("2.43 metres", c.say.call_args.args[0])
+        r.handle("How much closer?")
+        self.assertIn("4.84 metres", c.say.call_args.args[0])
+        self.assertFalse(r.drive.key or r.proposed)
+        self.assertTrue(c.dialogue_requests.empty())
+        r.handle("Face the other one and nod", semantic=True)
+        self.assertEqual(r.proposed, ("face_shelf", "nod"))
+        original = (r.proposed, r.expires)
+        c.robot.getTime.return_value += 3.0
+        r.handle("Why did you choose that?")
+        self.assertIn("longer", c.say.call_args.args[0])
+        self.assertEqual((r.proposed, r.expires), original)
+        r.handle("yes")
+        self.assertTrue(r.drive.face_only)
+        self.assertEqual((r.drive.key, r.queue), ("shelf", ["nod"]))
+        r.handle("Why are you heading there?")
+        self.assertIn("face the red bookshelf", c.say.call_args.args[0])
+        self.assertEqual((r.drive.key, r.queue), ("shelf", ["nod"]))
+
+    def test_ranked_goal_moving_before_yes_needs_a_new_yes(self):
+        r, c = self.room, self.c
+        r.handle("Is the board or the bookshelf closer?")
+        r.handle("Go to the closer one and wave", semantic=True)
+        self.assertEqual(r.proposed, ("go_board", "wave"))
+        c.gps.getValues.return_value = (-3.3, -2.5, 0)
+        r.handle("yes")
+        self.assertEqual(r.proposed, ("go_shelf", "wave"))
+        self.assertIn("changed", c.say.call_args.args[0])
+        self.assertFalse(r.drive.key or r.current)
+        r.handle("no")
+        r.handle("yes")
+        self.assertFalse(r.drive.key or r.proposed)
+
+    def test_comparison_during_a_trip_cannot_replace_it_or_consume_a_map_update(self):
+        r, c = self.room, self.c
+        r.handle("go to the board and wave")
+        before = r.drive.rects.copy()
+        r.drive.nodes["shelf"].getPosition.return_value = (-3.0, -2.0, 0)
+        r.handle("Which is closer to the shelf, the door or the windows?")
+        self.assertEqual(r.mentioned, "door")
+        self.assertEqual(r.drive.rects, before)
+        self.assertEqual((r.drive.key, r.queue), ("board", ["wave"]))
+        r.handle("I have changed my mind, remain right where you are.")
+        self.assertFalse(r.current or r.queue or r.saved)
+
+    def test_expired_comparison_or_missing_map_cannot_fall_back_to_a_previous_goal(self):
+        r, c = self.room, self.c
+        r.last_place = "door"
+        r.handle("Which is nearer, the board or the bookshelf?")
+        c.robot.getTime.return_value = 94.0
+        r.handle("go there")
+        self.assertFalse(r.proposed or r.drive.key)
+        self.assertIn("clear selection", c.say.call_args.args[0])
+        r.drive.nodes["board"].getPosition.return_value = (math.nan, 1, 0)
+        r.handle("Which is nearer, the board or the bookshelf?")
+        self.assertIn("couldn't verify", c.say.call_args.args[0])
+        r.handle("Face the closer one")
+        self.assertFalse(r.proposed or r.drive.key)
+
+    def test_comparisons_refuse_ties_and_do_not_reinterpret_unrelated_questions(self):
+        from core.classroom_reasoning import Comparison, Evidence, comparison_question, decision_question
+        q = Comparison(("shelf", "board"))
+        tied = Evidence(q, 3.00, 3.03)
+        self.assertIsNone(tied.selected)
+        self.assertIn("both", tied.explain())
+        self.assertIsNone(comparison_question("which planet has a longer route", q))
+        self.assertIsNone(comparison_question("which desk is closest to the presentation screen", q))
+        self.assertFalse(decision_question("why is that planet going around the sun"))
+        self.assertIsNone(comparison_question("don't go to the closer one", q))
+        self.assertIsNone(comparison_question("which is closer the board or the shelf then go", q))
+
     def test_relative_positions_compare_with_landmark_not_robot_or_parking_point(self):
         r, c = self.room, self.c
         r.handle("Which seat is closest to the door?", semantic=True)
@@ -559,6 +643,20 @@ class TaskTests(unittest.TestCase):
         r.receive(job, job.run())
         self.assertEqual(c.dialogue_history, before)
         self.assertIn("number is 13", c.say.call_args.args[0])
+        self.assertEqual(r.recent_exchanges, before)
+
+    def test_lesson_recall_is_read_only_and_never_added_to_planning_history(self):
+        r, c = self.room, self.c
+        c.describe_scene.return_value = "floor"
+        r.topic, r.topic_until = "Physics", 80
+        r.receive(Request(1, "Why are tides periodic?", (), "", explain=r.topic),
+                  Plan(response="The Moon influences tides."))
+        r.handle("What did you say about tides?", semantic=True)
+        job = c.dialogue_requests.get_nowait()
+        result = job.run()
+        self.assertIn("Moon influences tides", result.response)
+        self.assertFalse(result.steps or c.dialogue_history)
+        self.assertEqual(len(r.recent_exchanges), 2)
 
     def propose_lesson(self):
         r, c = self.room, self.c

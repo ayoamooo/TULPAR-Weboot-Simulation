@@ -100,6 +100,24 @@ class MeaningTests(unittest.TestCase):
                                    (("user", "Go to the door"), ("assistant", "No.")), "").steps)
         model.assert_not_called()
 
+    @patch("core.classroom_plan.request_structured")
+    def test_chronology_short_topics_and_abstention_on_a_different_project(self, model):
+        memory = (("user", "My astronomy project is about Europa."), ("assistant", "A moon."),
+                  ("user", "I also study AI."), ("assistant", "You study AI."),
+                  ("user", "What is gravity?"), ("assistant", "An attraction."))
+        for q, answer in [
+            ("What did I just say?", "gravity"),
+            ("What did you say before that?", "study AI"),
+            ("What did I first ask?", "astronomy"),
+            ("What did I say about AI?", "study AI"),
+            ("What did I say about my physics project?", "can't place"),
+            ("What did I say about attraction?", "can't place"),
+        ]:
+            plan = infer_plan(q, memory, "")
+            self.assertIn(answer, plan.response)
+            self.assertFalse(plan.steps)
+        model.assert_not_called()
+
     @patch("core.classroom_plan.request_structured", return_value='{"answer":"You chose Europa."}')
     def test_recall_uses_one_matching_exchange_outside_the_short_prompt(self, model):
         recent = (("user", "How does rain form?"), ("assistant", "Droplets grow.")) * 5
