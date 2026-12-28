@@ -76,6 +76,10 @@ class ReportTests(unittest.TestCase):
         page = (target / "TULPAR-validation.html").read_text(encoding="utf8")
         self.assertEqual(page.count("</script>"), 1)
         self.assertNotIn("/*DATA*/", page)
+        self.assertNotIn("/*TABLES*/", page)
+        self.assertIn("@container", page)
+        payload, _ = json.JSONDecoder().raw_decode(page.split("const {meta,rows}=", 1)[1])
+        self.assertEqual(payload["rows"], rows)
         self.assertTrue((target / "TULPAR-D1.csv").is_file())
 
     def test_reject_edited_measurements_mixed_runs_and_unexpected_catalogues(self):

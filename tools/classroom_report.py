@@ -132,7 +132,8 @@ def review(folder):
 def write_report(folder, output):
     data = review(folder)
     raw = json.dumps(data, indent=2, allow_nan=False)
-    template = Path(__file__).with_suffix(".html").read_text(encoding="utf8")
+    tables = Path(__file__).with_name("report_tables.css").read_text(encoding="utf8")
+    template = Path(__file__).with_suffix(".html").read_text(encoding="utf8").replace("/*TABLES*/", tables)
     output.mkdir(parents=True, exist_ok=True)
     (output / "TULPAR-classroom.json").write_text(raw, encoding="utf8")
     (output / "TULPAR-classroom.html").write_text(

@@ -110,7 +110,8 @@ def write_report(folder, output, mode):
                                             "controller_sha256", "vosk_sha256", "seed")}
     metadata["mode"] = mode
     data = json.dumps({"meta": metadata, "rows": rows}, allow_nan=False).replace("<", "\\u003c")
-    template = Path(__file__).with_name("d1_report.html").read_text(encoding="utf8")
+    tables = Path(__file__).with_name("report_tables.css").read_text(encoding="utf8")
+    template = Path(__file__).with_suffix(".html").read_text(encoding="utf8").replace("/*TABLES*/", tables)
     output.mkdir(parents=True, exist_ok=True)
     with (output / "TULPAR-D1.csv").open("w", encoding="utf-8-sig", newline="") as out:
         writer = csv.DictWriter(out, fieldnames=list(rows[0]))

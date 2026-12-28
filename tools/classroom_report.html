@@ -34,7 +34,8 @@ button[aria-pressed=true]{background:var(--ink);color:white}button:focus-visible
 dl div:nth-child(n+3){border-top:1px solid var(--line)}dd{font-size:24px}th,td{padding:10px}}
 @media print{body{background:white;font-size:11px}header,header small,header p{background:white;color:var(--ink)}
 header>div,main{padding:10px}.actions{display:none}section,dl,tr{break-inside:avoid}table{font-size:11px}
-.box{overflow:visible}.bar{min-width:60px}th,td{padding:6px}*{print-color-adjust:exact}}
+.box{overflow:visible}.bar{min-width:60px}table{white-space:normal}th,td{padding:6px}*{print-color-adjust:exact}}
+/*TABLES*/
 </style>
 <header><div><div><small>TULPAR · Webots</small>
 <h1>Aktobe classroom checks</h1>
@@ -77,8 +78,12 @@ const ms=x=>Number.isFinite(x)?num(1000*x,1," ms"):"—";
 const median=a=>{const v=a.filter(Number.isFinite).sort((a,b)=>a-b),n=v.length;return n?(v[(n-1)>>1]+v[n>>1])/2:null};
 const text=(tag,label,style="")=>{const el=document.createElement(tag);el.textContent=label;el.className=style;return el};
 function row(id,...values){
-  const tr=$(id).insertRow();
-  for(const v of values){const td=tr.insertCell();if(v instanceof Node)td.append(v);else td.textContent=v}
+  const tr=$(id).insertRow(),headers=tr.closest("table").tHead.rows[0].cells;
+  for(const v of values){
+    const td=tr.insertCell();
+    td.dataset.label=headers[td.cellIndex].textContent;
+    if(v instanceof Node)td.append(v);else td.textContent=v;
+  }
 }
 function bar(values,max){
   const b=text("div","","bar");b.setAttribute("aria-hidden","true");
@@ -100,7 +105,7 @@ for(const [title,value] of [["Checks passed",passed+" / "+data.suites.length],["
 $("voice").hidden=!data.latency.length;$("motion").hidden=!changes.length;$("travel").hidden=!pos.length;$("panel").hidden=!data.panel.length;
 const max=Math.max(0,...data.latency.map(t=>t.voice_to_playback_s));
 for(const t of data.latency){
- const v=[t.recognition_s,t.turn_to_dispatch_s,t.speaker_s];
+ const v=[t.anchor==="recognition"?null:t.recognition_s,t.turn_to_dispatch_s,t.speaker_s];
  row("turns",names[t.case],t.anchor==="recognition"?"Recognition":"Last voice frame",...v.map(ms),bar(v,max),num(t.voice_to_playback_s,3," s"))
 }
 const cue=data.latency.find(t=>t.case==="count_overlap");

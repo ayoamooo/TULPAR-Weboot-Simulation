@@ -74,7 +74,12 @@ class ClassroomReportTests(TestCase):
             self.assertFalse(data["verified"])
             self.assertEqual(len(data["suites"]), 19)
             self.assertEqual(data["returns"], [])
-            self.assertNotIn("/*DATA*/", (root / "TULPAR-classroom.html").read_text(encoding="utf8"))
+            page = (root / "TULPAR-classroom.html").read_text(encoding="utf8")
+            self.assertNotIn("/*DATA*/", page)
+            self.assertNotIn("/*TABLES*/", page)
+            self.assertIn("@container", page)
+            payload, _ = json.JSONDecoder().raw_decode(page.split("const data=", 1)[1])
+            self.assertEqual(payload, data)
             summary["results"][0]["status"] = "failed"
             with patch.object(report, "campaign_summary", return_value=summary):
                 with self.assertRaisesRegex(ValueError, "mismatch"):

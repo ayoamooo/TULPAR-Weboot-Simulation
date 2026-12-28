@@ -38,7 +38,9 @@ button.link{color:#00635b;border:0;background:none;text-decoration:underline;tex
 .filters small{margin-left:auto}
 .ok{color:var(--ok)}.warn{color:var(--warn);font-weight:650}
 .strip{min-width:180px}svg{display:block;width:100%;height:30px;overflow:visible}
-.rows{max-height:485px}thead{position:sticky;top:0;z-index:1}
+.rows{max-height:485px}.rows:has(#items tr:nth-child(2):last-child){max-height:none}
+thead{position:sticky;top:0;z-index:1}
+#empty{padding:16px;text-align:center}
 .channel{display:grid;grid-template-columns:72px 94px minmax(130px,1fr) 94px;align-items:center;gap:12px;max-width:800px}
 .channel svg{height:24px}.channel span:last-child{text-align:right}
 .channel.head{color:var(--sub);font-size:12px;margin-top:10px}
@@ -47,6 +49,7 @@ summary{font-weight:600}details p{margin:10px 0}
 #info{display:grid;grid-template-columns:minmax(105px,auto) 1fr;gap:6px 18px;margin-top:15px}
 @media(max-width:850px){dl{grid-template-columns:repeat(2,minmax(0,1fr))}dl div{padding:14px;display:flex;flex-direction:column;justify-content:space-between}dl div:nth-child(3){border-left:0}dl div:nth-child(n+3){border-top:1px solid var(--line)}dd{font-size:clamp(18px,6vw,25px)}}
 @media print{header{background:white;color:var(--ink)}header p,header small{color:var(--sub)}.box{max-height:none;overflow:visible}table{font-size:9px;white-space:normal}th,td{padding:5px}tr{break-inside:avoid}.filters{display:none}thead{position:static}.strip{min-width:100px}}
+/*TABLES*/
 </style>
 <header><div><div><small>TULPAR &nbsp; / &nbsp; D1 &nbsp; / &nbsp; Webots</small>
 <h1>Technical evaluation</h1><p id="subtitle"></p></div><code id="version"></code></div></header>
@@ -70,7 +73,7 @@ summary{font-weight:600}details p{margin:10px 0}
 <div class="filters"><select id="group" aria-label="Task"><option value="">All tasks</option></select>
 <input id="search" type="search" placeholder="Search prompt or trial ID" aria-label="Search trials">
 <button id="issues" aria-pressed="false">Review exceptions</button><button id="reset">Reset</button><small id="count" role="status"></small></div>
-<div class="box rows"><table><thead><tr><th>Trial</th><th class="left">Outcome</th><th>Response</th><th>Playback</th><th>Dispatch spread</th><th>Onset spread</th><th>Stop</th></tr></thead><tbody id="items"></tbody></table></div>
+<div class="box rows"><table><thead><tr><th>Trial</th><th class="left">Outcome</th><th>Response</th><th>Playback</th><th>Dispatch spread</th><th>Onset spread</th><th>Stop</th></tr></thead><tbody id="items"></tbody></table><p id="empty" hidden></p></div>
 </section>
 <details><summary>Method and reproducibility</summary>
 <p>The report matches the full D1 catalogue and rebuilds timings from the local event stream. Functional and timing outcomes are separate. A dialogue pass does not establish the factual accuracy of an answer.</p>
@@ -127,14 +130,23 @@ function timeline(r){
     return '<div class="channel"><span>'+esc(c)+'</span><span>'+seconds(a)+'</span><svg aria-hidden="true"><line x1="0" x2="100%" y1="12" y2="12" stroke="#c1d4d3"/>'+bar+marker(a,"#122e42")+marker(b,"#057d70")+'</svg><span>'+seconds(b)+'</span></div>';
   }).join("");
 }
+function labelCells(body){
+  const headers=body.closest("table").tHead.rows[0].cells;
+  for(const tr of body.rows)for(const cell of tr.cells)cell.dataset.label=headers[cell.cellIndex].textContent;
+}
+labelCells($("groups"));
+labelCells($("timing"));
 function render(){
   const q=$("search").value.trim().toLowerCase(),group=$("group").value,review=$("issues").getAttribute("aria-pressed")==="true";
   const filtered=rows.filter(r=>(!review||problem(r))&&(!group||r.group===group)&&(r.prompt+" "+r.run_id).toLowerCase().includes(q));
   $("count").textContent=filtered.length+" of "+rows.length+" trials";
+  $("empty").hidden=filtered.length>0;
+  $("empty").textContent=review&&!q?"No exceptions in the selected trials.":"No matching trials. Reset the filters or change the search.";
   $("items").innerHTML=filtered.map(r=>'<tr><td><button class="link" aria-expanded="false">'+esc(r.run_id)+'</button></td><td class="left '+(r.passed?"ok":"warn")+'">'+(r.passed?"Pass · ":"Fail · ")+esc(r.observed)+'</td>'+cell(r.response_s,r.limit_s)+cell(r.playback_response_s,Infinity)+cell(r.channel_spread_s,.25)+cell(r.sensor_spread_s,.25)+cell(r.stop_sim_s,.2)+'</tr>'+
     '<tr hidden><td colspan="7" style="white-space:normal;background:#eff6f4"><b>'+esc(r.prompt)+'</b> · '+esc(r.pose)+' · Expected '+esc(r.expected)+' · Times from utterance end'+timeline(r)+
     '<br>Model generation '+seconds(r.dialogue_generation_s)+' &nbsp; / &nbsp; Approach in simulation '+seconds(r.approach_sim_s)+
     '<br>Missing dispatches · '+esc(r.missing_dispatches||"none")+' &nbsp; / &nbsp; Missing onsets · '+esc(r.missing_onsets||"none")+'</td></tr>').join("");
+  labelCells($("items"));
   $("items").closest(".box").scrollTop=0;
 }
 $("items").onclick=e=>{if(e.target.tagName==="BUTTON"){const next=e.target.closest("tr").nextElementSibling;next.hidden=!next.hidden;e.target.setAttribute("aria-expanded",String(!next.hidden))}};
