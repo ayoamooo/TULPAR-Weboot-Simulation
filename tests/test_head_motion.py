@@ -6,6 +6,34 @@ from core.head_motion import HeadMotion
 
 
 class HeadMotionTests(unittest.TestCase):
+    def test_greeting_lift_remains_visible_during_a_strong_speech_accent(self):
+        for period in (.016, .032, .064):
+            for accent in (0., .5, 1.):
+                head = HeadMotion(natural_cues=True)
+                previous = head.sample(0., "neutral")
+                for i in range(1, round(1.28 / period) + 1):
+                    pose = head.sample(i * period, "happy", waving=True, speaking=True, emphasis=accent)
+                    for angle, before, speed in zip(pose, previous, head.SPEEDS):
+                        self.assertLessEqual(abs(angle - before), speed * period + 1e-9)
+                    if i == round(.128 / period):
+                        self.assertLess(pose[1], -.05)
+                    previous = pose
+                self.assertAlmostEqual(pose[1], -.125 + accent * .012, places=3)
+                self.assertEqual(head.sample(1.35, "happy", waving=True, locked=True), pose)
+                self.assertEqual(head.velocities, (0., 0.))
+
+    def test_greeting_does_not_override_look_or_change_the_lab_neck_response(self):
+        head = HeadMotion(natural_cues=True)
+        head.look("down", 0.)
+        for tick in range(45):
+            _, pitch = head.sample(tick * .032, "happy", speaking=True, waving=True)
+        self.assertAlmostEqual(pitch, head.AIM["down"][1], places=3)
+        lab = HeadMotion()
+        lab.sample(0., "neutral")
+        yaw, pitch = lab.sample(.032, "happy", speaking=True, waving=True)
+        self.assertAlmostEqual(yaw, .02 * 81 * .032**2)
+        self.assertAlmostEqual(pitch, -.105 * 81 * .032**2)
+
     def test_eyes_lead_the_neck_and_settle_without_a_jump(self):
         for direction, axis, sign in (("left", 0, 1), ("right", 0, -1),
                                       ("down", 1, 1), ("up", 1, -1)):

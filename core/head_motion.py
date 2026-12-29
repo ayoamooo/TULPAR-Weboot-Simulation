@@ -57,6 +57,7 @@ class HeadMotion:
             self.speech_start = None
         elif self.speech_start is None:
             self.speech_start = now
+        pursuit = 9.
         if navigating:
             self.gesture = self.aim = None
             yaw = bearing if bearing is not None and math.isfinite(bearing) else 0.
@@ -98,12 +99,18 @@ class HeadMotion:
                      "happy": -0.06, "angry": 0.055, "love": -0.09}.get(emotion, 0)
             if waving:
                 yaw, pitch = 0.02, -0.105
+                if self.natural_cues:
+                    # Establish the greeting before the first speech beat.
+                    # Keep the same velocity cap and critically damped pursuit.
+                    pitch = -.125
+                    pursuit = 12.
             elif thinking or emotion == "thinking":
                 yaw, pitch = -0.23, -0.14
             if speaking and self.natural_cues:
                 # Match the arm emphasis to the speech cues, with smaller
                 # head movements than the separate nod gesture.
-                pitch += .068 * max(0., min(1., emphasis))
+                amplitude = .012 if waving else .068
+                pitch += amplitude * max(0., min(1., emphasis))
             elif speaking:
                 t = now - self.speech_start
                 pitch += 0.086 * math.sin(6.1 * t) * math.exp(-1.25 * t) + 0.026 * math.sin(4.4 * t)
@@ -113,7 +120,7 @@ class HeadMotion:
         for angle, velocity, goal, limit, peak in zip(
                 self.angles, self.velocities, (yaw, pitch), self.LIMITS, self.SPEEDS):
             goal = max(-limit, min(limit, goal))
-            velocity += (81 * (goal - angle) - 18 * velocity) * dt
+            velocity += (pursuit**2 * (goal - angle) - 2 * pursuit * velocity) * dt
             velocity = max(-peak, min(peak, velocity))
             angles.append(max(-limit, min(limit, angle + velocity * dt)))
             velocities.append(velocity)
