@@ -304,7 +304,10 @@ class TulparController:
                 reason="No Vosk model path is configured and the project-local model is unavailable",
             )
         self.draw_face("neutral")
-        self.set_camera_view("side" if self.auto_demo or self.evaluation or self.aktobe else "portrait")
+        if self.auto_demo or self.evaluation:
+            self.set_camera_view("side")
+        else:
+            self.set_camera_view("welcome" if self.aktobe else "portrait")
         if not self.evaluation:
             self.say(
                 "TULPAR is ready. Please speak."
@@ -591,9 +594,11 @@ class TulparController:
     def set_camera_view(self, view=None):
         """Cycle the portrait, room, overhead and follow cameras."""
         views = ("portrait", "side", "overview", "overhead", "robot")
+        if self.aktobe and view is None and self.camera_view == "welcome":
+            view = "side"
         if view is None:
             view = views[(views.index(self.camera_view) + 1) % len(views)]
-        if view not in views:
+        if view not in views and not (self.aktobe and view == "welcome"):
             raise ValueError(f"unknown camera view: {view}")
         self.camera_view = view
         self.viewpoint_fov.setSFFloat(0.9 if view == "portrait" else self.room_fov)
@@ -973,7 +978,7 @@ class TulparController:
             else None
         )
         self.action = "approach"
-        if self.aktobe and self.camera_view == "side":
+        if self.aktobe and self.camera_view in {"side", "welcome"}:
             # The front camera looks away from the screen and desk.
             self.set_camera_view("robot")
         self.approach_started_at = self.robot.getTime()

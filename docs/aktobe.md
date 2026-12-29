@@ -4,7 +4,10 @@ Open [START-AKTOBE.cmd](../START-AKTOBE.cmd) in Windows, or load
 [tulpar_aktobe.wbt](../worlds/tulpar_aktobe.wbt) in Webots R2025a.
 The launcher uses the existing [local speech configuration](voice-setup.md).
 Click inside the 3D view for keyboard input. The classroom starts in floor mode,
-with no scripted actions and the text overlay hidden.
+with no scripted actions and the text overlay hidden. A close three-quarter
+view shows the robot at the home pad. Press **C** for the whole room. The
+first drive from either of these two views switches to the follow camera.
+The viewing angle never changes the image supplied to recognition.
 
 | Request | Key | Behaviour |
 | --- | --- | --- |
@@ -543,12 +546,29 @@ All meshes, materials and physics geometry load locally. Run
 `python tools/build_aktobe.py` to regenerate the world and its seven PROTOs.
 It adds the luminous start pad, ceiling light slots, cove strips, display halo
 and corner planters. Run `python tools/build_shells.py` to regenerate the TULPAR
-matte shells, dark drive covers and amber wrist details. The same command
+shells, grilles, track guards and articulated grippers. The same command
 updates the geometry profiles embedded in the instrument panel. Drag the
 robot to rotate the pose view, or double-click it to reset the view.
 For new textures, run `python tools/aktobe_materials.py` with NumPy and Pillow.
 Fonts are resolved from the local Arial and Times families or DejaVu.
 The classroom uses static collision geometry and the existing TULPAR model.
+
+### Inspecting the robot
+
+Run `python -B tools/classroom_checks.py robot` for the separate visual
+and encoder check. It opens an isolated Webots world without a microphone.
+The printed folder contains the launch view, side and rear views, poses
+and the virtual camera frame in `renders/`. Its `motion.json` contains
+measured joint angles, motor targets, the chassis speed command and the
+playback flag at each step. These are diagnostic samples, not D1 trials.
+The test also rejects model-loading errors from Webots.
+
+The gaze controller follows a point up to 54 cm along the planned route
+without removing any driving waypoint. Speech gestures alternate hands on
+estimated accents. The mouth follows vowel groups during actual playback.
+The estimates come from the outgoing words, not measured phoneme timings.
+An emergency stop freezes articulation. Navigation folds the hands in and
+the face returns to neutral after the active exchange.
 
 ## Verification
 

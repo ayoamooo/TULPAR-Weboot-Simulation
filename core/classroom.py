@@ -1520,7 +1520,7 @@ class Classroom:
             c.active_target_id = None if kind == "return" else "scene-" + key
             c.action = "approach"
             c.target = self.drive.places[key].face
-            if c.camera_view == "side":
+            if c.camera_view in {"side", "welcome"}:
                 c.set_camera_view("robot")
             c.set_emotion("thinking")
             prefix = "That stop is blocked. I'll try it later. " if ordered else ""

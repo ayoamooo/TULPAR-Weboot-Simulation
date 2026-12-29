@@ -7,8 +7,10 @@ from core.face_animation import eye_pose
 
 
 BACKGROUND = 0x03060A
-ICE = 0xE4EEE7
-AMBER = 0xF8AF50
+ICE = 0xE7FAF6
+AMBER = 0xFFB851
+IRIS = 0x183136
+EDGE = 0x7BB6BC
 
 
 class StatusLight(IntEnum):
@@ -54,26 +56,73 @@ def _pill(display, x, y, width, height, color):
         display.fillOval(x, y + offset, width, width)
 
 
+def _eye(display, x, y, openness, emotion, dx, dy):
+    """Keep the moving pupil inside both eyelids, even at full gaze."""
+    radius = 32 if emotion == "surprised" else 27
+    height = max(4, round((48 if emotion == "surprised" else 42) * openness))
+    tint = AMBER if emotion == "angry" else ICE
+    if height < 12:
+        _arc(display, x, y, radius - 3, 2, max(3, height // 2), tint)
+        return
+    _pill(display, x, y, radius + 2, height + 2, 0x814F24 if tint == AMBER else EDGE)
+    _pill(display, x, y - 1, radius, height - 1, tint)
+    iris_height = min(height - 6, 19 if emotion == "surprised" else 24)
+    iris_width = 14 if emotion == "surprised" else 16
+    u = x + round(min(6, radius - iris_width - 4) * dx)
+    v = y + round(min(6, height - iris_height - 3) * dy)
+    _pill(display, u, v, iris_width, iris_height, IRIS if tint == ICE else BACKGROUND)
+    if iris_height > 11:
+        display.setColor(0xFFFFFF)
+        display.fillOval(u - 5, v - iris_height + 8, 4, 4)
+
+
+def _speech_mouth(display, emotion, aperture):
+    """Open the existing expression with the outgoing vowel envelope."""
+    amount = min(1., max(0., aperture)) if math.isfinite(aperture) else 0.
+    bend = {"happy": 14, "love": 13, "sad": -9, "angry": -5, "sleepy": 0}.get(emotion, 6)
+    width = round(32 - 11 * amount + .15 * bend)
+    y = 182 - bend // 2
+    # Both lips follow the expression. Taper them into shared rounded
+    # corners rather than overlaying an oval on a second mouth.
+    gap = round(16 * amount)
+    curve = round(bend * (1 - .72 * amount))
+    xs, top, bottom = [], [], []
+    for i in range(-14, 15):
+        t = i / 14
+        centre = y + curve * (1 - t*t)
+        lift = gap * math.sqrt(max(0., 1 - t*t))
+        xs.append(round(192 + t * width))
+        top.append(round(centre - .68 * lift))
+        bottom.append(round(centre + 1.1 * lift))
+    display.setColor(ICE)
+    display.fillPolygon(xs + xs[::-1], [u - 5 for u in top] + [v + 5 for v in reversed(bottom)])
+    for end in (xs[0], xs[-1]):
+        display.fillOval(end, y, 5, 5)
+    if gap >= 2:
+        display.setColor(BACKGROUND)
+        display.fillPolygon(xs + xs[::-1], top + bottom[::-1])
+
+
 def draw_visor(display, emotion, time_s, *, speaking=False, gaze=0.0, elevation=0.0, aperture=0.0):
     """Offset the eyes toward a visible target. Speech motion follows playback state."""
     display.setColor(BACKGROUND)
     display.fillRectangle(0, 0, 384, 252)
     pose = eye_pose(emotion, time_s)
-    offset = round(14 * pose.pupil_x + 18 * max(-1.0, min(1.0, gaze)))
-    y = 105 + round(19 * pose.pupil_y + 13 * max(-1., min(1., elevation)))
+    dx = max(-1., min(1., pose.pupil_x + gaze))
+    dy = max(-1., min(1., pose.pupil_y + elevation))
+    offset = round(12 * dx)
+    y = 101 + round(11 * dy)
     for side, openness in ((-1, pose.left_open), (1, pose.right_open)):
         x = 192 + side * 76 + offset
         if emotion == "happy" or (emotion == "wink" and side == -1):
-            _arc(display, x, y + 7, 27, round(-20 * openness), 8, ICE)
+            _arc(display, x, y + 10, 29, round(-23 * openness), 8, ICE)
         elif emotion == "love" and openness > 0.2:
             display.setColor(AMBER)
             display.fillOval(x - 10, y - 6, 13, 13)
             display.fillOval(x + 10, y - 6, 13, 13)
             display.fillPolygon([x - 22, x + 22, x], [y, y, y + 24])
         else:
-            radius = 28 if emotion == "surprised" else 20
-            height = max(4, round((47 if emotion == "surprised" else 38) * openness))
-            _pill(display, x, y, radius, height, AMBER if emotion == "angry" else ICE)
+            _eye(display, x, y, openness, emotion, dx, dy)
         if emotion in ("sad", "angry"):
             slope = (1 if emotion == "sad" else -1) * side
             display.setColor(ICE)
@@ -81,10 +130,7 @@ def draw_visor(display, emotion, time_s, *, speaking=False, gaze=0.0, elevation=
                                 [y-54-9*slope, y-54+9*slope, y-48+9*slope, y-48-9*slope])
 
     if speaking:
-        # Three bars follow syllable timing estimated from the actual reply.
-        for i in (-1, 0, 1):
-            _pill(display, 192 + i * 17, 177, 5,
-                  6 + round((15 - abs(i) * 7) * aperture), ICE)
+        _speech_mouth(display, emotion, aperture)
     elif emotion == "surprised":
         display.setColor(ICE)
         display.fillOval(192, 184, 16, 20)
@@ -95,5 +141,5 @@ def draw_visor(display, emotion, time_s, *, speaking=False, gaze=0.0, elevation=
             size = 5 + round(3 * (1 + math.sin(6 * time_s - i * 1.8)))
             _pill(display, 168 + i * 24, 185, size, size, ICE)
     else:
-        bend = {"sad": -14, "angry": -6, "sleepy": 0, "neutral": 4}.get(emotion, 21)
-        _arc(display, 192, 175 if bend > 0 else 193, 30, bend, 6, ICE)
+        bend = {"sad": -14, "angry": -6, "sleepy": 0, "neutral": 9}.get(emotion, 21)
+        _arc(display, 192, 174 if bend > 0 else 193, 31, bend, 6, ICE)

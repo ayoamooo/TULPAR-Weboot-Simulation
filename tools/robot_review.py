@@ -55,7 +55,7 @@ def review(c, step, folder, tick):
     shots.mkdir()
     records = []
     images = {}
-    c.camera_view = "review"
+    assert c.camera_view == "welcome"
     limits = (.51, .21, .785, .785, 1.45, 1.45)
 
     def advance(label, frames):
@@ -84,9 +84,12 @@ def review(c, step, folder, tick):
         c.dispatch_spoken_text(words, keyboard=True)
 
     advance("settle", 90)
+    c.robot.exportImage(str(shots / "hero.png"), 100)
+    images["hero"] = records[-1]["at"]
+    c.set_camera_view()
+    assert c.camera_view == "side"
     capture("front", (1.56, 0, .34))
     capture("three-quarter", (1.25, -.91, .63))
-    capture("hero", (1.24, -.7, .46), target_z=.21, fov=.99)
     capture("side", (0, 1.56, .34))
     capture("rear", (-1.42, .56, .59))
     capture("working-distance", (1.92, .74, .82), fov=.91)
@@ -119,10 +122,12 @@ def review(c, step, folder, tick):
     capture("speech")
     advance("settle", 170)
     advance("rest", 100)
+    c.set_camera_view("welcome")
     issue("face the windows")
     if c.room.proposed:
         issue("yes")
     assert c.room.drive.key == "windows"
+    assert c.camera_view == "robot"
     for _ in range(380):
         advance("turn", 1)
         if not c.room.drive.key:

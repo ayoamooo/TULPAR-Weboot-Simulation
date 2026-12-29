@@ -10,6 +10,9 @@ Rotation = tuple[float, float, float, float]
 
 # Position, aim, up vector and horizontal field of view, all inside the room.
 AKTOBE_VIEWS = {
+    # Fixed close three-quarter framing at the marked home pad. The first
+    # requested drive hands back to the ordinary over-the-shoulder view.
+    "welcome": ((2.45, -.70, .53), (1.21, 0., .28), (0, 0, 1), 1.00),
     "side": ((3.68, 1.06, 1.37), (-1.66, -.88, .99), (0, 0, 1), 1.69),
     "overview": ((-4.39, -.46, 1.63), (3.42, .04, 1.34), (0, 0, 1), 1.49),
     "overhead": ((1.69, 0, 2.86), (1.69, 0, 0), (1, 0, 0), 1.87),

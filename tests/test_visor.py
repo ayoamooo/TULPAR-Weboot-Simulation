@@ -39,7 +39,8 @@ class VisorTests(unittest.TestCase):
         for emotion in EMOTIONS:
             for time_s, gaze, speaking in ((1, 0, False), (3.98, -1, True), (2.5, 1, False)):
                 display = Mock()
-                draw_visor(display, emotion, time_s, gaze=gaze, elevation=-gaze, speaking=speaking)
+                draw_visor(display, emotion, time_s, gaze=gaze, elevation=-gaze,
+                           speaking=speaking, aperture=1. if speaking else 0.)
                 if time_s == 1:
                     expressions.add(str(display.method_calls))
                 display.drawText.assert_not_called()
@@ -58,14 +59,31 @@ class VisorTests(unittest.TestCase):
         display = Mock()
         def frame(gaze, speaking):
             display.reset_mock()
-            draw_visor(display, "neutral", 1, gaze=gaze, speaking=speaking)
-            return display.fillOval.call_args_list[0].args[0], len(display.fillOval.call_args_list)
+            draw_visor(display, "neutral", 1, gaze=gaze, speaking=speaking, aperture=.78)
+            # Measure the mouth contour. A speaking face should open at a
+            # stressed vowel, without displacing either eye.
+            return display.fillOval.call_args_list[0].args[0], len(display.fillPolygon.call_args_list)
         left, idle = frame(-1, False)
         right, _ = frame(1, False)
         speaking_left, active = frame(-1, True)
         self.assertGreater(right, left)
         self.assertEqual(speaking_left, left)
         self.assertGreater(active, idle)
+
+    def test_speech_opens_one_continuous_mouth_and_tracks_the_vowel_envelope(self):
+        for emotion in ("neutral", "happy", "angry", "sad"):
+            openings = []
+            for value in (0., .4, .75, 1.):
+                display = Mock()
+                draw_visor(display, emotion, 1., speaking=True, aperture=value)
+                mouth = [c.args for c in display.fillPolygon.call_args_list if min(c.args[1]) > 130]
+                self.assertEqual(len(mouth), 2 if value > 0 else 1)
+                xs, ys = mouth[0]
+                self.assertEqual(xs, xs[::-1])
+                self.assertTrue(all(a <= b for a, b in zip(ys[:len(xs)//2], ys[::-1])))
+                centre = len(xs)//4
+                openings.append(ys[-1-centre] - ys[centre])
+            self.assertEqual(sorted(set(openings)), openings)
 
     def test_hiding_overlay_removes_every_label_and_does_not_disable_voice(self):
         controller = Mock(voice_input_active=True)

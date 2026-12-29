@@ -1328,8 +1328,13 @@ def main(suite, *, folder=None):
     log = folder / "checks.log"
     evidence = log.read_text(encoding="utf8", errors="replace") if log.is_file() else ""
     print("\n".join(line for line in evidence.splitlines() if line.startswith("QA ")))
-    passed = result.returncode == 0 and evidence.splitlines().count("QA PASSED") == 1
+    # A malformed visual field can otherwise be skipped by Webots even
+    # when the controller completes its entire encoder checklist.
+    errors = sum(line.lstrip().startswith("ERROR:") for line in result.stdout.splitlines())
+    passed = result.returncode == 0 and evidence.splitlines().count("QA PASSED") == 1 and not errors
     outcome = {"passed": passed, "exit_code": result.returncode}
+    if errors:
+        outcome["webots_errors"] = errors
     if preloader is not None:
         outcome["preload_exit_code"] = preloader.returncode
         passed = outcome["passed"] = passed and preloader.returncode == 0
