@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from core.classroom import Request
 from core.dialogue import DialogueError, ModelTurn
-from core.visual_text import Reading, _communicate, _panel_context, consensus, read_panel
+from core.visual_text import Reading, _communicate, _panel_context, _variants, consensus, read_panel
 
 
 class PanelTextTests(unittest.TestCase):
@@ -118,6 +118,18 @@ class PanelTextTests(unittest.TestCase):
         self.assertIn("blue", _panel_context(image, quad, cv, np))
         cv.circle(image, (102, 88), 34, (35, 34, 33), 3)
         self.assertIn("circle", _panel_context(image, quad, cv, np))
+
+    def test_a_foreshortened_sign_is_sampled_at_three_separate_scales(self):
+        try:
+            import cv2 as cv
+            import numpy as np
+        except ImportError:
+            self.skipTest("optional offline vision extra")
+        image = np.full((210, 380, 3), 225, np.uint8)
+        card = np.float32([[55, 50], [300, 50], [300, 72], [45, 121]])
+        views = list(_variants(image, (card, .2, .31), cv, np))
+        self.assertEqual(len({view.shape[1] for view in views}), 3)
+        self.assertTrue(all(view.ndim == 2 and view.dtype == np.uint8 for view in views))
 
     def test_two_distinct_signs_cannot_silently_replace_each_other(self):
         try:

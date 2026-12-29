@@ -123,12 +123,11 @@ def _variants(image, panel, cv, np):
         return np.clip((sharpen(grey).astype(np.float32)-low)*gain, 0, 255).astype(np.uint8)
 
     # Strong foreshortening makes the short edge of a sign artificially tall
-    # after rectification. Try two bounded aspect estimates for oblique views.
+    # after rectification. Independent scales help keep the far end of a
+    # label legible as the camera settles by a few pixels between visits.
     if skew < .56:
-        small = warp(480, .52)
-        yield sharpen(small)
-        yield contrast(small)
-        yield contrast(warp(480, .60))
+        for width, factor in ((420, .52), (480, .58), (360, .62)):
+            yield contrast(warp(width, factor))
     else:
         yield contrast(warp(480, 1.))
         large = warp(820, 1.)
