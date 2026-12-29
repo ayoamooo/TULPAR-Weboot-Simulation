@@ -1,6 +1,6 @@
 # TULPAR interactive robot in Webots
 
-[Быстрый запуск и управление по-русски](docs/quick-start-ru.md) · [Webots results](docs/webots-validation.md)
+[Запуск и управление по-русски](docs/quick-start-ru.md) · [Webots results](docs/webots-validation.md) · [Offline review](docs/integrated-review.md)
 
 ## Interactive classroom
 
@@ -18,6 +18,9 @@ Confirm the trip. While travelling, say “Add the door before the screen”.
 TULPAR brakes, reads back the revised route and asks you to confirm again.
 Use “in any order” for [flexible visits and detours](docs/aktobe.md#trips-with-several-stops).
 The [development plan](docs/embodied-plan.md) links each feature to D1.
+The [offline review](docs/integrated-review.md) pairs actual requests with
+route proposals, compares live and replayed camera readings and links each
+robot still to the corresponding motor targets and encoder readings.
 For the unchanged lab experiment use [RUN-D1-CHECKS.cmd](RUN-D1-CHECKS.cmd)
 with the [evaluation guide](docs/d1-evaluation.md). The optional
 [showcase](docs/showcase.md) plays a scripted demonstration.

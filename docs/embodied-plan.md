@@ -27,6 +27,12 @@ An operator can ask what the class is studying. TULPAR identifies a plausible so
 
 ## Latest validation
 
+On 29 December 2026, `640be80` passed all 19 classroom checks and
+144 real-time lab trials. See the [integrated results](validation-2026-12-29.md)
+for speech errors, camera readings and movement timing.
+
+## Earlier validation
+
 On 28 December 2026 revision `d3b66cd` passed all 19 classroom checks
 and the unchanged 144-trial D1 catalogue. All 134 multi-channel trials
 met the 250 ms limit for both dispatch and measured onset. One classroom

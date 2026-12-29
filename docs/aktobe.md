@@ -425,6 +425,12 @@ for a separate series on complete gestures, refusal, withdrawal, pause and
 Stop. Keep this series separate from the original 30 turns. A clarification
 does not count as a correct first attempt.
 
+For an [integrated review](integrated-review.md), add `--evidence` to
+both commands. The recorder checks that the decoder and test driver
+are clean before and after capture. It wraps each set of measurements
+with a revision and a fingerprint of that set's stimuli. The ordinary
+commands above retain the original JSON format.
+
 When Vosk hears a distance qualifier and a room object together, Whisper
 gets a short list of classroom nouns to help distinguish similar sounds.
 The list contains no commands or confirmations. The controller still

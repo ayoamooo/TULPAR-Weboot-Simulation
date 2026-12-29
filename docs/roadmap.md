@@ -2,6 +2,10 @@
 
 ## Product priorities · 29 December 2026
 
+All seven priorities were completed for the tested scope on `640be80`.
+See the [measurements and limits](validation-2026-12-29.md) and the
+[offline review guide](integrated-review.md).
+
 The baseline for this pass is `838a2b9`. The previous five close-out
 tasks established a reproducible evaluation on `d3b66cd`. That evidence
 describes a particular build. Use fresh evidence for changed behaviour.

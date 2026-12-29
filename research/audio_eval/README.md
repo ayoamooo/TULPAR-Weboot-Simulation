@@ -88,4 +88,21 @@ and dialogue handling, so its results are measured separately.
 
 ## Interpretation
 
+The 29 December 2026 comparison on runtime `7e0bfd3` covered 57 isolated
+inputs. The three silence controls reuse the same zero waveform.
+
+| Measure | Speech Commands pilot | Vosk with the stop decoder |
+| --- | ---: | ---: |
+| Exact keyword matches | 8/30 | 23/30 |
+| Non-keywords accepted as commands | 12/27 | 0/27 |
+| Missed Stop inputs | 1/3 | 0/3 |
+
+The RAVDESS pilot changed its predicted class for all eight sentences
+when noise was added and for three of eight at a faster rate. All 24
+probes used the same synthetic speaker. The test measures sensitivity
+to delivery. It provides no reference emotion for a person. Neither
+pilot drives a motor, confirms a plan or assigns the operator a mood.
+The [integrated review](../../docs/integrated-review.md) provides separate
+records for these probes and for continuous speech.
+
 Speech Commands evaluates isolated single-word clips. RAVDESS labels acted North American English emotion. The held-out-actor scores do not establish how well TULPAR recognises natural emotion or communicates emotion with its face and arms. Both dataset-level baselines are independent of the [144 synthetic D1 trials](../../docs/d1-evaluation.md) and the [interactive classroom checks](../../docs/aktobe.md#verification).

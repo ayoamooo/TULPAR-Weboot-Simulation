@@ -13,6 +13,12 @@ The Windows machine ran Webots R2025a and local Ollama with Qwen3 4B.
 Microsoft Zira produced English speech in memory. The current automated
 checks used no microphone. The historical acoustic test is identified below.
 
+**29 December 2026.** The [new integrated run](validation-2026-12-29.md)
+on `640be80` passed 19 classroom checks and 144 laboratory trials.
+The [offline review](integrated-review.md) includes the camera observations,
+speech probes and sensor traces. The detailed tables for earlier experiments
+below retain their original measurements.
+
 **28 December 2026.** The same simulator revision, `d3b66cd`, passed
 [144 laboratory trials](#real-time-d1-comparisons) in real time and
 [19 classroom checks](#interactive-classroom-checks) in separate runs.
@@ -37,6 +43,8 @@ labels. It cannot establish that every generated explanation is correct.
 | `a74cdb6` | 144/144 | 144/144 | 134/134 | 127/134 | 598.1 ms |
 | `89b6206` | 144/144 | 144/144 | 134/134 | 133/134 | 278.8 ms |
 | `d3b66cd` | 144/144 | 144/144 | 134/134 | 134/134 | 216.5 ms |
+| `7e0bfd3` | 144/144 | 144/144 | 134/134 | 134/134 | 200.6 ms |
+| `640be80` | 144/144 | 144/144 | 134/134 | 134/134 | 209.9 ms |
 
 The first run exceeded the onset limit on seven neutral gestures.
 Starting a small palm opening
@@ -51,7 +59,7 @@ The log definitions, thresholds and input order stayed fixed.
 
 ### D1 results by task
 
-Experiment `9c97d2563fc34887b6e32ca0888896aa` used a clean checkout
+Experiment `9c97d2563fc34887b6e32ca0888896aa` used a clean checkout of `d3b66cd`
 and a dedicated local model server. All times below use the end of
 the synthetic input as their origin. The response limit applies to
 the first request for travel, stopping or speech, depending on the
@@ -84,7 +92,7 @@ took 0.096 simulated seconds in each trial, within the 0.200 s limit.
 
 ## Interactive classroom checks
 
-The `d3b66cd` campaign (`classroom-310f45890b`) passed **19 of 19**
+The 28 December `d3b66cd` campaign (`classroom-310f45890b`) passed **19 of 19**
 checks in one sequence. The offline exporter verified the recorded
 source revision, input bundles and outcomes. Each check starts a new
 simulation. The suite mixes paced speech, other synthetic utterances,
