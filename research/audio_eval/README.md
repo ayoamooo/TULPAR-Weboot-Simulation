@@ -53,6 +53,39 @@ The exported Speech Commands model was fit on 95,613 official training and valid
 
 The initial comparison used the same 26 MFCC summary features. For Speech Commands, LinearSVC achieved 51.2% accuracy, 36.4% macro-F1 and 44.8% UAR; logistic regression achieved 28.8%, 34.0% and 50.3%; HistGradientBoosting achieved 66.9%, 36.9% and 32.8%, respectively. The difference between accuracy and UAR shows that accuracy alone can hide weak class-balanced recognition on this imbalanced dataset. For actor-exclusive RAVDESS validation, RBF SVC achieved 38.8% accuracy, 38.2% macro-F1 and 39.8% UAR, the strongest of the five tested candidates on these validation metrics. No alternative model is selected for deployment on this evidence. The already reported held-out pilot scores remain those of the original LinearSVC baseline.
 
+## Frozen models on synthetic speech
+
+On the Windows development machine, run
+`python -B -m research.audio_eval.probe_exports` from the project root. The
+probe requires the two original local exports and their manifest under
+`research/audio_eval/models`, US English SAPI, Vosk, the voice and evaluation
+extras and the baseline dependencies. It checks the two known file hashes
+before loading either model. It rejects other exports, including a replacement
+accompanied by its own checksum. Do not load an untrusted joblib file.
+
+The probe compares the isolated keyword model and the offline Vosk recogniser
+on the same synthetic inputs. Each block has ten target words, eight other
+utterances and one second of digital silence. The three blocks use ordinary
+speech, a repeat with seeded white noise at 12 dB and a faster voice. The
+silent controls are identical. A single keyword must match exactly. A
+different keyword is a substitution. Accepting any keyword on a negative
+input is a false acceptance. The report separates the Vosk decoder setup
+from the compute time for audio and endpoint silence. Neither measurement
+estimates time to first speech playback.
+
+The other model assigns an acted-speech label to each of eight synthetic
+sentences in the same three conditions. The words stay fixed within each
+group. A label change measures sensitivity to rate or noise. The sentences
+have no validated emotional labels, so reporting emotion accuracy for
+these examples would be misleading.
+
+The local JSON in `outputs/voice/pilot-comparison.json` includes stimulus
+and model identifiers, build provenance, per-trial labels and aggregate
+scores. Only fixed synthetic examples are used. This code never opens an
+input device, calls a hosted service, sends a robot command or saves audio.
+The recognition path in the interactive classroom also has optional Whisper
+and dialogue handling, so its results are measured separately.
+
 ## Interpretation
 
 Speech Commands evaluates isolated single-word clips. RAVDESS labels acted North American English emotion. The held-out-actor scores do not establish how well TULPAR recognises natural emotion or communicates emotion with its face and arms. Both dataset-level baselines are independent of the [144 synthetic D1 trials](../../docs/d1-evaluation.md) and the [interactive classroom checks](../../docs/aktobe.md#verification).
