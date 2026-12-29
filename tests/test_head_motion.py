@@ -22,6 +22,7 @@ class HeadMotionTests(unittest.TestCase):
     def test_explicit_actions_and_safety_gate(self):
         for phrase, expected in (
             ("wave with your left hand", "wave_left"), ("wave your right arm", "wave_right"),
+            ("wave right", "wave_right"), ("wave left", "wave_left"),
             ("Tulpar, look right please", "look_right"),
             ("turn your head to the left", "look_left"),
             ("look up", "look_up"), ("look down", "look_down"),

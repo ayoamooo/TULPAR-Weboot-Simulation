@@ -1089,6 +1089,12 @@ def run_checks(Controller, step, folder):
         if not __debug__:
             raise RuntimeError("The Webots Python interpreter must enable assertions.")
         assert c.aktobe and not c.voice_input_active
+        if os.environ["QA_SUITE"] == "robot":
+            from robot_review import review
+            review(c, step, folder, tick)
+            print("QA PASSED", flush=True)
+            c.robot.simulationQuit(0)
+            return
         SetLogLevel(-1)
         path = Path(os.environ["QA_MODEL"])
         model = Model(str(path))
@@ -1262,7 +1268,7 @@ def check_manifest(root, folder, suite, mode, model):
 
 
 def main(suite, *, folder=None):
-    if suite not in SUITES:
+    if suite not in (*SUITES, "robot"):
         raise ValueError("Unknown classroom check")
     if not __debug__ or os.getenv("PYTHONOPTIMIZE", "") not in ("", "0"):
         raise SystemExit("Run classroom checks with Python assertions enabled.")
@@ -1278,6 +1284,8 @@ def main(suite, *, folder=None):
                         ignore=shutil.ignore_patterns("__pycache__", "*.wbproj"))
     controller = folder / "controllers/tulpar_controller/tulpar_controller.py"
     shutil.copyfile(__file__, controller.with_name("classroom_checks.py"))
+    if suite == "robot":
+        shutil.copyfile(root / "tools/robot_review.py", controller.with_name("robot_review.py"))
     original = controller.read_text(encoding="utf8")
     start = original.index('if __name__ == "__main__":')
     controller.write_text(original[:start] + 'from classroom_checks import run\n'
@@ -1418,12 +1426,14 @@ def run_campaign(root, suites=SUITES):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("suite", nargs="+", choices=(*SUITES, "all"))
+    parser.add_argument("suite", nargs="+", choices=(*SUITES, "all", "robot"))
     selected = parser.parse_args().suite
     if selected == ["all"]:
         run_campaign(Path(__file__).resolve().parents[1])
     elif "all" in selected:
         parser.error("Use all by itself or specify individual suite names.")
+    elif "robot" in selected and len(selected) != 1:
+        parser.error("Run the optional render and encoder check separately.")
     elif len(selected) == 1:
         main(selected[0])
     else:

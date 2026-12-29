@@ -65,6 +65,39 @@ def speech_cues(text):
     return tuple(timeline)
 
 
+def accent_cues(cues):
+    """Choose a stressed vowel per phrase, leaving quiet space between gestures."""
+    anchors = []
+    group = []
+    last = 0.
+    for end, duration, weight in cues:
+        start = end - duration
+        if group and (start - last > .1 or start - group[0][0] >= 1.12):
+            anchors.append(max(group, key=lambda item: item[1]))
+            group = []
+        group.append((start + .5 * duration, math.sqrt(duration) * weight))
+        last = end
+    if group:
+        anchors.append(max(group, key=lambda item: item[1]))
+    result = []
+    for centre, intensity in anchors:
+        if result and centre - result[-1][0] < .86:
+            continue
+        result.append((centre, min(1., 1.5 * intensity)))
+    return tuple(result)
+
+
+def accent_at(accents, elapsed):
+    """Anticipate a stressed syllable and let the hand settle after it."""
+    for i, (centre, amplitude) in enumerate(accents):
+        t = elapsed - centre
+        if -.32 <= t <= .52:
+            width = .32 if t < 0 else .52
+            envelope = .5 + .5 * math.cos(math.pi * t / width)
+            return (-1 if i % 2 else 1) * amplitude * envelope
+    return 0.
+
+
 def aperture_at(cues, elapsed):
     for end, duration, weight in cues:
         if elapsed < end:

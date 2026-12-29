@@ -90,7 +90,7 @@ def parse_spoken_command(text: str) -> CommandDecision:
 
     if _is_operator_approach_request(phrase):
         return CommandDecision("approach_operator")
-    wave = re.fullmatch(r"(?:please )?wave (?:with )?(?:your )?(left|right) (?:hand|arm)", phrase)
+    wave = re.fullmatch(r"(?:please )?wave (?:with )?(?:your )?(left|right)(?: (?:hand|arm))?", phrase)
     if wave:
         return CommandDecision("wave_" + wave.group(1), "happy")
     if phrase in {

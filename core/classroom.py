@@ -28,6 +28,7 @@ from core.classroom_plan import (
     REQUEST,
     SELECTORS,
     SESSION_MESSAGES,
+    SIMPLE,
     TRAVEL,
     Plan,
     bind_inspection,
@@ -1309,9 +1310,14 @@ class Classroom:
         # Give natural turns to the planner. Short controls, references resolved
         # by room geometry and explicit multi-step slide reads stay local.
         free_turn = semantic and len(phrase.split()) > 3
-        plan = None
-        if not free_turn or previous or re.search(r"\b(?:and|then)\b", phrase):
-            plan = direct_plan(text, previous)
+        # Full, unambiguous single gestures already have a trusted grammar.
+        # Don't send them through a slow model solely because they were polite.
+        plan = direct_plan(text, previous)
+        if (free_turn and not alternative and plan and len(plan.steps) == 1
+                and (plan.steps[0] in SIMPLE.values() or plan.steps[0].startswith("look_"))):
+            free_turn = False
+        elif free_turn and not previous and not re.search(r"\b(?:and|then)\b", phrase):
+            plan = None
         if plan and self.topic and now <= self.topic_until and plan.steps == (
             "go_screen", "inspect_slide", "explain_heading"
         ) and not TRAVEL.match(REQUEST.sub("", phrase)):

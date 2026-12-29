@@ -21,28 +21,42 @@ class GestureMotion:
         "thinking": (0.36, 0.56),
     }
 
-    def __init__(self):
+    def __init__(self, *, natural_cues=False):
         self.angles = self.REST
+        self.natural_cues = natural_cues
         self.last_time = None
         self.speech_time = None
         self.wave_time = None
         self.wave_side = "right"
         self.wrists = (0., 0.)
 
-    def sample(self, time_s, emotion, *, speaking=False, waving=False, locked=False, emphasis=0.0):
+    def sample(self, time_s, emotion, *, speaking=False, waving=False, locked=False, emphasis=0.0,
+               navigating=False, accent=0.):
         if not math.isfinite(time_s):
             return self.angles
         dt = 0.0 if self.last_time is None else max(0.0, min(0.1, time_s - self.last_time))
         self.last_time = time_s
         if locked:
-            self.speech_time = None
+            self.speech_time = self.wave_time = None
             return self.angles
+        if self.natural_cues and navigating:
+            # Fold the hands close during a turn, even if announcing a new
+            # destination. Don't continue a speech gesture across a replan.
+            speaking = waving = False
+            emotion = "neutral"
         left, right = self.POSES.get(emotion, self.REST)
+        accent = max(-1., min(1., accent)) if math.isfinite(accent) else 0.
         if speaking and not waving:
             self.speech_time = 0.0 if self.speech_time is None else self.speech_time + dt
-            beat = (0.025 + 0.07 * emphasis) * math.sin(5.0 * self.speech_time)
-            left += beat
-            right -= 0.6 * beat
+            if self.natural_cues:
+                # One open hand leads each accent. The other follows with
+                # a smaller movement. Between accents return to the pose.
+                left -= max(.19 * -accent, .045 * accent)
+                right -= max(.19 * accent, .045 * -accent)
+            else:
+                beat = (0.025 + 0.07 * emphasis) * math.sin(5.0 * self.speech_time)
+                left += beat
+                right -= 0.6 * beat
         else:
             self.speech_time = None
         # Rotate the palms towards each other for a welcome or a surprised pose.
@@ -53,6 +67,9 @@ class GestureMotion:
         if emotion == "neutral" and self.speech_time is not None and self.speech_time < .48:
             roll += .16 * math.sin(math.pi * self.speech_time / .48) ** 2
         wrists = (-roll, roll)
+        if self.natural_cues and speaking and not waving:
+            wrists = (-min(1.36, roll + .37 * max(0., -accent)),
+                      min(1.36, roll + .37 * max(0., accent)))
         if waving:
             # Lift before waving, independent of how long the simulation has run.
             self.wave_time = 0. if self.wave_time is None else self.wave_time + dt
@@ -60,6 +77,15 @@ class GestureMotion:
             left = -0.53 - 0.16 * math.sin(beat)
             right = self.REST[1]
             wrists = (-0.94 + 0.38 * math.sin(beat + 0.45), 0.24)
+            if self.natural_cues:
+                # Raise, sweep from the wrist, then begin to lower before
+                # the controller releases the wave. Mirror the same profile.
+                progress = max(0., min(1., (self.wave_time - .68) / 1.36))
+                envelope = math.sin(math.pi * progress) ** .6
+                sweep = 3.5 * math.pi * progress
+                lower = min(1., max(0., (self.wave_time - 1.94) / .32))
+                left = -.52 - .11 * envelope * math.sin(sweep) + .26 * lower**2
+                wrists = (-.93 + .46 * envelope * math.sin(sweep + .66) + .22 * lower, .24)
             if self.wave_side == "right":
                 left, right = right, left
                 wrists = (-wrists[1], -wrists[0])

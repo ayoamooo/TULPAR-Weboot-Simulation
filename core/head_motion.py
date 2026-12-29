@@ -18,6 +18,7 @@ class HeadMotion:
         self.speech_start = None
         self.aim = None
         self.gesture = None
+        self.route_aim = None
 
     def signal(self, action, now):
         self.aim = None
@@ -35,10 +36,11 @@ class HeadMotion:
 
     def eye_lead(self, now):
         """Aim the eyes first, then ease them back as the neck catches up."""
-        if self.aim is None or now >= self.aim[1]:
+        aim = self.aim or self.route_aim
+        if aim is None or now >= aim[1]:
             return 0., 0.
         return tuple(max(-1., min(1., (goal - angle) / limit))
-                     for goal, angle, limit in zip(self.aim[0], self.angles, self.LIMITS))
+                     for goal, angle, limit in zip(aim[0], self.angles, self.LIMITS))
 
     def sample(self, now, emotion, *, speaking=False, waving=False, locked=False,
                navigating=False, bearing=None, thinking=False, emphasis=0.0):
@@ -46,6 +48,7 @@ class HeadMotion:
             return self.angles
         dt = 0 if self.last_time is None else min(0.064, max(0, now - self.last_time))
         self.last_time = now
+        self.route_aim = None
         if locked:
             self.gesture = self.aim = self.speech_start = None
             self.velocities = (0., 0.)
@@ -58,11 +61,26 @@ class HeadMotion:
             self.gesture = self.aim = None
             yaw = bearing if bearing is not None and math.isfinite(bearing) else 0.
             pitch = 0.055 if bearing is not None else 0.
+            if self.natural_cues:
+                # Lead the base through a corner. Avoid reversing the gaze
+                # at the +/-pi seam until the chassis has picked a side.
+                if abs(yaw) > 2.85 and abs(self.angles[0]) > .12:
+                    yaw = math.copysign(abs(yaw), self.angles[0])
+                yaw = .33 * math.tanh(yaw * 1.65)
+                pitch = .025 * abs(yaw) / .33
+                self.route_aim = ((yaw, pitch), now + .12)
         elif self.gesture and 0 <= now - self.gesture[1] < 1.65:
             elapsed = now - self.gesture[1]
             beat = math.sin(elapsed * 2 * math.pi / 0.825)
             if self.natural_cues:
-                beat *= min(1., elapsed / .18, max(0., (1.65 - elapsed) / .25))
+                # The first dip carries the movement. A smaller recovery
+                # dip avoids two identical cycles and leaves the camera level.
+                t = min(1., elapsed / 1.65)
+                beat = (
+                    math.sin(2 * math.pi * (2.15*t - .15*t*t))
+                    * (1.0 - .36*t)
+                    * min(1., elapsed / .13, max(0., (1.65 - elapsed) / .32))
+                )
             if self.gesture[0] == "nod":
                 yaw, pitch = 0., 0.04 + 0.15 * beat
             else:
@@ -72,6 +90,10 @@ class HeadMotion:
         else:
             # A slight glance while listening. Keep both markers in view at rest.
             yaw = 0.065 * math.sin(now * 1.32) + 0.032 * math.sin(now * 0.53)
+            if self.natural_cues:
+                # Keep attention forward between turns. Explicit glances
+                # and task changes provide the larger, purposeful movement.
+                yaw = .012 * math.sin(now * .82) + .009 * math.sin(now * .39)
             pitch = {"sad": 0.14, "sleepy": 0.15, "surprised": -0.13,
                      "happy": -0.06, "angry": 0.055, "love": -0.09}.get(emotion, 0)
             if waving:
@@ -81,7 +103,7 @@ class HeadMotion:
             if speaking and self.natural_cues:
                 # Match the arm emphasis to the speech cues, with smaller
                 # head movements than the separate nod gesture.
-                pitch += .045 * max(0., min(1., emphasis))
+                pitch += .068 * max(0., min(1., emphasis))
             elif speaking:
                 t = now - self.speech_start
                 pitch += 0.086 * math.sin(6.1 * t) * math.exp(-1.25 * t) + 0.026 * math.sin(4.4 * t)

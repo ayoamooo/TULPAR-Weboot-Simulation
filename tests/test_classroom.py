@@ -316,6 +316,24 @@ class TaskTests(unittest.TestCase):
         c.robot.getDevice.return_value.getRangeImage.return_value = [math.inf] * 181
         self.room = Classroom(c)
 
+    def test_polite_single_gesture_takes_the_exact_route_without_language_inference(self):
+        for words, expected in (("wave with your right hand", "wave_right"),
+                                ("could you wave with your left hand please", "wave_left"),
+                                ("turn your head to the left", "look_left")):
+            with self.subTest(words=words), patch.object(self.room, "accept") as accept:
+                self.room.handle(words, semantic=True)
+                self.assertEqual(accept.call_args.args[0].steps, (expected,))
+                self.assertFalse(accept.call_args.args[0].confirm)
+                self.assertTrue(self.c.dialogue_requests.empty())
+
+    def test_disputed_and_quoted_gestures_do_not_get_an_immediate_motor_command(self):
+        for words, alternative in (("wave with your right hand", "wave with your left hand"),
+                                   ('say "wave with your left hand"', ""),
+                                   ("please do not wave with your right hand", "")):
+            with self.subTest(words=words), patch.object(self.room, "accept") as accept:
+                self.room.handle(words, alternative=alternative, semantic=True)
+                accept.assert_not_called()
+
     def test_distance_questions_keep_both_choices_and_distinguish_travel(self):
         r, c = self.room, self.c
         r.handle("Between the bookshelf and the board, which is closer?", semantic=True)

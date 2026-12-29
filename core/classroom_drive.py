@@ -15,6 +15,7 @@ class ClassroomDrive:
         self.places = {}
         self.route = []
         self.key = None
+        self.clearance_deadline = None
         self.refresh()
 
     def refresh(self):
@@ -149,6 +150,32 @@ class ClassroomDrive:
                 c.log("classroom_route", "reopened", target_id=self.key)
                 c.say("The path is clear. I'll continue.")
         return "running"
+
+    def look_bearing(self, xy, yaw):
+        """Aim into the next bend without changing the actual steering target."""
+        if (not self.key or not self.map_valid or self.clearance_deadline is not None
+                or not all(math.isfinite(v) for v in (*xy, yaw))):
+            return None
+        place = self.places.get(self.key)
+        if not place:
+            return None
+        # Follow the route for a short distance ahead. The chassis still
+        # visits every vertex and uses the original obstacle and turn gates.
+        x, y = xy
+        left = .54
+        for point in (*self.route, place.face):
+            length = math.dist((x, y), point)
+            if length < .001:
+                continue
+            part = min(1., left / length)
+            x, y = x + (point[0]-x)*part, y + (point[1]-y)*part
+            left -= part * length
+            if left < .001:
+                break
+        if not all(map(math.isfinite, (x, y))) or math.dist((x, y), xy) < .04:
+            return None
+        delta = math.atan2(y-xy[1], x-xy[0]) - yaw
+        return math.atan2(math.sin(delta), math.cos(delta))
 
     def step(self, c):
         now = c.robot.getTime()

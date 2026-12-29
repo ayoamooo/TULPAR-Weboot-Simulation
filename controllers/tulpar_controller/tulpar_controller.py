@@ -41,7 +41,7 @@ from core.dialogue import (
 from core.gestures import GestureMotion
 from core.head_motion import HeadMotion
 from core.interaction import InteractionRecorder, JOINT_NAMES
-from core.voice_feedback import aperture_at, speech_cues
+from core.voice_feedback import accent_at, accent_cues, aperture_at, speech_cues
 from core.visor import draw_visor, status_light
 from core.microphone import VoskMicrophone, resolve_vosk_model_path
 from core.navigation import approach_command
@@ -119,7 +119,9 @@ class TulparController:
         self.left_arm = self.robot.getDevice("left shoulder")
         self.right_arm = self.robot.getDevice("right shoulder")
         self.head_motion = HeadMotion(natural_cues=self.aktobe)
-        self.gestures = GestureMotion()
+        self.gestures = GestureMotion(natural_cues=self.aktobe)
+        self.expressive_until = None
+        self.speech_accents = ()
         self.interaction = InteractionRecorder()
         self.measured_joints = None
         self.display_signature = ""
@@ -711,6 +713,8 @@ class TulparController:
 
     def say(self, message, utterance_type="response"):
         self.speech_cues = speech_cues(message)
+        if getattr(self, "aktobe", False):
+            self.speech_accents = accent_cues(self.speech_cues) if utterance_type != "safety" else ()
         self.playback_start = None
         self.last_utterance = message
         now = self.robot.getTime()
@@ -766,6 +770,7 @@ class TulparController:
         pixel = self.latest_recognition.get(self.active_target_id)
         gaze, elevation = self.head_motion.eye_lead(time_s)
         if (pixel and self.action == "approach" and self.last_recognition_time is not None
+                and not (getattr(self, "aktobe", False) and abs(gaze) > .2)
                 and time_s - self.last_recognition_time <= MAX_RECOGNITION_AGE):
             # Camera right is the viewer's left on the outward-facing panel.
             gaze = 1 - 2 * pixel[0] / self.camera.getWidth()
@@ -873,6 +878,8 @@ class TulparController:
                 self.trial_scenario_success = True
 
     def set_emotion(self, emotion, *, spoken=False):
+        if getattr(self, "aktobe", False):
+            self.expressive_until = None if emotion == "neutral" else self.robot.getTime() + 3.2
         record = self._interaction_dispatch(
             "face", signature=getattr(self, "display_signature", "")
         )
@@ -905,7 +912,17 @@ class TulparController:
                 self.log("recovery", "neutral")
         navigating = self.action in {"approach", "search_target"}
         bearing = None
-        if (self.action == "approach" and self.target is not None
+        room = getattr(self, "room", None) if getattr(self, "aktobe", False) else None
+        if room and getattr(self, "expressive_until", None) is not None:
+            if (self.action or self.emergency_stop or self.last_speaker_playback_state
+                    or self.dialogue_pending_epoch is not None or room.current
+                    or (room.proposed and now <= room.expires)):
+                self.expressive_until = max(self.expressive_until, now + .85)
+            elif now >= self.expressive_until:
+                self.set_emotion("neutral")
+        if navigating and room and room.drive.key:
+            bearing = room.drive.look_bearing(tuple(self.gps.getValues()[:2]), self.imu.getRollPitchYaw()[2])
+        elif (self.action == "approach" and self.target is not None
                 and self.active_target_id in self.latest_recognition
                 and self.last_recognition_time is not None
                 and now - self.last_recognition_time <= MAX_RECOGNITION_AGE):
@@ -927,10 +944,15 @@ class TulparController:
         state = dict(speaking=bool(self.last_speaker_playback_state),
                      waving=self.action == "wave", locked=self.emergency_stop)
         emphasis = self.speech_aperture(now)
+        accent = 0.
+        if room and state["speaking"] and getattr(self, "playback_start", None) is not None:
+            accent = accent_at(getattr(self, "speech_accents", ()), now - self.playback_start)
+            emphasis = abs(accent)
         head = self.head_motion.sample(now, self.emotion, emphasis=emphasis, navigating=navigating,
                                        bearing=bearing, thinking=self.dialogue_pending_epoch is not None,
                                        **state)
-        arms = self.gestures.sample(now, self.emotion, emphasis=emphasis, **state)
+        arms = self.gestures.sample(now, self.emotion, emphasis=emphasis,
+                                    navigating=navigating, accent=accent, **state)
         self.commanded_joints = head + arms + self.gestures.wrists
         for motor, angle in zip(self.pose_motors, self.commanded_joints):
             motor.setPosition(angle)
