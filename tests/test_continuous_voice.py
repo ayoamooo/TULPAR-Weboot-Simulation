@@ -14,10 +14,32 @@ from core.free_speech import SecondPass, SpeechTurn, UnclearSpeech, short_model_
 from core.microphone import VoskMicrophone
 from core.speech_timing import TimedTranscript
 from core.voice_activity import FRAME_BYTES, VoiceActivityGate, VoiceActivityUpdate
-from tools.continuous_voice import REPHRASES, SAMPLES, Sample, classify, clean, evaluate, sequence
+from tools.continuous_voice import (REPHRASES, SAMPLES, Sample, capture, classify, clean,
+                                    evaluate, sequence, stimulus_hash)
 
 
 class VoiceStreamTests(unittest.TestCase):
+    def test_evidence_tracks_the_exact_utterances_and_rejects_edited_sources(self):
+        original = stimulus_hash(SAMPLES)
+        self.assertNotEqual(original, stimulus_hash(SAMPLES[::-1]))
+        changed = (Sample(SAMPLES[0].name, SAMPLES[0].text, SAMPLES[0].expected, gap=.7), *SAMPLES[1:])
+        self.assertNotEqual(original, stimulus_hash(changed))
+        root = Path(".")
+        sha = "f" * 40
+        with patch("tools.continuous_voice.run", return_value={"blocks": 3}) as runner, \
+                patch("tools.continuous_voice.subprocess.check_output") as git:
+            self.assertEqual(capture(root, SAMPLES), runner.return_value)
+            git.assert_not_called()
+            git.side_effect = [sha, b"", sha, b""]
+            verified = capture(root, SAMPLES, evidence=True)
+            self.assertEqual((verified["revision"], verified["stimulus_sha256"]), (sha, original))
+            self.assertEqual(verified["blocks"], runner.return_value)
+            for replies in ([sha, b"M core/free_speech.py"], [sha, b"", "e"*40, b""],
+                            [sha, b"", sha, b"M tools/continuous_voice.py"]):
+                git.side_effect = replies
+                with self.assertRaises(RuntimeError):
+                    capture(root, SAMPLES, evidence=True)
+
     def test_rephrases_have_distinct_expected_intents_without_changing_original_test(self):
         self.assertEqual((len(SAMPLES), len(REPHRASES)), (10, 6))
         for sample in REPHRASES:

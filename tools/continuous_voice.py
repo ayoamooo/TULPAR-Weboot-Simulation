@@ -8,17 +8,18 @@ from __future__ import annotations
 
 from argparse import ArgumentParser
 from array import array
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 import json
 import math
 from pathlib import Path
 import random
 import statistics
+import subprocess
 import time
 
 from core.classroom_plan import clean, room_count_query
 from core.command_policy import is_affirmative
-from core.experiment import synthesise
+from core.experiment import fingerprint, synthesise
 from core.microphone import DEFAULT_MODEL_RELATIVE_PATH, VoskMicrophone
 from core.speech_robustness import edits, intent
 from core.voice_activity import FRAME_BYTES, SAMPLE_RATE
@@ -48,6 +49,7 @@ SAMPLES = (
     Sample("after_stop", "How many desks are there?", "count_desks"),
 )
 CONDITIONS = (("clean", 0, None), ("steady", 2, 18), ("stress", -1, 12))
+NOISE_SEED = 2901
 REPHRASES = (
     Sample("full_gesture", "Please wave your hand", "wave"),
     Sample("decline", "No", "no"),
@@ -145,7 +147,8 @@ def run(root, conditions=CONDITIONS, *, samples=SAMPLES):
             time.sleep(.02)
         for label, rate, snr in conditions:
             voice, clips = synthesise([part for s in samples for part in s.text.split("|")], rate=rate)
-            pcm, spans = sequence(clips, snr, seed=2901 + rate, samples=samples)
+            seed = NOISE_SEED + rate
+            pcm, spans = sequence(clips, snr, seed=seed, samples=samples)
             events.clear()
             started = time.monotonic()
             jitter = 0.
@@ -160,7 +163,7 @@ def run(root, conditions=CONDITIONS, *, samples=SAMPLES):
             summary.update(voice=voice, sapi_rate=rate, snr_db=snr, max_injection_lag_s=round(jitter, 3),
                            second_pass=mic.second_pass.path.name, noise_filter=mic.noise is not None,
                            fast_path=mic.second_pass.short_path.name if mic.second_pass.short_path else None,
-                           seed=2901+rate, microphone=False, paced=True)
+                           seed=seed, microphone=False, paced=True)
             results[label] = summary
             print(label, {k: v for k, v in summary.items() if k != "rows"}, flush=True)
             for row in summary["rows"]:
@@ -171,16 +174,43 @@ def run(root, conditions=CONDITIONS, *, samples=SAMPLES):
         mic.stop()
 
 
+def stimulus_hash(samples):
+    """Bind scores to the exact text, timing, order and noise settings."""
+    return fingerprint(dict(samples=[asdict(sample) for sample in samples],
+                            conditions=CONDITIONS, seed=NOISE_SEED, rate=SAMPLE_RATE, frame=FRAME_BYTES))
+
+
+def evidence_revision(root):
+    revision = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=root, text=True).strip()
+    changes = subprocess.check_output(
+        ["git", "status", "--porcelain", "--", "core", "tools/continuous_voice.py"], cwd=root)
+    if changes:
+        raise RuntimeError("Record speech evidence from a clean decoder and test driver")
+    return revision
+
+
+def capture(root, samples, *, evidence=False):
+    revision = evidence_revision(root) if evidence else None
+    blocks = run(root, samples=samples)
+    if not evidence:
+        return blocks
+    if evidence_revision(root) != revision:
+        raise RuntimeError("The decoder revision changed during speech capture")
+    return dict(revision=revision, stimulus_sha256=stimulus_hash(samples), blocks=blocks)
+
+
 def main():
     parser = ArgumentParser()
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--evidence", action="store_true",
+                        help="Verify clean sources before and after the run and include the revision and stimulus hash")
     parser.add_argument("--rephrases", action="store_true",
                         help="Test explicit gestures, withdrawal and pause separately from the 30-turn run")
     args = parser.parse_args()
     if args.out.exists():
         raise FileExistsError(args.out)
     root = Path(__file__).resolve().parents[1]
-    data = run(root, samples=REPHRASES if args.rephrases else SAMPLES)
+    data = capture(root, REPHRASES if args.rephrases else SAMPLES, evidence=args.evidence)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("x", encoding="utf-8") as stream:
         json.dump(data, stream, indent=2)
