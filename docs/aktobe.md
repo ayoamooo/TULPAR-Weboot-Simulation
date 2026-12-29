@@ -28,9 +28,10 @@ The viewing angle never changes the image supplied to recognition.
 Ask “What are we studying today?” and wait for the question before answering
 “Yes please”. TULPAR approaches the screen, checks for a recent screen recognition,
 zooms the simulated camera from 1.95 to 1.68 radians, captures a frame and restores
-the field of view. Windows English OCR reads the heading. A failed reading gets one more pass
-on an enlarged, higher-contrast version of the same virtual frame. If it cannot read one,
-this task reports uncertainty. Reading errors are still possible.
+the field of view. Windows English OCR reads the heading. The optional panel reader
+checks multiple views of the same image. If they disagree, the robot asks for
+a clearer view. Where no panel was detected, the original heading reader can
+retry an enlarged version of the same frame. Reading errors are still possible.
 
 After a successful reading, try “Can you explain that?”. The local language model
 receives the heading as data and produces an explanation. It cannot issue a movement
@@ -462,9 +463,19 @@ test explicit resume independently of audio recognition.
 
 ## Reading the screen
 
-The heading reader uses English Windows OCR on a PNG held in memory. If no
-heading is legible, the optional Ollama vision model can attempt a description.
-OCR and model outputs can be wrong. Neither output is treated as a command.
+Install the extra with `python -m pip install -e ".[vision]"` on a Windows PC with
+English OCR. The reader finds a centred quadrilateral, corrects perspective and
+passes up to six images to a single local process. A pair of matching readings
+can supply text. Conflicting labels and blank frames lead to an explicit
+uncertainty response. A Stop or a new turn cancels the native reader. The robot
+never interprets words printed on a slide as an instruction.
+
+For offline verification, set `QA_CAMERA=1` for a synthetic classroom campaign
+including slide, alternate, memory, board and desk. Then run
+`python -B -m tools.vision_replay .tmp/classroom-ID --out outputs/vision/reading.json`.
+The probe checks six saved views, a new title, a blank and a degraded image,
+then reports the time to stop a running OCR process. Expected words belong
+exclusively to the test. Ordinary classroom use keeps image pixels in memory.
 
 ## Inspecting an object and returning
 
@@ -474,17 +485,19 @@ position and heading at confirmation. The bookshelf, teacher’s desk, screen an
 board have distinct recognition labels in this world. Other destinations are
 available for navigation but lack that independent check for an inspection.
 
-The controller waits for a recent target recognition after aiming, then asks
-the local vision model to describe a single RGB frame. A missing target, failed
+The controller waits for a recent target recognition after aiming, then inspects
+the target crop. Where a label is readable, it reports the text and may describe
+a visible circle, panel colour or bands of colour. Other views can be described
+by the local vision model. These descriptions can be wrong. A missing target, failed
 model request or blocked path stops the task. The return leg uses the current
 map and live obstacle checks. A short straight approach helps the tracks settle
 in the original orientation. “Hold on” and “Resume” preserve the departure pose
 and any completed observation. “Stop” discards the unfinished trip.
 
-The robot starts loading the local vision model during the confirmed approach.
-Loading uses no camera or speech data. The model can still take time to start on
-a short route. The controller measures the wait from capture to receipt of the
-caption separately from driving and speech.
+With the optional panel reader installed, the robot loads the vision model
+only when it needs a caption. Otherwise it starts loading the model during a
+confirmed approach. Loading uses no camera or speech data. The controller
+measures the wait for an observation separately from driving and speech.
 
 After two visits, try these questions.
 

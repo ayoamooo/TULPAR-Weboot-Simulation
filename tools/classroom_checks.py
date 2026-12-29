@@ -41,6 +41,23 @@ PHRASES = (
 CONDITIONS = (False, True, True, False, False, True)
 
 
+def fixture_phrases(suite):
+    """Synthesise only inputs the suite will send through say(index).
+
+    The free-form and latency cases build their own continuous recogniser.
+    An unexpected say(index) still fails because its decoded list is empty.
+    """
+    selections = {
+        "latency": (), "conversation": (), "trip": (), "trip_reverse": (),
+        "lesson": (), "lesson_reverse": (), "free": (8,), "tour": (8,),
+        "trip_voice": (8,), "spatial": (8,), "relative": (8,), "panel": (0,),
+        "seat": (1, 2, 3, 4, 5, 6), "slide": (7, 8), "alternate": (7, 8),
+        "roundtrip": (8, 9, 10), "memory": (8, 9, 11, 12, 13),
+        "board": (8, 10, 14), "desk": (8, 10, 15),
+    }
+    return tuple(PHRASES[i] for i in selections[suite])
+
+
 def execution_mode(suite):
     return "realtime" if suite in {"latency", "panel", "slide", "alternate"} else "fast"
 
@@ -1099,8 +1116,7 @@ def run_checks(Controller, step, folder):
         path = Path(os.environ["QA_MODEL"])
         model = Model(str(path))
         turns = []
-        if os.environ["QA_SUITE"] not in {"latency", "trip", "trip_reverse", "conversation"}:
-            prompts = (PHRASES[8],) if os.environ["QA_SUITE"] in {"trip_voice", "spatial", "tour", "relative"} else PHRASES
+        if prompts := fixture_phrases(os.environ["QA_SUITE"]):
             voice, clips = synthesise(prompts)
             turns = [decode("stop_assist", model, path, clips[q]) if q in clips else [] for q in PHRASES]
             print("QA synthetic voice", voice, turns, flush=True)

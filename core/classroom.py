@@ -1,14 +1,10 @@
 """Interactive, interruptible classroom tasks. Webots calls stay on its own thread."""
 
 import math
-import os
 import re
 import struct
-import subprocess
 import zlib
-from base64 import b64encode
 from dataclasses import dataclass, replace
-from pathlib import Path
 from queue import Full
 
 from core.command_policy import RESUMPTIONS, is_affirmative
@@ -60,6 +56,7 @@ from core.dialogue import (
     request_structured,
 )
 from core.room_memory import Observation, RoomMemory, place_name
+from core.visual_text import Reading, read_lines, read_panel
 from core.voice_feedback import estimate_robot_speech_duration_s
 
 
@@ -130,26 +127,8 @@ def enlarged_camera_frame(width, height, bgra):
 
 def read_heading(png):
     """Prefer the largest legible English line. Never execute recognised text."""
-    if os.name != "nt":
-        return None
-    try:
-        result = subprocess.run(
-            [
-                "powershell.exe",
-                "-NoProfile",
-                "-NonInteractive",
-                "-File",
-                str(Path(__file__).with_name("read_slide.ps1")),
-            ],
-            input=b64encode(png),
-            capture_output=True,
-            timeout=6,
-            check=True,
-            creationflags=subprocess.CREATE_NO_WINDOW,
-        )
-    except (OSError, subprocess.SubprocessError):
-        return None
-    return heading_from_lines(result.stdout.decode("utf-8", errors="replace"))
+    lines = read_lines((png,))
+    return heading_from_lines(lines[0]) if lines else None
 
 
 def heading_from_lines(lines):
@@ -160,6 +139,7 @@ def heading_from_lines(lines):
             height.isdecimal()
             and int(height) >= 9
             and 3 <= len(words) <= 100
+            and "\ufffd" not in words
             and not re.search(r"^[^a-zA-Z0-9]{2,}", words)
             and re.search(r"[a-zA-Z]{3}", words)
             and not re.search(r"(.)\1{4,}", words)
@@ -461,8 +441,14 @@ class Request:
         if self.frame is None:
             return infer_plan(self.text, self.history, self.state, alternative=self.alternative,
                               referent=self.referent, lesson=self.lesson, can_return=self.can_return)
-        png = encode_camera(*self.frame)
+        text_query = re.search(r"\b(read|text|written|title|says?|what(?:'s| is) on)\b", clean(self.text))
+        reading = read_panel(self.frame) if self.observing or self.slide or text_query else Reading()
+        if reading.blank or reading.uncertain:
+            return Plan(response=reading.describe())
         if self.observing:
+            if reading.text:
+                return Plan(response=reading.describe())
+            png = encode_camera(*self.frame)
             question = (
                 f"What marking, diagram or contents can you see on the {place_name(self.observing)}? "
                 "Use at most 15 words. Omit positions, hidden surfaces and numbers. "
@@ -471,7 +457,7 @@ class Request:
             caption = generate_local_vision_summary(png, question)
             return Plan(response=inspection_caption(caption, png))
         if self.slide:
-            title = read_heading(png)
+            title = reading.text or read_heading(encode_camera(*self.frame))
             if not title and (large := enlarged_camera_frame(*self.frame)):
                 title = read_heading(large)
             if not title:
@@ -483,7 +469,10 @@ class Request:
                 emotion="happy",
                 heading=title,
             )
-        if re.search(r"\b(read|text|written|title|says?|what(?:'s| is) on)\b", clean(self.text)):
+        if text_query and reading.text:
+            return Plan(response=reading.describe())
+        png = encode_camera(*self.frame)
+        if text_query:
             heading = read_heading(png)
             if heading:
                 return Plan(response="I can read the words: " + heading)
@@ -1666,10 +1655,16 @@ class Classroom:
                 self.fail("vision")
                 return
             frame = (c.camera.getWidth(), c.camera.getHeight(), bytes(image))
-            if self.current == "observe":
-                boxes = getattr(c, "recognition_boxes", None)
-                if isinstance(boxes, dict):
-                    frame = crop_camera_frame(frame, boxes.get("scene-" + self.inspection.target))
+            # A large title on the neighbouring screen must not answer a
+            # question about the board. Use only this exposure's target box.
+            target = self.inspection.target if self.current == "observe" else None
+            if self.current == "inspect_slide":
+                target = "screen"
+            elif self.current == "inspect" and self.last_place in {"board", "screen"}:
+                target = self.last_place
+            boxes = getattr(c, "recognition_boxes", None)
+            if target and isinstance(boxes, dict):
+                frame = crop_camera_frame(frame, boxes.get("scene-" + target))
             self.restore_view()
             self.request(self.question, frame)
             return

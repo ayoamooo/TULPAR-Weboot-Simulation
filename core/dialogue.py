@@ -91,6 +91,13 @@ class InvalidTargetProposal(DialogueError):
 _active_turn = ContextVar("tulpar_local_turn", default=None)
 
 
+def check_turn_active():
+    """Let local CPU and OCR work yield to the same cancellation as Ollama."""
+    turn = _active_turn.get()
+    if turn is not None and turn.cancelled:
+        raise DialogueError("Turn cancelled.")
+
+
 class _ReplyReader(RawIOBase):
     """Poll the connection when idle, including while waiting for HTTP headers.
 
@@ -142,6 +149,10 @@ class ModelTurn:
 
     def cancel(self):
         self._cancelled.set()
+
+    @property
+    def cancelled(self):
+        return self._cancelled.is_set()
 
     def _response(self, sock, *args, **kwargs):
         return HTTPResponse(_ReplyReader(sock, self._cancelled), *args, **kwargs)

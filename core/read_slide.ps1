@@ -17,17 +17,32 @@ function Wait-WinRT($operation, [type]$type) {
     $task = $asTask.MakeGenericMethod($type).Invoke($null, @($operation))
     $task.GetAwaiter().GetResult()
 }
-$stream = [Windows.Storage.Streams.InMemoryRandomAccessStream]::new()
-$writer = [Windows.Storage.Streams.DataWriter]::new($stream)
-$writer.WriteBytes([Convert]::FromBase64String([Console]::In.ReadToEnd()))
-$null = Wait-WinRT ($writer.StoreAsync()) ([uint32])
-$null = $writer.DetachStream()
-$stream.Seek(0)
-$decoder = Wait-WinRT ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
-$bitmap = Wait-WinRT ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
 $engine = [Windows.Media.Ocr.OcrEngine]::TryCreateFromLanguage([Windows.Globalization.Language]::new("en-US"))
-$result = Wait-WinRT ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
-foreach ($line in $result.Lines) {
-    $size = ($line.Words | ForEach-Object { $_.BoundingRect.Height } | Measure-Object -Average).Average
-    Write-Output "$([int]$size) $($line.Text)"
+if ($null -eq $engine) { throw "English OCR is not available" }
+# All scales of a single observation share the same OCR engine. A separator
+# is emitted even for a blank view, so a failed pass cannot shift its votes.
+$index = 0
+while ($null -ne ($encoded = [Console]::In.ReadLine())) {
+    if ($index -gt 0) { [Console]::Out.WriteLine("---") }
+    $index += 1
+    $stream = [Windows.Storage.Streams.InMemoryRandomAccessStream]::new()
+    $writer = [Windows.Storage.Streams.DataWriter]::new($stream)
+    $bitmap = $null
+    try {
+        $writer.WriteBytes([Convert]::FromBase64String($encoded))
+        $null = Wait-WinRT ($writer.StoreAsync()) ([uint32])
+        $null = $writer.DetachStream()
+        $stream.Seek(0)
+        $decoder = Wait-WinRT ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+        $bitmap = Wait-WinRT ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+        $result = Wait-WinRT ($engine.RecognizeAsync($bitmap)) ([Windows.Media.Ocr.OcrResult])
+        foreach ($line in $result.Lines) {
+            $size = ($line.Words | ForEach-Object { $_.BoundingRect.Height } | Measure-Object -Average).Average
+            [Console]::Out.WriteLine("$([int]$size) $($line.Text)")
+        }
+    } finally {
+        if ($null -ne $bitmap) { $bitmap.Dispose() }
+        $writer.Dispose()
+        $stream.Dispose()
+    }
 }

@@ -43,6 +43,7 @@ from core.head_motion import HeadMotion
 from core.interaction import InteractionRecorder, JOINT_NAMES
 from core.voice_feedback import accent_at, accent_cues, aperture_at, speech_cues
 from core.visor import draw_visor, status_light
+from core.visual_text import panel_reader_available
 from core.microphone import VoskMicrophone, resolve_vosk_model_path
 from core.navigation import approach_command
 from core.pointing import (
@@ -331,6 +332,10 @@ class TulparController:
     def prepare_vision(self):
         # Never occupy the single dialogue queue with speculative work.
         if not self.aktobe or self.evaluation_profile or self.auto_demo:
+            return
+        # A target sign often supplies the complete answer in one exposure.
+        # Don't evict the live dialogue model to speculate on a caption.
+        if panel_reader_available():
             return
         worker = getattr(self, "_vision_loader", None)
         if worker is None or not worker.is_alive():

@@ -12,6 +12,15 @@ from tools import classroom_checks as checks
 
 
 class SyntheticTurnTests(TestCase):
+    def test_each_suite_synthesises_only_the_turns_it_uses(self):
+        for suite in checks.SUITES:
+            prompts = checks.fixture_phrases(suite)
+            self.assertEqual(len(prompts), len(set(prompts)))
+            self.assertTrue(set(prompts) <= set(checks.PHRASES))
+        self.assertEqual(checks.fixture_phrases("alternate"), checks.fixture_phrases("slide"))
+        self.assertEqual(checks.fixture_phrases("desk"), tuple(checks.PHRASES[i] for i in (8, 10, 15)))
+        self.assertEqual(checks.fixture_phrases("latency"), ())
+
     def test_controller_flushes_the_marker_before_webots_termination(self):
         def complete(controller, step, folder):
             print("QA PASSED", flush=True)
