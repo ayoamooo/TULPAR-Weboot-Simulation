@@ -131,6 +131,25 @@ class PanelTextTests(unittest.TestCase):
         self.assertEqual(len({view.shape[1] for view in views}), 3)
         self.assertTrue(all(view.ndim == 2 and view.dtype == np.uint8 for view in views))
 
+    def test_narrow_sign_keeps_three_moderate_scales_and_stroke_detail(self):
+        try:
+            import cv2 as cv
+            import numpy as np
+        except ImportError:
+            self.skipTest("optional offline vision extra")
+        image = np.full((150, 270, 3), 215, np.uint8)
+        card = np.float32([[30, 40], [230, 40], [230, 64], [30, 64]])
+        cv.putText(image, "Level two", (60, 58), cv.FONT_HERSHEY_SIMPLEX, .6,
+                   (29, 29, 29), 1, cv.LINE_AA)
+        views = list(_variants(image, (card, .12, 1.), cv, np))
+        self.assertEqual(len(views), 3)
+        self.assertEqual(len({v.shape[1] for v in views}), 3)
+        for view in views:
+            height, width = view.shape
+            self.assertLessEqual(width, 500)
+            self.assertAlmostEqual(height / width, .12, delta=.002)
+            self.assertGreater(len(np.unique(view)), 10)
+
     def test_two_distinct_signs_cannot_silently_replace_each_other(self):
         try:
             import cv2 as cv

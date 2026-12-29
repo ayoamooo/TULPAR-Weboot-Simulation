@@ -25,6 +25,7 @@ CASES = (
     ("memory", "screen", "Gravitation"),
     ("board", "board", "Circular orbits"),
     ("desk", "desk", "HERIOT-WATT UNIVERSITY"),
+    ("roundtrip", "shelf", "TELEPHONE"),
 )
 
 

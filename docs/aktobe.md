@@ -484,9 +484,9 @@ uncertainty response. A Stop or a new turn cancels the native reader. The robot
 never interprets words printed on a slide as an instruction.
 
 For offline verification, set `QA_CAMERA=1` for a synthetic classroom campaign
-including slide, alternate, memory, board and desk. Then run
+including slide, alternate, memory, board, desk and roundtrip. Then run
 `python -B -m tools.vision_replay .tmp/classroom-ID --out outputs/vision/reading.json`.
-The probe checks six saved views, a new title, a blank and a degraded image,
+The probe checks seven saved views, a new title, a blank and a degraded image,
 then reports the time to stop a running OCR process. Expected words belong
 exclusively to the test. Ordinary classroom use keeps image pixels in memory.
 

@@ -128,6 +128,13 @@ def _variants(image, panel, cv, np):
     if skew < .56:
         for width, factor in ((420, .52), (480, .58), (360, .62)):
             yield contrast(warp(width, factor))
+    elif ratio < .20:
+        # Enlarging a narrow strip to slide size joins neighbouring strokes.
+        # Keep one smooth view alongside two sharper, independently warped
+        # views. All three preserve the measured aspect ratio.
+        yield cv.normalize(warp(360, 1.), None, 0, 255, cv.NORM_MINMAX)
+        for width in (420, 480):
+            yield contrast(warp(width, 1.))
     else:
         yield contrast(warp(480, 1.))
         large = warp(820, 1.)
