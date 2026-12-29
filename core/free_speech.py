@@ -25,6 +25,7 @@ class UnclearSpeech:
     addressed: bool = False
     uncertain_ending: bool = False
     gesture_conflict: bool = False
+    uncertain_gesture: bool = False
 
     @classmethod
     def from_decodes(cls, *decodes, uncertain_ending=False):

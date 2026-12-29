@@ -11,6 +11,17 @@ def proposal(*steps):
 
 
 class MeaningTests(unittest.TestCase):
+    def test_rephrasing_a_gesture_keeps_laterality_and_requires_a_complete_clause(self):
+        from core.classroom_plan import direct_plan
+        for text, expected in (("Please wave your hand", "wave"),
+                               ("Could you wave your left hand at me?", "wave_left"),
+                               ("Give me a quick wave with your right arm", "wave_right")):
+            self.assertEqual(direct_plan(text).steps, (expected,))
+        self.assertEqual(direct_plan("Go to the board then wave your hand").steps, ("go_board", "wave"))
+        for text in ("wave your left or right hand", "what does it mean to wave your hand",
+                     "do not wave your left hand", "wave your hand if I ask", "way"):
+            self.assertIsNone(direct_plan(text), text)
+
     def test_paired_speech_measurements_count_misses_and_false_routes_separately(self):
         from tools.free_speech_checks import TOURS, score_decode, totals
         positive, target = TOURS[0]

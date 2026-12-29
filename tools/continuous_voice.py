@@ -48,6 +48,14 @@ SAMPLES = (
     Sample("after_stop", "How many desks are there?", "count_desks"),
 )
 CONDITIONS = (("clean", 0, None), ("steady", 2, 18), ("stress", -1, 12))
+REPHRASES = (
+    Sample("full_gesture", "Please wave your hand", "wave"),
+    Sample("decline", "No", "no"),
+    Sample("withdraw_gesture", "Do not wave your hand", "negative"),
+    Sample("pause", "Wait", "pause"),
+    Sample("directed_gesture", "Wave with your left hand", "wave_left"),
+    Sample("stop", "Stop", "stop"),
+)
 
 
 def classify(text):
@@ -117,7 +125,7 @@ def evaluate(spans, events, started):
                 max_correct_s=max(times, default=None), rows=rows)
 
 
-def run(root, conditions=CONDITIONS):
+def run(root, conditions=CONDITIONS, *, samples=SAMPLES):
     from vosk import Model, SetLogLevel
     SetLogLevel(-1)
     path = root / DEFAULT_MODEL_RELATIVE_PATH
@@ -136,8 +144,8 @@ def run(root, conditions=CONDITIONS):
                 raise RuntimeError(f"Decoder startup failed: {faults}")
             time.sleep(.02)
         for label, rate, snr in conditions:
-            voice, clips = synthesise([part for s in SAMPLES for part in s.text.split("|")], rate=rate)
-            pcm, spans = sequence(clips, snr, seed=2901 + rate)
+            voice, clips = synthesise([part for s in samples for part in s.text.split("|")], rate=rate)
+            pcm, spans = sequence(clips, snr, seed=2901 + rate, samples=samples)
             events.clear()
             started = time.monotonic()
             jitter = 0.
@@ -166,11 +174,13 @@ def run(root, conditions=CONDITIONS):
 def main():
     parser = ArgumentParser()
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--rephrases", action="store_true",
+                        help="Test explicit gestures, withdrawal and pause separately from the 30-turn run")
     args = parser.parse_args()
     if args.out.exists():
         raise FileExistsError(args.out)
     root = Path(__file__).resolve().parents[1]
-    data = run(root)
+    data = run(root, samples=REPHRASES if args.rephrases else SAMPLES)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with args.out.open("x", encoding="utf-8") as stream:
         json.dump(data, stream, indent=2)

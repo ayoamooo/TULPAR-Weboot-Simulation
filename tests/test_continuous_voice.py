@@ -14,10 +14,45 @@ from core.free_speech import SecondPass, SpeechTurn, UnclearSpeech, short_model_
 from core.microphone import VoskMicrophone
 from core.speech_timing import TimedTranscript
 from core.voice_activity import FRAME_BYTES, VoiceActivityGate, VoiceActivityUpdate
-from tools.continuous_voice import SAMPLES, Sample, classify, clean, evaluate, sequence
+from tools.continuous_voice import REPHRASES, SAMPLES, Sample, classify, clean, evaluate, sequence
 
 
 class VoiceStreamTests(unittest.TestCase):
+    def test_rephrases_have_distinct_expected_intents_without_changing_original_test(self):
+        self.assertEqual((len(SAMPLES), len(REPHRASES)), (10, 6))
+        for sample in REPHRASES:
+            self.assertEqual(classify(clean(sample.text)), sample.expected)
+        turn = TimedTranscript(UnclearSpeech(uncertain_gesture=True), 2., 2.5, 2.6, "vosk")
+        result = evaluate([(Sample("gesture", "Wave", "wave"), 1., 2.)], [turn], 0.)
+        self.assertFalse(result["correct"] or result["missed"] or result["extra_events"])
+        self.assertEqual(result["rows"][0]["observed"], "unclear")
+
+    def test_noisy_single_word_disagreement_can_only_request_a_repeat(self):
+        def check(word, constrained, *, noise=True, more=False):
+            out = []
+            mic = VoskMicrophone(".", out.append, self.fail, time_responses=True)
+            mic.second_pass = Mock(ready=True, generation=1)
+            mic.turn_generation = 1
+            mic.safety_triggered = mic.turn_overflow = False
+            mic.noise = Mock(floor=150. if noise else 0.)
+            mic.recognizer, mic.stop_decoder = Mock(), Mock()
+            mic.turn_audio = b"turn"
+            mic.last_voiced_at, mic.endpoint_at = 8., 8.55
+            mic.recognizer.Result.return_value = json.dumps({"text": word, "result": [{"conf": .95}]})
+            mic.stop_decoder.FinalResult.return_value = json.dumps({"text": constrained})
+            mic._finish_segment()
+            if more:
+                mic.fragments.append({"text": "back", "result": [{"conf": .98}]})
+            mic._finish_turn()
+            return [event.transcript for event in out]
+
+        self.assertEqual(check("way", "wave"), [UnclearSpeech(uncertain_gesture=True)])
+        self.assertEqual(check("way", "wave", noise=False), ["way"])
+        self.assertEqual(check("way", "wave", more=True), ["way back"])
+        for word in ("stop", "yes", "no", "wait", "pause", "resume", "wave", "not", "nod"):
+            self.assertEqual(check(word, "wave" if word != "not" else "nod"), [word], word)
+        self.assertEqual(check("why", "[unk]"), ["why"])
+
     def test_a_model_override_excludes_even_an_installed_short_model(self):
         with TemporaryDirectory() as tmp:
             folder = Path(tmp) / "voice-models/whisper-base.en"

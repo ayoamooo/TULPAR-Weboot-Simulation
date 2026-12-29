@@ -403,6 +403,14 @@ of silence to 400 ms. The final transcript must still qualify as a read-only
 query. It cannot confirm travel or trigger a gesture. A new turn invalidates
 pending results from older audio.
 
+In steady noise, a short unfamiliar word can sound like a gesture. If
+the restricted recogniser suggests a similar gesture and the main
+recogniser has no matching command, an idle TULPAR can ask you to repeat
+the request. The alternative can never trigger a gesture. Try a whole
+clause such as “Could you wave your left hand at me?” An unrelated turn
+continues normally. Explicit Stop, pause and confirmation still have
+their own handling.
+
 Run `python -B -m tools.continuous_voice --out outputs/voice/stream.json`
 with a new file name to measure recognition on a paced stream. The Windows
 test synthesises 30 turns in memory at three speaking rates. Two blocks add
@@ -411,6 +419,11 @@ word edits, intent agreement and time from the end of the synthesised clip.
 It never opens a microphone or moves the robot. A negative time for Stop
 means the decoder recognised it before the clip ended. The Webots latency
 suite separately measures playback, changes of destination and braking.
+
+Use `python -B -m tools.continuous_voice --rephrases --out outputs/voice/details.json`
+for a separate series on complete gestures, refusal, withdrawal, pause and
+Stop. Keep this series separate from the original 30 turns. A clarification
+does not count as a correct first attempt.
 
 When Vosk hears a distance qualifier and a room object together, Whisper
 gets a short list of classroom nouns to help distinguish similar sounds.

@@ -277,6 +277,16 @@ def single(part, previous):
     decision = parse_spoken_command(part)
     if decision.action in SIMPLE:
         return SIMPLE[decision.action]
+    # Resolve only an entire gesture clause. Sides bind to the hand, so
+    # a subsequent route or a question about an arm cannot become a wave.
+    hand = re.fullmatch(
+        r"(?:wave(?: at me)?(?: with)? (?:your )?(?:(left|right) )?(?:hand|arm)(?: at me)?|"
+        r"(?:give|show) me a (?:little |quick )?wave(?: with (?:your )?(left|right) (?:hand|arm))?)",
+        part,
+    )
+    if hand:
+        side = hand[1] or hand[2]
+        return "wave_" + side if side else "wave"
     if decision.action.startswith("look_"):
         return decision.action
     if decision.action == "emotion":

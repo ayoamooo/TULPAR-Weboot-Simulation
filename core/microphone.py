@@ -8,7 +8,7 @@ from time import monotonic
 import json
 import math
 
-from core.command_policy import parse_spoken_command
+from core.command_policy import RESUMPTIONS, is_affirmative, parse_spoken_command
 from core.speech_timing import AddressCue, timed
 from core.voice_activity import FRAME_BYTES, SAMPLE_RATE, VoiceActivityGate
 
@@ -46,6 +46,21 @@ def rescue_stop(primary, secondary):
     if (average_word_confidence(secondary) or 0) < 0.80:
         return None
     return text
+
+
+def possible_gesture_conflict(word, candidate):
+    """A constrained recogniser can veto a guess. It cannot issue a gesture.
+
+    Keep a separate check for short, similar-sounding words in steady noise.
+    Explicit controls, refusals and valid primary commands always win.
+    """
+    if (not 3 <= len(word) <= 8 or not word.isalpha() or not candidate.isalpha()
+            or word == candidate or word[:2] != candidate[:2]
+            or word in STOP_VETO or word in RESUMPTIONS or word in {"wait", "pause", "pass"}
+            or is_affirmative(word)):
+        return False
+    return (parse_spoken_command(word).action == "conversation"
+            and parse_spoken_command(candidate).action in {"greet", "nod", "shake"})
 
 
 def elevated_noise_floor(audio):
@@ -269,6 +284,10 @@ class VoskMicrophone:
                     self.safety_triggered = True
                     self.deliver(rescued)
                     return
+                if (self.time_responses and self.turn_audio is not None
+                        and self.noise and self.noise.floor and possible_gesture_conflict(
+                            primary.get("text", "").strip(), candidate.get("text", "").strip())):
+                    primary["gesture_uncertain"] = True
         if (self.turn_audio is not None and
                 parse_spoken_command(primary.get("text", "")).action not in {"stop", "emergency_on"}):
             if not self.turn_overflow and primary.get("text"):
@@ -301,6 +320,12 @@ class VoskMicrophone:
         if audio is None or self.safety_triggered or self.turn_overflow:
             return
         if self.turn_generation != self.second_pass.generation:
+            return
+        if len(fragments) == 1 and fragments[0].get("gesture_uncertain"):
+            # Never redirect a longer sentence based on a tentative fragment.
+            # Drop both hypotheses and ask for a new, complete utterance.
+            from core.free_speech import UnclearSpeech
+            self.deliver(UnclearSpeech(uncertain_gesture=True))
             return
         primary = {
             "text": " ".join(item["text"] for item in fragments),

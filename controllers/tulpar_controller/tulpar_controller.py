@@ -420,6 +420,8 @@ class TulparController:
         if timing.transcript.gesture_conflict:
             prompt = ("I heard either 'nod' or 'not'. Please repeat the whole request. "
                       "For the gesture, say 'nod your head'.")
+        elif timing.transcript.uncertain_gesture:
+            prompt = "I missed that short word. Could you say the whole request?"
         elif timing.transcript.uncertain_ending:
             prompt = "I missed the last word. Could you rephrase the request?"
         else:
