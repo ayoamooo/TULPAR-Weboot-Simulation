@@ -1,0 +1,54 @@
+#VRML_SIM R2025a utf8
+# A window wall outside the west edge. No collision mesh or recognition targets.
+PROTO TulparLab [] {
+  Pose {
+    translation -3.53 0 0
+    children [
+      Pose {
+        translation 0 0 1.5
+        children [
+          Shape { appearance PBRAppearance { baseColor 0.2 0.29 0.34 roughness 0.6 metalness 0.18 } geometry Box { size 0.04 6 3 } }
+        ]
+      }
+      Pose {
+        translation 0.025 0 0.19
+        children [
+          Shape { appearance PBRAppearance { baseColor 0.08 0.16 0.19 roughness 0.54 metalness 0.1 } geometry Box { size 0.02 6 0.38 } }
+        ]
+      }
+      Pose {
+        translation 0.035 0 0.38
+        children [
+          Shape { appearance PBRAppearance { baseColor 0.65 0.45 0.29 roughness 0.55 metalness 0 } geometry Box { size 0.06 6 0.045 } }
+        ]
+      }
+      Pose {
+        translation 0.021 -2.5 1.52
+        children [
+          DEF WINDOW_BAY Group {
+            children [
+              Shape { appearance PBRAppearance { baseColor 0.61 0.81 0.88 emissiveColor 0.17 0.24 0.29 roughness 0.32 metalness 0.12 } geometry Box { size 0.012 0.918 2.17 } }
+              Pose { translation 0.009 0 0.31 children [
+                Shape { appearance PBRAppearance { baseColor 0.2 0.29 0.34 metalness 0.18 } geometry Box { size 0.014 0.92 0.032 } }
+              ] }
+              Pose { translation 0.009 0 -0.55 children [
+                Shape { appearance PBRAppearance { baseColor 0.11 0.56 0.60 roughness 0.5 metalness 0 } geometry Box { size 0.01 0.918 0.038 } }
+              ] }
+              Pose { translation 0.009 0 -0.84 children [
+                Shape { appearance PBRAppearance { baseColor 0.45 0.65 0.71 roughness 0.58 metalness 0 } geometry Box { size 0.01 0.918 0.488 } }
+              ] }
+              Pose { translation 0.018 0.5 0 children [
+                Shape { appearance PBRAppearance { baseColor 0.57 0.38 0.24 roughness 0.6 metalness 0 } geometry Box { size 0.032 0.042 2.22 } }
+              ] }
+            ]
+          }
+        ]
+      }
+      Pose { translation 0.021 -1.5 1.52 children [ USE WINDOW_BAY ] }
+      Pose { translation 0.021 -0.5 1.52 children [ USE WINDOW_BAY ] }
+      Pose { translation 0.021 0.5 1.52 children [ USE WINDOW_BAY ] }
+      Pose { translation 0.021 1.5 1.52 children [ USE WINDOW_BAY ] }
+      Pose { translation 0.021 2.5 1.52 children [ USE WINDOW_BAY ] }
+    ]
+  }
+}

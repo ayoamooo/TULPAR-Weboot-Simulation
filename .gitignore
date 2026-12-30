@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+logs/*.jsonl
+logs/*.csv
+logs/
+outputs/
+.tmp/
+.webots/
+START-TULPAR.local.cmd
+voice-models/
+worlds/.*.wbproj
+research/audio_eval/data/
+research/audio_eval/.venv/
+research/audio_eval/_deps/
+research/audio_eval/models/

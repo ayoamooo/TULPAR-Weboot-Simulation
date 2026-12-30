@@ -1,0 +1,624 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>TULPAR • Webots evaluation</title>
+<style>
+:root{--paper:#f6f6f1;--white:#fff;--ink:#112c34;--muted:#475e65;--fine:#cbd3cf;--accent:#00655d;--light:#dcece7;--blue:#2e6599;--rust:#ab491d;--wash:#e6ebea}
+*{box-sizing:border-box}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 "Segoe UI Variable Text","Segoe UI",Arial,sans-serif;font-variant-numeric:tabular-nums}
+a{color:var(--accent);text-decoration-thickness:1px;text-underline-offset:.25em}
+button,input{font:inherit;color:inherit;accent-color:var(--accent)}
+button{cursor:pointer}
+a:hover{text-decoration-thickness:2px}
+:focus-visible{outline:3px solid var(--rust);outline-offset:4px}
+h1,h2,h3,p,figure,dl,dd{margin:0}
+h1,h2,h3,strong,dt{font-weight:650}
+h1,h2,h3{text-wrap:balance}
+h1{font-size:clamp(62px,7.5vw,102px);line-height:1;letter-spacing:-.065em}
+h2{font-size:clamp(30px,3.7vw,49px);letter-spacing:-.044em;line-height:1.1}
+h3{font-size:22px;line-height:1.25;letter-spacing:-.02em}
+p{max-width:67ch;text-wrap:pretty}
+img{display:block;width:100%}
+.shell{max-width:1270px;width:91%;margin:auto}
+header,.mast,nav,.foot,.cap,.swatches,.picker,.capline,.ledger a,.joint-tools{display:flex;align-items:center}
+header,.foot,.cap,.capline,.ledger a,.joint-tools{justify-content:space-between}
+header{min-height:78px;border-bottom:1px solid var(--fine);gap:18px}
+.mast{gap:13px;font-weight:650}
+.mast svg{width:37px;height:37px}
+nav,.swatches{gap:22px;flex-wrap:wrap}
+nav a{color:var(--ink);font-weight:550;font-size:14px;text-decoration:none}
+nav a:hover{color:var(--accent);text-decoration:underline}
+.label,.tag,.number,.revision,dt,.upper{font-family:"Cascadia Mono",Consolas,monospace;font-weight:500;font-size:12px;text-transform:uppercase;letter-spacing:.09em}
+.label,.number{color:var(--accent)}
+.small,figcaption,.muted{color:var(--muted);font-size:14px}
+.hero,.pair,.cols,.section-head,.experiments{display:grid;gap:clamp(28px,4.2vw,68px);align-items:start}
+.hero{grid-template-columns:38fr 62fr;align-items:center;padding:56px 0 40px}
+.hero .label{display:block;margin:0 0 18px}
+.hero h1{margin-left:-.045em}
+.subtitle{font-size:clamp(20px,2.1vw,30px);line-height:1.25;letter-spacing:-.025em;margin:14px 0 19px;max-width:27ch}
+.hero figure{overflow:hidden;border-radius:12px;background:#cee0e5}
+.hero img{aspect-ratio:1.78;object-fit:cover;object-position:center}
+.revision{color:var(--muted);margin-top:25px;display:inline-block}
+.stats{border-block:1px solid var(--fine);display:grid;grid-template-columns:repeat(3,1fr);padding:27px 0}
+.stat{padding:0 7%;border-left:1px solid var(--fine)}
+.stat:first-child{padding-left:0;border:0}
+.stat:last-child{padding-right:0}
+.stat strong,.big{display:block;font-size:clamp(32px,4.1vw,56px);line-height:1.08;letter-spacing:-.045em;font-weight:640;margin:6px 0}
+.stat strong span,.big span{font-size:.63em;color:var(--muted);font-weight:400;letter-spacing:-.02em}
+section{padding:64px 0;border-bottom:1px solid var(--fine)}
+.section-head{grid-template-columns:1fr 1fr;align-items:end;margin-bottom:32px}
+.section-head p{color:var(--muted);font-size:16px}
+.number{display:block;margin-bottom:10px}
+.pair{grid-template-columns:1.38fr 1fr}
+.exchange{display:grid;grid-template-columns:1fr 1.25fr;gap:7%;padding:22px 0 24px;border-block:1px solid var(--fine)}
+.exchange p{margin-top:8px;font:clamp(19px,2vw,27px)/1.35 Georgia,serif;text-wrap:pretty}
+.exchange div+div{color:var(--accent)}
+#exchangeNote{margin-top:17px;max-width:88ch}
+#dialogue{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:36px;margin-top:14px}
+#dialogue article{border-block-start:1px solid var(--fine);padding:20px 0}
+#dialogue h3{font-size:17px}
+#dialogue p{margin:7px 0}
+.cols{grid-template-columns:1fr 1fr}
+.experiments{grid-template-columns:1fr 1fr;margin-top:40px}
+.experiments>article,.sheet{padding:26px;border:1px solid var(--fine);border-radius:12px;background:var(--white);min-width:0}
+article h3+p,article p+p{margin-top:12px}
+article .big{margin:14px 0}
+.barlist{display:grid;gap:20px}
+.cap{gap:14px;line-height:1.35;font-size:15px;margin-bottom:8px}
+.cap b{white-space:nowrap}
+.bar{height:13px;width:100%;display:flex;gap:0;overflow:hidden;border-radius:2px;background:var(--wash)}
+.bar i:nth-child(1),.dot.a{background:var(--accent)}
+.bar i:nth-child(2),.dot.b{background:var(--blue)}
+.bar i:nth-child(3),.dot.c{background:var(--rust)}
+.swatches{display:flex;color:var(--muted);gap:8px 19px;font-size:13px;margin-bottom:21px}
+.swatches span{display:inline-flex;align-items:center;gap:7px}
+.dot{width:10px;height:10px;display:inline-block;border-radius:2px}
+.callout{padding:0 0 0 20px;border-left:3px solid var(--accent);margin:22px 0 0;max-width:59ch}
+table{width:100%;border-collapse:collapse;font-size:15px;margin:15px 0 19px}
+th,td{border-bottom:1px solid var(--fine);text-align:right;vertical-align:top;padding:11px 0 11px 12px}
+th:first-child,td:first-child{text-align:left;padding-left:0}
+thead th{font-size:13px;font-weight:600;color:var(--muted)}
+tbody th{font-weight:500}
+.picker{flex-wrap:wrap;gap:8px;margin:0 0 22px}
+.picker button,.joint-tools button{background:transparent;border:1px solid #abb9b8;border-radius:30px;padding:7px 15px;font-size:14px;min-height:38px}
+.picker button:hover,.joint-tools button:hover{background:var(--light)}
+.picker button[aria-pressed=true],.joint-tools button[aria-pressed=true]{background:var(--ink);color:white;border-color:var(--ink)}
+.capture{overflow:hidden;border-radius:10px;background:#dae3e8;display:flex;justify-content:center}
+.capture img{aspect-ratio:4/3;object-fit:contain;max-height:427px}
+figure figcaption{margin-top:12px}
+.camera-grid{grid-template-columns:1.18fr 1fr;align-items:center}
+.quote{font:500 clamp(27px,3vw,41px)/1.18 Georgia,serif;letter-spacing:-.02em;overflow-wrap:anywhere;margin:17px 0}
+.facts{margin:20px 0 14px}
+.facts div{display:flex;align-items:baseline;justify-content:space-between;gap:20px;border-top:1px solid var(--fine);padding:11px 0}
+dt{color:var(--muted);font-size:12px;text-transform:none;letter-spacing:0}
+dd{text-align:right;font-weight:650}
+details{margin-top:23px;font-size:15px}
+summary{cursor:pointer;font-weight:600;color:var(--accent)}
+details p{margin-top:14px}
+.poses{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:24px;align-items:start}
+.poses img{border-radius:8px;aspect-ratio:2;object-fit:contain;background:#d6e0e6}
+.poses a{display:block}
+.poses figcaption{display:flex;justify-content:space-between;flex-wrap:wrap;gap:6px 15px}
+#posePicker{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px 9px}
+#posePicker button{padding:0;border:0;background:none;font-size:12px;line-height:1.2;color:var(--muted)}
+#posePicker img{margin-bottom:6px;outline:1px solid transparent;border-radius:5px}
+#posePicker button:hover img{outline-color:var(--accent)}
+#posePicker button[aria-pressed=true]{color:var(--ink);font-weight:650}
+#posePicker button[aria-pressed=true] img{outline:3px solid var(--accent);outline-offset:1px}
+.plot{margin-top:27px}
+#plot{width:100%;height:150px;display:block;overflow:visible;cursor:crosshair}
+.plot .swatches{margin:5px 0 4px}
+.stroke{display:inline-block;width:20px;border-top:3px solid var(--accent)}
+.stroke.command{border-top:2px dashed var(--rust)}
+.axis{display:flex;justify-content:space-between;font:12px Consolas,monospace;color:var(--muted)}
+.joint-tools,.capline{flex-wrap:wrap;gap:12px 18px}
+.joint-tools{margin:15px 0}
+.joint-tools .picker{margin:0}
+.joint-tools output{font-family:Consolas,monospace;font-size:14px}
+.slider{width:100%;margin:5px 0 0}
+.ledger{border-top:1px solid var(--fine)}
+.ledger a{border-bottom:1px solid var(--fine);text-decoration:none;padding:15px 0;gap:16px;font-weight:600}
+.ledger a:hover{color:var(--ink)}
+.ledger span{font-size:13px;color:var(--muted);font-weight:450;text-align:right;flex-shrink:0}
+.foot{padding:24px 0 50px;gap:15px;font-size:14px;color:var(--muted)}
+#issue{margin:18px 0;padding:16px;background:#fff0da}
+[hidden]{display:none}
+@media(max-width:900px){
+ .hero{gap:24px;padding:36px 0;grid-template-columns:41fr 59fr}
+ .hero img{aspect-ratio:1.28}
+ .stats{padding:21px 0}
+ .stat{padding:0 5%}
+ .stat .small{font-size:13px}
+ .pair,.cols,.section-head,.experiments{gap:24px}
+ .pair{grid-template-columns:1.18fr 1fr}
+ .experiments>article,.sheet{padding:20px}
+ .poses{grid-template-columns:minmax(0,1fr);gap:16px}
+ #posePicker{grid-template-columns:repeat(6,minmax(0,1fr))}
+}
+@media(max-width:720px){
+ .shell{width:90%}
+ header{align-items:flex-start;flex-direction:column;gap:11px;padding:16px 0}
+ nav{gap:7px 18px}
+ .hero,.section-head,.pair,.cols,.experiments,.exchange,#dialogue{grid-template-columns:minmax(0,1fr)}
+ .exchange{gap:22px}
+ .hero img{aspect-ratio:1.78}
+ .hero .label{margin-bottom:10px}
+ .hero{gap:22px;padding:28px 0}
+ .revision{margin-top:11px}
+ .stats{grid-template-columns:1fr;padding:0}
+ .stat,.stat:first-child{display:grid;grid-template-columns:98px 1fr;column-gap:15px;align-items:center;border-left:0;padding:16px 0}
+ .stat+.stat{border-top:1px solid var(--fine)}
+ .stat strong{grid-area:1/1/3/2;font-size:30px}
+ .stat .label{font-size:11px}
+ section{padding:38px 0}
+ .section-head{gap:15px;margin-bottom:23px}
+ .experiments{margin-top:26px}
+ .experiments>article,.sheet{padding:17px}
+ #posePicker{grid-template-columns:repeat(4,minmax(0,1fr))}
+ #posePicker button{font-size:11px;overflow-wrap:anywhere}
+ .poses figcaption{font-size:13px}
+ .picker{gap:7px}
+ .picker button{font-size:13px;padding:6px 11px}
+ #plot{height:114px}
+ .foot{flex-wrap:wrap}
+ th,td{font-size:14px}
+}
+@media print{
+ body{background:#fff}
+ .shell{width:100%}
+ nav,.picker,#time,.ledger,.foot,#posePicker{display:none}
+ .poses{display:block;max-width:70%}
+ section{break-inside:avoid;padding:18px 0}
+ .hero{padding:15px 0}
+}
+</style>
+</head>
+
+<body>
+<div class="shell">
+<header id="top">
+ <div class="mast">
+  <svg aria-hidden="true" viewBox="0 0 44 44"><rect x="1" y="1" width="42" height="42" rx="14" fill="#112c34"/>
+  <rect x="10" y="12" width="7" height="12" rx="3.5" fill="#ccebe5"/><rect x="27" y="12" width="7" height="12" rx="3.5" fill="#ccebe5"/>
+  <path d="M16 30 Q22 35 28 30" fill="none" stroke="#ccebe5" stroke-width="2.8" stroke-linecap="round"/></svg>
+  Simulation review
+ </div>
+ <nav aria-label="Contents"><a href="#tasks">Decisions</a><a href="#speech">Voice</a><a href="#camera">Vision</a><a href="#motion">Motion</a><a href="#tests">Trials</a><a href="#files">Files</a></nav>
+</header>
+<main>
+<noscript>Open the HTML reports in the records folder or enable JavaScript to use the interactive figures.</noscript>
+<p id="issue" role="alert" hidden></p>
+<div class="hero">
+ <div>
+  <span class="label">Webots &nbsp;/&nbsp; Aktobe classroom</span>
+  <h1>TULPAR</h1>
+  <p class="subtitle">An interactive robot that responds to speech, gesture requests and changes of plan.</p>
+  <p class="small">This local evaluation follows a spoken request from recognition through to the robot’s reply and movement. All test speech was synthesised.</p>
+  <span class="revision" id="revision"></span>
+ </div>
+ <figure><img src="robot/hero.png" alt="TULPAR in the simulated classroom, with its front camera, face display, arms and tracks"></figure>
+</div>
+<div class="stats" aria-label="Measured outcomes">
+ <div class="stat"><div class="label">Classroom</div><strong id="roomRate"></strong><div class="small">Interactive checks passed</div></div>
+ <div class="stat"><div class="label">D1 laboratory</div><strong id="labRate"></strong><div class="small">Trials completed correctly</div></div>
+ <div class="stat"><div class="label">D1 coordination</div><strong id="syncRate"></strong><div class="small">Onsets within 250 ms of each other</div></div>
+</div>
+
+<section id="tasks">
+ <div class="section-head">
+  <div><span class="number">01 &nbsp; / &nbsp; Decisions</span><h2>From a request to a route</h2></div>
+  <p>These exchanges come from the classroom tests. The robot checked the available landmarks, proposed a route and waited for confirmation before moving.</p>
+ </div>
+ <div id="examplePicker" class="picker" role="group" aria-label="Route examples"></div>
+ <div aria-live="polite">
+  <div class="exchange">
+   <div><span class="label" id="requestLabel">Recognised speech</span><p id="utterance"></p></div>
+   <div><span class="label">TULPAR</span><p id="proposal"></p></div>
+  </div>
+  <p id="exchangeNote"></p>
+ </div>
+ <details id="topicLog">
+  <summary>Read the six-turn conversation with the local model</summary>
+  <p class="small" id="dialogueContext"></p>
+  <div id="dialogue"></div>
+ </details>
+</section>
+
+<section id="speech">
+ <div class="section-head">
+  <div><span class="number">02 &nbsp; / &nbsp; Voice</span><h2>When the reply begins</h2></div>
+  <p>Each bar starts at the last frame classified as speech. It ends when the Webots speaker reports playback. The time includes the pause used to detect the end of a turn.</p>
+ </div>
+ <div class="pair">
+  <figure class="sheet">
+   <div class="swatches"><span><i class="dot a"></i>Recognition</span><span><i class="dot b"></i>Decision</span><span><i class="dot c"></i>Speaker start</span></div>
+   <div class="barlist" id="latency"></div>
+   <figcaption>Wall-clock seconds, one observation per request. Each bar uses the same scale.</figcaption>
+  </figure>
+  <article>
+   <h3>Changing the destination</h3>
+   <p id="brake"></p>
+   <p id="hush"></p>
+   <p class="small callout" id="stop"></p>
+  </article>
+ </div>
+ <div class="experiments">
+  <article>
+   <h3>Continuous listening</h3>
+   <strong class="big" id="speechRate"></strong>
+   <p id="stream"></p>
+   <p id="rephrase"></p>
+   <p class="small">One synthetic English voice at three rates. Two blocks included steady noise, at 18 and 12 dB. Room acoustics and microphone hardware were outside this test.</p>
+  </article>
+  <article>
+   <h3>Which models can issue commands?</h3>
+   <table><thead><tr><th scope="col">Isolated speech</th><th scope="col">Pilot</th><th scope="col">Vosk</th></tr></thead>
+    <tbody id="keywords"></tbody></table>
+   <p id="tone"></p>
+   <p class="small">The two dataset pilots stay offline. The keyword test used isolated clips. The vocal labels have no verified emotional ground truth.</p>
+  </article>
+ </div>
+ <details id="timing"><summary>Timing by stage</summary>
+  <table><thead><tr><th scope="col">Request</th><th scope="col">ASR</th><th scope="col">Decision</th><th scope="col">Speaker</th></tr></thead><tbody id="split"></tbody></table>
+  <p class="small">Values in seconds. The early Stop signal uses recognition as its time origin. The other rows start at the final detected voice frame.</p>
+ </details>
+</section>
+
+<section id="camera">
+ <div class="section-head">
+  <div><span class="number">03 &nbsp; / &nbsp; Camera</span><h2>What the robot could read</h2></div>
+  <p>Choose a view to compare the robot’s original response with a second reading of the same pixels. The reader corrects perspective and looks for agreement across several scales.</p>
+ </div>
+ <div id="viewPicker" class="picker" role="group" aria-label="Camera view"></div>
+ <div class="pair camera-grid">
+  <figure>
+   <div class="capture"><img id="cameraFrame" alt="Selected synthetic camera view"></div>
+   <figcaption id="frameCaption"></figcaption>
+  </figure>
+  <article aria-live="polite">
+   <span class="label" id="readingLabel">OCR replay</span>
+   <p class="quote" id="reading"></p>
+   <p id="observation"></p>
+   <dl class="facts" id="readingValues"></dl>
+   <p class="small" id="controls"></p>
+  </article>
+ </div>
+ <details><summary>Reports after returning to the departure point</summary>
+  <table><thead><tr><th scope="col">Visit</th><th scope="col">Text reported in Webots</th><th scope="col">Camera wait</th></tr></thead><tbody id="visits"></tbody></table>
+  <p class="small">Camera wait runs from the request to receipt of the observation. It excludes travel and speech. Replaying a saved frame measures the reader in isolation.</p>
+ </details>
+</section>
+
+<section id="motion">
+ <div class="section-head">
+  <div><span class="number">04 &nbsp; / &nbsp; Motion</span><h2>Head and arm movement</h2></div>
+  <p id="motionText"></p>
+ </div>
+ <div class="poses">
+  <figure>
+   <a id="fullPose" href="robot/wave.png"><img id="poseImage" src="robot/wave.png" alt="TULPAR waving in Webots"></a>
+   <figcaption><span id="shotName"></span><span>Open the image for full size ↗</span></figcaption>
+  </figure>
+  <div id="posePicker" role="group" aria-label="Select a Webots still and jump to its measurement"></div>
+ </div>
+ <figure class="sheet plot">
+  <div class="capline"><h3>Joint angles over time</h3><span class="small" id="duration"></span></div>
+  <div class="joint-tools">
+   <div class="picker" id="jointPicker" role="group" aria-label="Joint sensor"></div>
+   <output id="angle" for="time"></output>
+  </div>
+  <div class="swatches"><span><i class="stroke"></i>Encoder reading</span><span><i class="stroke command"></i>Requested angle</span></div>
+  <svg id="plot" role="img" aria-label="Joint encoder measurements against simulation time" viewBox="0 0 1000 160" preserveAspectRatio="none">
+    <path id="zero" stroke="#879d9e" stroke-width="1" stroke-dasharray="4 5" vector-effect="non-scaling-stroke"/>
+    <path id="command" stroke="#ab491d" fill="none" stroke-width="1.7" stroke-dasharray="6 4" vector-effect="non-scaling-stroke"/>
+    <path id="curve" stroke="#00655d" fill="none" stroke-width="2.3" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+    <path id="cursor" stroke="#112c34" stroke-width="1.5" vector-effect="non-scaling-stroke"/>
+  </svg>
+  <input id="time" class="slider" type="range" value="0" min="0" step="1" aria-label="Simulation time">
+  <div class="axis" id="axis"></div>
+  <figcaption>Select a still to locate its sample on the chart. Click the plot or use the slider to inspect other times. The image stays at the selected capture time. The grey line marks zero degrees.</figcaption>
+ </figure>
+ <details id="panelLog"><summary>Compare greetings with the instrument panel open and closed</summary>
+  <p id="panelSummary"></p>
+  <table><thead><tr><th scope="col">Pair</th><th scope="col">Panel</th><th scope="col">Head onset</th><th scope="col">Spread</th></tr></thead><tbody id="panelRows"></tbody></table>
+  <p class="small">The spread is the interval between the earliest and latest observed signal across the face, arm, neck and speaker. This separate classroom check includes the neck and uses wall time. It is outside the D1 counts.</p>
+ </details>
+</section>
+
+<section id="tests">
+ <div class="section-head">
+  <div><span class="number">05 &nbsp; / &nbsp; Trials</span><h2>Two separate evaluations</h2></div>
+  <p>The classroom checks cover multi-step instructions, redirection and inspection. The D1 laboratory uses a fixed catalogue and independently measured response times.</p>
+ </div>
+ <div class="cols">
+  <article>
+   <h3>Interactive classroom</h3>
+   <p id="route"></p>
+   <dl id="routeMetrics" class="facts"></dl>
+   <a href="records/TULPAR-classroom.html">Explore classroom checks</a>
+  </article>
+  <article>
+   <h3>Real-time laboratory</h3>
+   <p id="lab"></p>
+   <dl id="labMetrics" class="facts"></dl>
+   <a href="records/TULPAR-validation.html">Inspect individual D1 trials</a>
+  </article>
+ </div>
+</section>
+<section id="files">
+ <div class="section-head">
+  <div><span class="number">06 &nbsp; / &nbsp; Records</span><h2>Evidence files</h2></div>
+  <p>All figures and reports open offline. Extract the complete archive before opening this page. The records contain synthetic test data and technical measurements.</p>
+ </div>
+ <div class="cols">
+  <div class="ledger">
+   <a href="records/TULPAR-D1.csv">Laboratory trials <span>CSV ↗</span></a>
+   <a href="records/TULPAR-classroom.json">Classroom measurements <span>JSON ↗</span></a>
+   <a href="records/speech.json">Continuous speech <span>JSON ↗</span></a>
+   <a href="records/rephrases.json">Rephrased gestures <span>JSON ↗</span></a>
+   <a href="records/pilot.json">Audio pilot comparison <span>JSON ↗</span></a>
+  </div>
+  <div class="ledger">
+   <a href="records/camera.json">Camera replay <span>JSON ↗</span></a>
+   <a href="records/motion.json">Encoder traces <span>JSON ↗</span></a>
+   <a href="robot/sensor.png">Robot camera at rest <span>PNG ↗</span></a>
+   <a href="records/results.json">Evaluation summary <span>JSON ↗</span></a>
+   <a href="SHA256SUMS.txt">File checksums <span>TXT ↗</span></a>
+  </div>
+ </div>
+</section>
+</main>
+<div class="foot"><span id="footnote"></span><a href="#top">Back to top ↑</a></div>
+</div>
+
+<script>
+"use strict";
+const data=/*REPORT*/;
+const $=id=>document.getElementById(id);
+const put=(id,s)=>{$(id).textContent=s};
+function node(name,content,cls){
+ const el=document.createElement(name);
+ if(content!==undefined) el.textContent=content;
+ if(cls) el.className=cls;
+ return el;
+}
+function fraction(id,n,total){
+ $(id).replaceChildren(document.createTextNode(n+" "),node("span","/ "+total));
+}
+function facts(id,values){
+ $(id).replaceChildren();
+ for(const [key,value] of values){
+  const div=node("div");
+  div.append(node("dt",key),node("dd",value));
+  $(id).append(div);
+ }
+}
+function addRow(id,title,items){
+ const row=node("tr"),th=node("th",title);
+ th.scope="row";
+ row.append(th,...items.map(s=>node("td",s)));
+ $(id).append(row);
+}
+function chooser(id,choices,onselect,start=0){
+ const group=$(id);
+ function choose(n){
+  Array.from(group.children).forEach((el,i)=>el.setAttribute("aria-pressed",String(i===n)));
+  onselect(n);
+ }
+ for(const [i,label] of choices.entries()){
+  const btn=node("button",label);
+  btn.type="button";
+  btn.addEventListener("click",()=>choose(i));
+  group.append(btn);
+ }
+ choose(start);
+ return choose;
+}
+const ms=n=>Math.round(n*1000)+" ms";
+const seconds=n=>n.toFixed(2)+" s";
+const cm=n=>(n*100).toFixed(2)+" cm";
+const degrees=x=>x*180/Math.PI;
+const room=data.classroom,lab=data.lab,voice=data.stream,extra=data.rephrases;
+const robot=data.robot,cam=data.camera;
+function intro(){
+ put("revision","Build "+data.revision.slice(0,7)+"   /   Local processing");
+ fraction("roomRate",room.suites.filter(r=>r.status==="passed").length,room.suites.length);
+ fraction("labRate",lab.tasks,lab.total);
+ fraction("syncRate",lab.onsets,lab.combined);
+ put("footnote","TULPAR  ·  Webots  ·  "+data.revision.slice(0,12));
+}
+function examples(){
+ const e=data.examples;
+ const notes=[
+  "The independent position check identified the same chair. TULPAR approached it and waved after confirmation.",
+  "The recorded route included both destinations and both gestures. TULPAR returned to within "+
+   cm(room.returns.find(r=>r.suite==="relative").error_m)+" of its departure point.",
+  "The robot retained the door as its first destination and replaced the bookshelf with the board.",
+  "The proposed revision kept both gestures and inserted a stop before the screen while the original route was blocked.",
+  "TULPAR read “"+e.routes[4].title+"”, returned to within "+
+    cm(room.returns.find(r=>r.suite==="trip_voice").error_m)+" of its start and then said “"+e.routes[4].explanation+"”"
+ ];
+ chooser("examplePicker",["Nearest chair","Two stops","Change of plan","Blocked route","Read and return"],i=>{
+  const row=e.routes[i];
+  put("requestLabel",row.clarification?"Repeated request":"Recognised speech");
+  put("utterance","“"+row.request+"”");
+  put("proposal","“"+row.response+"”");
+  put("exchangeNote",(row.clarification?"On the first attempt TULPAR said “"+row.clarification+"” ":"")+notes[i]);
+ });
+ put("dialogueContext","The model answered six typed questions after an earlier request was interrupted. Median time to dispatch was "+
+  seconds(e.median_s)+". These checks cover topic continuity and unwanted motion. A passing result does not establish scientific accuracy.");
+ for(const turn of e.dialogue){
+  const article=node("article");
+  article.append(node("h3",turn.question),node("p",turn.answer),node("span",seconds(turn.dispatch_s)+" to dispatch","small"));
+  $("dialogue").append(article);
+ }
+}
+function speech(){
+ const names={gravity:"Explain gravity",count:"Count chairs",count_overlap:"Count during a reply",
+              stop_overlap:"Stop (after recognition)",outward_change:"Change on the way out",return_change:"Change on the way back"};
+ const turns=Object.fromEntries(room.latency.map(r=>[r.case,r]));
+ const begin=room.latency.filter(r=>r.anchor==="last_vad_voice");
+ const scale=Math.max(...begin.map(r=>r.voice_to_playback_s),.001);
+ for(const d of room.latency){
+  const times=[d.recognition_s,d.turn_to_dispatch_s,d.speaker_s];
+  addRow("split",names[d.case],times.map(n=>n.toFixed(3)));
+  if(d.anchor!=="last_vad_voice") continue;
+  const row=node("div"),wrap=node("div",undefined,"cap"),bar=node("div",undefined,"bar");
+  wrap.append(node("span",names[d.case]),node("b",seconds(d.voice_to_playback_s)));
+  bar.setAttribute("aria-hidden","true");
+  for(const value of times){
+   const span=node("i");
+   span.style.width=100*value/scale+"%";
+   bar.append(span);
+  }
+  row.append(wrap,bar);
+  $("latency").append(row);
+ }
+ const out=turns.outward_change,back=turns.return_change;
+ put("brake","After the last voice frame, braking began at "+seconds(out.voice_to_brake_s)+
+  " on the outward trip and "+seconds(back.voice_to_brake_s)+" on the return. The wheels came to rest at "+
+  seconds(out.voice_to_still_s)+" and "+seconds(back.voice_to_still_s)+", respectively.");
+ put("hush","When the operator interrupted with a count question, speech playback stopped "+
+     ms(turns.count_overlap.cue_to_hush_s)+" after the address cue. The robot then answered the new question.");
+ put("stop","The Stop acknowledgement began "+ms(turns.stop_overlap.voice_to_playback_s)+
+  " after recognition. This measurement excludes the time needed to recognise the word.");
+ fraction("speechRate",voice.correct,voice.total);
+ let text="Correct intents on the first attempt. Missed turns "+voice.missed+". Extra events "+voice.extra+".";
+ if(voice.exceptions.length===1 && voice.exceptions[0].case==="short" &&
+    voice.exceptions[0].block==="stress" && voice.exceptions[0].observed==="unclear"){
+  text+=" At 12 dB, “Wave” prompted a request to repeat the instruction.";
+ }else if(voice.exceptions.length) text+=" See the speech record for the individual mismatches.";
+ put("stream",text);
+ put("rephrase","A separate set of explicit gestures, refusals and controls produced "+extra.correct+
+  " correct intents in "+extra.total+" turns.");
+ const k=data.pilot.keywords, t=data.pilot.tone;
+ for(const [title,field,den] of [["Keyword matches","correct","keywords"],["False accepts","false_accepts","negatives"],
+                                  ["Missed stops","missed_stops","stops"]])
+  addRow("keywords",title,[k.pilot,k.vosk].map(v=>v[field]+" / "+v[den]));
+ put("tone","The acted-speech model changed its label for "+t.changed_in_noise+" of "+t.sentences+
+     " sentences after noise was added and for "+t.changed_at_higher_rate+" at a faster speaking rate.");
+}
+function vision(){
+ const names=["Screen","Changed slide","Shelf · two visits","Screen · two visits","Board","Desk","Shelf · single visit"];
+ const labels={shelf:"Bookshelf",screen:"Screen",board:"Board",desk:"Desk"};
+ const matches=cam.frames.filter(row=>row.match).length;
+ const spoken=cam.frames.filter(row=>row.live_match).length;
+ chooser("viewPicker",names,i=>{
+  const r=cam.frames[i],pic=$("cameraFrame");
+  pic.src=r.file;
+  pic.alt=names[i]+" from TULPAR’s simulated camera";
+  put("readingLabel",r.match?"OCR replay · match":"OCR replay · different or unclear");
+  put("reading",r.actual?"“"+r.actual+"”":"No verified text");
+  put("observation",r.context||"The reader added no visual description.");
+  facts("readingValues",[["Original Webots response",r.live_text||"Unverified"],
+       ["Expected text",r.expected],["OCR replay time",seconds(r.wall_s)],
+       ["Correct in Webots",spoken+" / "+cam.frames.length],["Correct on replay",matches+" / "+cam.frames.length]]);
+  put("frameCaption","View "+(i+1)+" of "+cam.frames.length+"  ·  "+names[i]+"  ·  Webots RGB image");
+ },2);
+ put("controls","A separate card read “"+cam.independent+"”. Empty and degraded images produced no text. Cancelling a running reader took "+
+     ms(cam.cancel_s)+". The next frame was read successfully.");
+ for(const item of cam.live){
+  const suffix=item.suite==="memory"?" · two visits":"";
+  addRow("visits",labels[item.view]+suffix,[item.label||"No quoted label",seconds(item.elapsed_s)]);
+ }
+}
+
+function motion(){
+ const m=robot.metrics, samples=robot.samples;
+ const title=["Head yaw","Head pitch","Left shoulder","Right shoulder","Left wrist","Right wrist"];
+ const start=samples[0][0], end=samples[samples.length-1][0];
+ const x=t=>1000*(t-start)/(end-start);
+ const slider=$("time");
+ slider.max=String(samples.length-1);
+ const poses={
+  hero:["Start",0],front:["Front",0],"three-quarter":["Angled",0],side:["Side",1],
+  rear:["Rear",1],"working-distance":["Classroom",0],visor:["Visor",1],"look-left":["Look left",0],
+  wave:["Right wave",3],held:["E-stop",3],"left-hand":["Left wave",2],speech:["Talking",3]
+ };
+ put("motionText","Webots recorded six joint angles over "+robot.frame_count.toLocaleString("en-GB")+" frames. The head turned "+
+   degrees(m.turn_lead_rad).toFixed(1)+"° as the base changed direction. After recovery the largest resting error was "+
+   degrees(m.rest_error_rad).toFixed(2)+"°.");
+ put("duration",seconds(end-start)+" of simulation time");
+ for(const fraction of [0,.25,.5,.75,1]){
+  $("axis").append(node("span",seconds(start+fraction*(end-start))));
+ }
+ let axis=4;
+ function point(){
+  const sample=samples[Number(slider.value)],v=degrees(sample[axis]),goal=degrees(sample[axis+6]);
+  $("cursor").setAttribute("d","M"+x(sample[0]).toFixed(2)+" 0V160");
+  const readout=seconds(sample[0])+"  ·  "+v.toFixed(1)+"° measured  ·  "+goal.toFixed(1)+"° requested";
+  $("angle").value=readout;
+  slider.setAttribute("aria-valuetext",title[axis-1]+" at "+readout);
+ }
+ slider.addEventListener("input",point);
+ $("plot").addEventListener("click",event=>{
+  const box=$("plot").getBoundingClientRect();
+  const t=start+(end-start)*(event.clientX-box.left)/box.width;
+  slider.value=String(samples.reduce((best,r,i)=>Math.abs(r[0]-t)<Math.abs(samples[best][0]-t)?i:best,0));
+  point();
+ });
+ const selectJoint=chooser("jointPicker",title,n=>{
+  axis=n+1;
+  const values=samples.map(s=>degrees(s[axis]));
+  const goals=samples.map(s=>degrees(s[axis+6]));
+  const high=Math.max(...values,...goals,0),low=Math.min(...values,...goals,0);
+  const y=value=>151-142*(value-low)/Math.max(high-low,.01);
+  $("zero").setAttribute("d","M0 "+y(0).toFixed(3)+"H1000");
+  const draw=series=>samples.map((row,i)=>
+    (i===0?"M":"L")+x(row[0]).toFixed(2)+" "+y(series[i]).toFixed(2)).join(" ");
+  $("curve").setAttribute("d",draw(values));
+  $("command").setAttribute("d",draw(goals));
+  $("plot").setAttribute("aria-label",title[n]+", range "+Math.min(...values).toFixed(1)+
+    " to "+Math.max(...values).toFixed(1)+" degrees over "+seconds(end-start));
+  point();
+ },3);
+ const picker=$("posePicker");
+ for(const name of robot.views){
+  const [label,idx]=poses[name],at=robot.shots[name];
+  const btn=node("button"),thumb=node("img");
+  btn.type="button";
+  thumb.src="robot/"+name+".png";
+  thumb.alt="";
+  btn.append(thumb,document.createTextNode(label));
+  btn.addEventListener("click",()=>{
+   for(const el of picker.children) el.setAttribute("aria-pressed",String(el===btn));
+   $("fullPose").href=thumb.src;
+   $("poseImage").src=thumb.src;
+   $("poseImage").alt="TULPAR in Webots, "+label.toLowerCase();
+   put("shotName",label+"  ·  Still at "+at.toFixed(3)+" s");
+   slider.value=String(samples.findIndex(row=>row[0]===at));
+   selectJoint(idx);
+  });
+  picker.append(btn);
+ }
+ picker.children[robot.views.indexOf("wave")].click();
+ const ok=room.panel.filter(p=>p.spread_s!==null&&p.spread_s<=.25);
+ const known=room.panel.filter(p=>p.spread_s!==null);
+ const missing=room.panel.length-known.length;
+ const duration=n=>n===null?"Missing":ms(n);
+ put("panelSummary",ok.length+" of "+room.panel.length+" greetings reached all four outputs within 250 ms."+
+  (known.length?" The widest measured spread was "+ms(Math.max(...known.map(p=>p.spread_s)))+".":"")+
+  (missing?" Incomplete measurements "+missing+".":""));
+ for(const p of room.panel) addRow("panelRows",p.pair,[p.panel?"Open":"Closed",duration(p.gaze),duration(p.spread_s)]);
+}
+function trials(){
+ const error=room.returns.map(r=>r.error_m), clarification=room.suites.filter(r=>r.clarification).length;
+ put("route","The robot had to adjust routes, change destinations while moving and return to the departure point. "+
+     "Position error was measured on "+error.length+" returns.");
+ facts("routeMetrics",[["Smallest return error",cm(Math.min(...error))],
+   ["Largest return error",cm(Math.max(...error))],["Checks needing a clarification",clarification+" / "+room.suites.length]]);
+ put("lab","The response limits were 2 s for direct commands, 5 s for warm dialogue and 60 s for cold dialogue. "+
+  "The coordination check covers trials with more than one required output.");
+ facts("labMetrics",[["Within response limit",lab.responses+" / "+lab.total],["Dispatches within 250 ms",lab.requests+" / "+lab.combined],
+   ["Largest observed gap",lab.max_onset_ms===null?"No data":lab.max_onset_ms.toFixed(1)+" ms"],
+   ["Stops within 200 ms of simulated time",lab.brakes+" / "+lab.stops]]);
+}
+try{intro();examples();speech();vision();motion();trials()}
+catch(err){$("issue").hidden=false;put("issue","Some measurements could not be displayed. Open the source files below.");throw err}
+</script>
+</body>
+</html>

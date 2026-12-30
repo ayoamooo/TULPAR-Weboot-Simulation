@@ -1,0 +1,884 @@
+#VRML_SIM R2025a utf8
+
+EXTERNPROTO "../protos/TULPAR.proto"
+
+WorldInfo {
+  title "TULPAR controlled university demonstration"
+  contactProperties [
+    ContactProperties {
+      material1 "track"
+      material2 "floor"
+      coulombFriction [
+        0.85
+      ]
+    }
+    ContactProperties {
+      material1 "track"
+      material2 "carpet"
+      coulombFriction [
+        1.15
+      ]
+    }
+    ContactProperties {
+      material1 "track"
+      material2 "table"
+      coulombFriction [
+        0.95
+      ]
+    }
+    ContactProperties {
+      material1 "track"
+      coulombFriction [
+        0.85
+      ]
+    }
+  ]
+}
+DEF SCENE_VIEW Viewpoint {
+  fieldOfView 1.05
+  orientation 0.319988114851638 0.16472210078952274 -0.9329920877827321 2.2460949505356584
+  position 2.700572648337272 3.6600727847063346 4.714976493501498
+}
+Background {
+  skyColor [
+    0.12 0.17 0.23
+  ]
+}
+DirectionalLight {
+  direction -0.2 -0.35 -1
+  intensity 3
+  castShadows TRUE
+}
+PointLight {
+  attenuation 0 0 1
+  color 0.83 0.91 1
+  intensity 5
+  location 0 0 3
+  radius 7
+  castShadows TRUE
+}
+PointLight {
+  attenuation 0 0 1
+  color 1 0.82 0.58
+  intensity 3
+  location -2 1.4 2.3
+  radius 4
+}
+Solid {
+  translation 0 0 -0.06
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.62 0.67 0.71
+        roughness 0.86
+      }
+      geometry Box {
+        size 7 6 0.12
+      }
+    }
+  ]
+  name "room floor"
+  contactMaterial "floor"
+  boundingObject Box {
+    size 7 6 0.12
+  }
+}
+Solid {
+  translation 0 2.95 1.45
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.3 0.38 0.45
+        roughness 0.8
+      }
+      geometry Box {
+        size 7 0.1 3
+      }
+    }
+  ]
+  name "north wall"
+  boundingObject Box {
+    size 7 0.1 3
+  }
+}
+Solid {
+  translation 3.45 0 1.45
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.25 0.32 0.4
+        roughness 0.8
+      }
+      geometry Box {
+        size 0.1 6 3
+      }
+    }
+  ]
+  name "east wall"
+  boundingObject Box {
+    size 0.1 6 3
+  }
+}
+Solid {
+  translation -1.2 1.35 0.001
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.17 0.31 0.38
+        roughness 1
+      }
+      geometry Box {
+        size 2.4 1.55 0.002
+      }
+    }
+  ]
+  name "carpet test patch"
+  contactMaterial "carpet"
+  boundingObject Box {
+    size 2.4 1.55 0.002
+  }
+}
+Solid {
+  translation -2.61 -1.65 0.47
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.6 0.39 0.22
+        roughness 0.68
+      }
+      geometry Box {
+        size 1.35 0.85 0.07
+      }
+    }
+    Pose {
+      translation 0.52 0.3 -0.47
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0.2 0.23 0.25
+            roughness 0.75
+          }
+          geometry Box {
+            size 0.06 0.06 0.92
+          }
+        }
+      ]
+    }
+    Pose {
+      translation -0.52 0.3 -0.47
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0.2 0.23 0.25
+            roughness 0.75
+          }
+          geometry Box {
+            size 0.06 0.06 0.92
+          }
+        }
+      ]
+    }
+    Pose {
+      translation 0.52 -0.3 -0.47
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0.2 0.23 0.25
+            roughness 0.75
+          }
+          geometry Box {
+            size 0.06 0.06 0.92
+          }
+        }
+      ]
+    }
+    Pose {
+      translation -0.52 -0.3 -0.47
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0.2 0.23 0.25
+            roughness 0.75
+          }
+          geometry Box {
+            size 0.06 0.06 0.92
+          }
+        }
+      ]
+    }
+  ]
+  name "tabletop support"
+  contactMaterial "table"
+  boundingObject Box {
+    size 1.35 0.85 0.07
+  }
+}
+DEF START_MARKER Solid {
+  translation -1.7 -1.1 0.015
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.1 0.65 0.74
+        emissiveColor 0.02 0.12 0.15
+      }
+      geometry Cylinder {
+        height 0.03
+        radius 0.13
+      }
+    }
+  ]
+  name "start position"
+}
+DEF MARKER_A Solid {
+  translation 1.35 1.15 0.015
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.95 0.62 0.15
+        emissiveColor 0.22 0.09 0.01
+      }
+      geometry Cylinder {
+        height 0.03
+        radius 0.14
+      }
+    }
+    Pose {
+      translation 0 0 0.28
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 1 0.72 0.22
+            emissiveColor 0.32 0.12 0.01
+          }
+          geometry Box {
+            size 0.3 0.3 0.5
+          }
+        }
+      ]
+    }
+  ]
+  name "marked target A"
+  model "target-A"
+  boundingObject Group {
+    children [
+      Cylinder {
+        height 0.03
+        radius 0.14
+      }
+      Pose {
+        translation 0 0 0.28
+        children [
+          Box {
+            size 0.3 0.3 0.5
+          }
+        ]
+      }
+    ]
+  }
+  recognitionColors [
+    1 0.72 0.22
+  ]
+}
+DEF MARKER_B Solid {
+  translation 0.85 1.95 0.015
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.58 0.2 0.88
+        emissiveColor 0.12 0.02 0.22
+      }
+      geometry Cylinder {
+        height 0.03
+        radius 0.14
+      }
+    }
+    Pose {
+      translation 0 0 0.28
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0.7 0.38 1
+            emissiveColor 0.16 0.04 0.3
+          }
+          geometry Box {
+            size 0.3 0.3 0.5
+          }
+        }
+      ]
+    }
+  ]
+  name "marked target B"
+  model "target-B"
+  boundingObject Group {
+    children [
+      Cylinder {
+        height 0.03
+        radius 0.14
+      }
+      Pose {
+        translation 0 0 0.28
+        children [
+          Box {
+            size 0.3 0.3 0.5
+          }
+        ]
+      }
+    ]
+  }
+  recognitionColors [
+    0.7 0.38 1
+  ]
+}
+DEF OPERATOR Solid {
+  translation 1.45 -1.1 0
+  children [
+    Pose {
+      translation 0 0 0.88
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0.14 0.34 0.56
+            roughness 0.65
+          }
+          geometry Capsule {
+            height 0.42
+            radius 0.18
+            subdivision 24
+          }
+        }
+      ]
+    }
+    Pose {
+      translation 0 0 1.42
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0.78 0.54 0.36
+            roughness 0.7
+          }
+          geometry Sphere {
+            radius 0.15
+            subdivision 3
+          }
+        }
+      ]
+    }
+    Pose {
+      translation 0 -0.1 0.3
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0.09 0.14 0.22
+            roughness 0.9
+          }
+          geometry Capsule {
+            height 0.39
+            radius 0.075
+            subdivision 20
+          }
+        }
+      ]
+    }
+    Pose {
+      translation -0.045 -0.1 0.045
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0.055 0.07 0.09
+            roughness 0.5
+            metalness 0.2
+          }
+          geometry Box {
+            size 0.23 0.14 0.09
+          }
+        }
+      ]
+    }
+    Pose {
+      translation 0 0.1 0.3
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0.09 0.14 0.22
+            roughness 0.9
+          }
+          geometry Capsule {
+            height 0.39
+            radius 0.075
+            subdivision 20
+          }
+        }
+      ]
+    }
+    Pose {
+      translation -0.045 0.1 0.045
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0.055 0.07 0.09
+            roughness 0.5
+            metalness 0.2
+          }
+          geometry Box {
+            size 0.23 0.14 0.09
+          }
+        }
+      ]
+    }
+    Pose {
+      translation 0 0.28 0.94
+      rotation 1 0 0 -1.8
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0.14 0.34 0.56
+            roughness 0.65
+          }
+          geometry Cylinder {
+            height 0.52
+            radius 0.055
+          }
+        }
+      ]
+    }
+  ]
+  name "operator"
+  model "operator-torso"
+  boundingObject Capsule {
+    height 1.5
+    radius 0.2
+    subdivision 16
+  }
+  recognitionColors [
+    0.14 0.34 0.56
+  ]
+}
+DEF OPERATOR_SHOULDER Solid {
+  translation 1.45 -1.1 1.02
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.1 0.9 0.3
+        emissiveColor 0.05 0.25 0.05
+      }
+      geometry Sphere {
+        radius 0.035
+      }
+    }
+  ]
+  name "simulated pointing shoulder"
+  model "operator-shoulder"
+  recognitionColors [
+    0.1 0.9 0.3
+  ]
+}
+DEF OPERATOR_FINGERTIP Solid {
+  translation 1.4267543661009912 -0.5769732372722995 0.8514691542321854
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.1 0.9 0.3
+        emissiveColor 0.05 0.25 0.05
+      }
+      geometry Sphere {
+        radius 0.045
+      }
+    }
+  ]
+  name "simulated pointing fingertip"
+  model "operator-fingertip"
+  recognitionColors [
+    0.1 0.9 0.3
+  ]
+}
+Solid {
+  translation -2.5 1.75 0.34
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.32 0.42 0.47
+        roughness 0.72
+      }
+      geometry Box {
+        size 1.25 0.45 0.45
+      }
+    }
+  ]
+  name "bench"
+  boundingObject Box {
+    size 1.25 0.45 0.45
+  }
+}
+Solid {
+  translation 2.55 1.85 0.36
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.35 0.23 0.14
+        roughness 0.85
+      }
+      geometry Cylinder {
+        height 0.42
+        radius 0.23
+      }
+    }
+    Pose {
+      translation 0 0 0.48
+      children [
+        Shape {
+          appearance PBRAppearance {
+            baseColor 0.16 0.52 0.28
+            roughness 0.66
+          }
+          geometry Sphere {
+            radius 0.4
+          }
+        }
+      ]
+    }
+  ]
+  name "potted plant"
+  boundingObject Cylinder {
+    height 0.42
+    radius 0.23
+  }
+}
+TULPAR {
+  translation -1.7 -1.1 0.07
+}
+Pose {
+  translation -3 0 0.002
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.72 0.77 0.8
+        roughness 1
+      }
+      geometry Box {
+        size 0.008 5.6 0.002
+      }
+    }
+  ]
+}
+Pose {
+  translation -2.5 0 0.002
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.72 0.77 0.8
+        roughness 1
+      }
+      geometry Box {
+        size 0.008 5.6 0.002
+      }
+    }
+  ]
+}
+Pose {
+  translation -2 0 0.002
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.72 0.77 0.8
+        roughness 1
+      }
+      geometry Box {
+        size 0.008 5.6 0.002
+      }
+    }
+  ]
+}
+Pose {
+  translation -1.5 0 0.002
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.72 0.77 0.8
+        roughness 1
+      }
+      geometry Box {
+        size 0.008 5.6 0.002
+      }
+    }
+  ]
+}
+Pose {
+  translation -1 0 0.002
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.72 0.77 0.8
+        roughness 1
+      }
+      geometry Box {
+        size 0.008 5.6 0.002
+      }
+    }
+  ]
+}
+Pose {
+  translation -0.5 0 0.002
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.72 0.77 0.8
+        roughness 1
+      }
+      geometry Box {
+        size 0.008 5.6 0.002
+      }
+    }
+  ]
+}
+Pose {
+  translation 0 0 0.002
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.72 0.77 0.8
+        roughness 1
+      }
+      geometry Box {
+        size 0.008 5.6 0.002
+      }
+    }
+  ]
+}
+Pose {
+  translation 0.5 0 0.002
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.72 0.77 0.8
+        roughness 1
+      }
+      geometry Box {
+        size 0.008 5.6 0.002
+      }
+    }
+  ]
+}
+Pose {
+  translation 1 0 0.002
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.72 0.77 0.8
+        roughness 1
+      }
+      geometry Box {
+        size 0.008 5.6 0.002
+      }
+    }
+  ]
+}
+Pose {
+  translation 1.5 0 0.002
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.72 0.77 0.8
+        roughness 1
+      }
+      geometry Box {
+        size 0.008 5.6 0.002
+      }
+    }
+  ]
+}
+Pose {
+  translation 2 0 0.002
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.72 0.77 0.8
+        roughness 1
+      }
+      geometry Box {
+        size 0.008 5.6 0.002
+      }
+    }
+  ]
+}
+Pose {
+  translation 2.5 0 0.002
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.72 0.77 0.8
+        roughness 1
+      }
+      geometry Box {
+        size 0.008 5.6 0.002
+      }
+    }
+  ]
+}
+Pose {
+  translation 3 0 0.002
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.72 0.77 0.8
+        roughness 1
+      }
+      geometry Box {
+        size 0.008 5.6 0.002
+      }
+    }
+  ]
+}
+Pose {
+  translation 0 -2.5 0.002
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.72 0.77 0.8
+        roughness 1
+      }
+      geometry Box {
+        size 6.8 0.008 0.002
+      }
+    }
+  ]
+}
+Pose {
+  translation 0 -2 0.002
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.72 0.77 0.8
+        roughness 1
+      }
+      geometry Box {
+        size 6.8 0.008 0.002
+      }
+    }
+  ]
+}
+Pose {
+  translation 0 -1.5 0.002
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.72 0.77 0.8
+        roughness 1
+      }
+      geometry Box {
+        size 6.8 0.008 0.002
+      }
+    }
+  ]
+}
+Pose {
+  translation 0 -1 0.002
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.72 0.77 0.8
+        roughness 1
+      }
+      geometry Box {
+        size 6.8 0.008 0.002
+      }
+    }
+  ]
+}
+Pose {
+  translation 0 -0.5 0.002
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.72 0.77 0.8
+        roughness 1
+      }
+      geometry Box {
+        size 6.8 0.008 0.002
+      }
+    }
+  ]
+}
+Pose {
+  translation 0 0 0.002
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.72 0.77 0.8
+        roughness 1
+      }
+      geometry Box {
+        size 6.8 0.008 0.002
+      }
+    }
+  ]
+}
+Pose {
+  translation 0 0.5 0.002
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.72 0.77 0.8
+        roughness 1
+      }
+      geometry Box {
+        size 6.8 0.008 0.002
+      }
+    }
+  ]
+}
+Pose {
+  translation 0 1 0.002
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.72 0.77 0.8
+        roughness 1
+      }
+      geometry Box {
+        size 6.8 0.008 0.002
+      }
+    }
+  ]
+}
+Pose {
+  translation 0 1.5 0.002
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.72 0.77 0.8
+        roughness 1
+      }
+      geometry Box {
+        size 6.8 0.008 0.002
+      }
+    }
+  ]
+}
+Pose {
+  translation 0 2 0.002
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.72 0.77 0.8
+        roughness 1
+      }
+      geometry Box {
+        size 6.8 0.008 0.002
+      }
+    }
+  ]
+}
+Pose {
+  translation 0 2.5 0.002
+  children [
+    Shape {
+      appearance PBRAppearance {
+        baseColor 0.72 0.77 0.8
+        roughness 1
+      }
+      geometry Box {
+        size 6.8 0.008 0.002
+      }
+    }
+  ]
+}

@@ -1,0 +1,35 @@
+[project]
+name = "tulpar-simulation"
+version = "0.1.0"
+description = "Webots demonstration and control logic for the TULPAR research prototype"
+requires-python = ">=3.11"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project.optional-dependencies]
+free-speech = ["faster-whisper==1.2.1"]
+vision = [
+    "numpy>=1.26",
+    "opencv-python>=4.10,<5; sys_platform == 'win32'",
+    "opencv-python-headless>=4.10,<5; sys_platform != 'win32'",
+]
+voice = ["vosk>=0.3.45", "sounddevice>=0.5.0", "webrtcvad-wheels>=2.0.14.post1"]
+
+evaluation = ["pywin32>=306; sys_platform == 'win32'"]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["core*", "controllers*"]
+namespaces = true
+
+[tool.setuptools.package-data]
+core = ["read_slide.ps1", "instruments.html"]
+
+[tool.unittest]
+start-directory = "tests"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+norecursedirs = [".git", ".tmp", "research/audio_eval/_deps"]

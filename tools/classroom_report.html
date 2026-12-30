@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TULPAR · Aktobe classroom checks</title>
+<style>
+:root{--ink:#122e42;--sub:#516778;--line:#d6dfe2;--ok:#076951;--warn:#a03d1c;--voice:#187466;--plan:#476b94;--speaker:#d5a448}
+*{box-sizing:border-box}
+body{margin:0;background:#f4f6f6;color:var(--ink);font:15px/1.5 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+main,header>div{max-width:1190px;margin:auto;padding:30px clamp(15px,4vw,50px)}
+header{background:#102c40;color:white;border-top:5px solid #50c4ad}
+header>div{display:flex;align-items:center;justify-content:space-between;gap:18px;flex-wrap:wrap}
+header small,dt{font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:1px}
+header small{color:#83e2ce}header p{color:#c4d6e2}
+h1,h2,p,dd{margin:0}h1{font-size:clamp(27px,4vw,41px);letter-spacing:-1px;font-weight:550}
+h2{font-size:23px;letter-spacing:-.45px;font-weight:600;margin-bottom:3px}
+code{font:13px Consolas,monospace;overflow-wrap:anywhere}header code{padding:8px 11px;border:1px solid #537487;border-radius:5px}
+p,small,dt{color:var(--sub)}p{max-width:94ch}p+p{margin-top:7px}
+section{margin-bottom:32px}dl,.box{border:1px solid var(--line);border-radius:8px;background:white}
+dl{display:grid;grid-template-columns:repeat(4,1fr);margin:0 0 30px}dl div{padding:17px 20px}
+dl div+div{border-left:1px solid var(--line)}dt{font-size:11px}dd{font-weight:600;font-size:29px}
+.box{overflow:auto;margin:13px 0 8px}table{width:100%;border-collapse:collapse;font-size:14px;white-space:nowrap}
+th,td{padding:11px 14px;border-bottom:1px solid #e2e9eb;text-align:right}
+th{font-size:12px;color:var(--sub);background:#fafbfb;font-weight:600}
+th:first-child,td:first-child,.left{text-align:left}tr:last-child td{border-bottom:0}
+tr:hover td{background:#f7fbfa}.ok{color:var(--ok)}.warn{color:var(--warn)}
+.bar{display:flex;align-items:center;min-width:160px;height:9px;background:#edf1f2;border-radius:2px;overflow:hidden}
+.bar i{height:100%}.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--sub);margin-top:12px}
+.legend i{display:inline-block;width:10px;height:10px;margin-right:6px}
+button{background:white;color:var(--ink);border:1px solid #a3b6bf;border-radius:5px;padding:8px 13px;cursor:pointer;font:inherit}
+button[aria-pressed=true]{background:var(--ink);color:white}button:focus-visible{outline:3px solid #d5a448}
+.actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:12px 0}
+@media(max-width:760px){dl{grid-template-columns:repeat(2,1fr)}dl div{padding:13px}dl div:nth-child(3){border-left:none}
+dl div:nth-child(n+3){border-top:1px solid var(--line)}dd{font-size:24px}th,td{padding:10px}}
+@media print{body{background:white;font-size:11px}header,header small,header p{background:white;color:var(--ink)}
+header>div,main{padding:10px}.actions{display:none}section,dl,tr{break-inside:avoid}table{font-size:11px}
+.box{overflow:visible}.bar{min-width:60px}table{white-space:normal}th,td{padding:6px}*{print-color-adjust:exact}}
+/*TABLES*/
+</style>
+<header><div><div><small>TULPAR · Webots</small>
+<h1>Aktobe classroom checks</h1>
+<p>Synthetic voice, typed requests and simulated faults. Separate from the D1 laboratory trials.</p></div>
+<code id="revision"></code></div></header>
+<main>
+<dl id="totals"></dl>
+<section id="voice"><h2>From speech to playback</h2>
+<p>One paced turn per condition. Each bar divides the wall time until Webots reports playback. Recognition includes the wait for the end of speech. An early Stop can start its clock at recognition. <span id="preload"></span></p>
+<div class="legend"><span><i style="background:var(--voice)"></i>Recognition</span><span><i style="background:var(--plan)"></i>Decision to dispatch</span><span><i style="background:var(--speaker)"></i>Speaker startup</span></div>
+<div class="box"><table><thead><tr><th>Request</th><th>Clock starts at</th><th>Recognition</th><th>Decision</th><th>Speaker</th><th>Wall time</th><th>Total</th></tr></thead><tbody id="turns"></tbody></table></div>
+<p id="hush"></p></section>
+<section id="motion"><h2>Changing course</h2>
+<p>The old trip must stop and the tracks must remain still until a new destination is confirmed. The last column uses the simulation clock and three consecutive wheel samples at or below 0.05 rad/s.</p>
+<div class="box"><table><thead><tr><th>Change</th><th>Speed at brake</th><th>Recognition to brake</th><th>Voice end to brake</th><th>Voice end to still</th><th>Brake to still · sim</th></tr></thead><tbody id="brakes"></tbody></table></div></section>
+<section id="travel"><h2>Return to departure</h2>
+<p>Position error is the horizontal distance from the actual departure point. The bars show the share of each check’s allowed error. Only object inspections also check heading, with a limit of 0.1 rad.</p>
+<div class="box"><table><thead><tr><th>Check</th><th>Visit</th><th>Position error</th><th>Limit</th><th>Share of limit</th><th>Heading error</th></tr></thead><tbody id="trips"></tbody></table></div></section>
+<section id="panel"><h2>Instrument panel overhead</h2>
+<p>Three paired greetings per condition. Values are medians. CPU covers the process and telemetry client. Onset measurements come from the display, joint sensors and speaker flag.</p>
+<div class="box"><table><thead><tr><th>Panel</th><th>Wall time</th><th>CPU</th><th>Face</th><th>Arm</th><th>Gaze</th><th>Speech</th><th>Valid spreads</th><th>Spread</th></tr></thead><tbody id="pairs"></tbody></table></div>
+<p id="pairnote"></p></section>
+<section><h2>Run record</h2>
+<p id="scope"></p>
+<div class="actions"><button id="filter" aria-pressed="false">Only failures or clarifications</button><small id="count" aria-live="polite"></small></div>
+<div class="box"><table><thead><tr><th>Check</th><th class="left">What it covers</th><th>Webots</th><th>Result</th><th>Clarification</th></tr></thead><tbody id="checks"></tbody></table></div>
+<p>A request to repeat is recorded separately from task success. Only passing checks contribute measurements above. A dash marks an unavailable value. No live microphone or participant data was used.</p></section>
+</main>
+<script>
+"use strict";
+const data=/*DATA*/;
+const timing=data.suites.find(t=>t.suite==="latency");
+document.getElementById("preload").textContent=timing?.launcher_preload
+ ? (timing.preload_ok ? "The local model loaded alongside Webots. The first question did not wait for the load to finish." : "Launcher preload was requested but has no verified completion.")
+ : timing?.dialogue_preload ? "The controller requested a local model preload at startup."
+ : "This run has no recorded request to preload the dialogue model.";
+const $=id=>document.getElementById(id);
+const num=(x,d=1,u="")=>Number.isFinite(x)?x.toFixed(d)+u:"—";
+const ms=x=>Number.isFinite(x)?num(1000*x,1," ms"):"—";
+const median=a=>{const v=a.filter(Number.isFinite).sort((a,b)=>a-b),n=v.length;return n?(v[(n-1)>>1]+v[n>>1])/2:null};
+const text=(tag,label,style="")=>{const el=document.createElement(tag);el.textContent=label;el.className=style;return el};
+function row(id,...values){
+  const tr=$(id).insertRow(),headers=tr.closest("table").tHead.rows[0].cells;
+  for(const v of values){
+    const td=tr.insertCell();
+    td.dataset.label=headers[td.cellIndex].textContent;
+    if(v instanceof Node)td.append(v);else td.textContent=v;
+  }
+}
+function bar(values,max){
+  const b=text("div","","bar");b.setAttribute("aria-hidden","true");
+  values.forEach((v,i)=>{const part=document.createElement("i");part.style.background=["var(--voice)","var(--plan)","var(--speaker)"][i];
+    part.style.width=(max?100*v/max:0)+"%";b.append(part)});return b
+}
+const names={gravity:"Gravity question",count:"Chair count",count_overlap:"Chair count during speech",stop_overlap:"Stop during speech",outward_change:"Outbound change",return_change:"Return change"};
+const scope={latency:"Paced speech and changes of destination",relative:"Relative landmarks and a revised sequence",tour:"Ordering, a blocked route, edits and loss of map data",
+spatial:"Seat selection, movement and a gesture",conversation:"Follow-up questions and interruption",trip_voice:"Spoken task replacement and slide reading",
+trip:"Change route, return and explain",trip_reverse:"Change route, explain and return",lesson:"Explain a lesson before returning",lesson_reverse:"Return before giving an example",
+free:"A place described by its use",panel:"Paired tests with instruments on and off",seat:"Moved chair, replanning, pause and Stop",slide:"Read the classroom heading",
+alternate:"Read a different heading in an isolated copy",roundtrip:"Bookshelf inspection and return",memory:"Recall two separate inspections",board:"Inspect the board and return",desk:"Inspect the teacher’s desk and return"};
+$("revision").textContent="Build "+(data.revision||"unknown").slice(0,10)+(data.clean?" · clean inputs":" · unverified inputs");
+const passed=data.suites.filter(s=>s.status==="passed").length, changes=data.latency.filter(t=>t.case.endsWith("_change"));
+const pos=data.returns.map(t=>100*t.error_m);
+for(const [title,value] of [["Checks passed",passed+" / "+data.suites.length],["Paced turns",data.latency.length],["Measured returns",pos.length],["Median return error",num(median(pos),2," cm")]]){
+ const block=document.createElement("div");block.append(text("dt",title),text("dd",value));$("totals").append(block)
+}
+$("voice").hidden=!data.latency.length;$("motion").hidden=!changes.length;$("travel").hidden=!pos.length;$("panel").hidden=!data.panel.length;
+const max=Math.max(0,...data.latency.map(t=>t.voice_to_playback_s));
+for(const t of data.latency){
+ const v=[t.anchor==="recognition"?null:t.recognition_s,t.turn_to_dispatch_s,t.speaker_s];
+ row("turns",names[t.case],t.anchor==="recognition"?"Recognition":"Last voice frame",...v.map(ms),bar(v,max),num(t.voice_to_playback_s,3," s"))
+}
+const cue=data.latency.find(t=>t.case==="count_overlap");
+if(cue)$("hush").textContent="The cut-off request came "+num(cue.input_to_hush_s,3," s")+" after the overlapping input began"+(Number.isFinite(cue.cue_to_hush_s)?" and "+ms(cue.cue_to_hush_s)+" after the address cue":"")+". This measures a software request, not acoustic silence.";
+for(const t of changes)row("brakes",names[t.case],num(t.speed_at_brake_rad_s,2," rad/s"),ms(t.recognition_to_brake_s),ms(t.voice_to_brake_s),ms(t.voice_to_still_s),ms(t.brake_to_still_sim_s));
+for(const t of data.returns)row("trips",t.suite,t.visit,num(100*t.error_m,2," cm"),num(100*t.limit_m,0," cm"),bar([t.error_m],t.limit_m),num(t.error_rad*180/Math.PI,2,"°"));
+for(const enabled of [false,true]){
+ const a=data.panel.filter(x=>x.panel===enabled),med=k=>median(a.map(t=>t[k]));
+ row("pairs",enabled?"Open":"Closed",num(med("wall_s"),3," s"),num(med("cpu_ms"),2," ms"),...["face","arm","gaze","speech"].map(k=>ms(med(k))),a.filter(t=>t.spread_s!=null).length+" / "+a.length,ms(med("spread_s")))
+}
+const complete=data.panel.filter(x=>x.spread_s!=null);
+$("pairnote").textContent=complete.filter(t=>t.spread_s<=.25).length+" of "+complete.length+" observed spreads met 250 ms. Incomplete observations: "+(data.panel.length-complete.length)+".";
+$("scope").textContent=data.verified?"All planned checks passed with matching configurations.":"This campaign includes failed or incomplete checks.";
+function showChecks(){
+ const selected=$("filter").getAttribute("aria-pressed")==="true",a=data.suites.filter(t=>!selected||t.status!=="passed"||t.clarification);
+ $("checks").replaceChildren();
+ for(const t of a){row("checks",t.suite,scope[t.suite],t.mode||"—",text("span",t.status,t.status==="passed"?"ok":"warn"),t.clarification?"Yes":"—");$("checks").lastElementChild.cells[1].className="left"}
+ $("count").textContent=a.length+" of "+data.suites.length+" checks";
+}
+$("filter").onclick=()=>{$("filter").setAttribute("aria-pressed",String($("filter").getAttribute("aria-pressed")!=="true"));showChecks()};
+showChecks();
+</script>
+</html>

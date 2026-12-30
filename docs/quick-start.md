@@ -1,0 +1,72 @@
+# Running the Aktobe classroom
+
+Use Webots R2025a on Windows with Python 3.11 or later. Configure Webots
+to use the interpreter in which you install the project dependencies.
+See [voice setup](voice-setup.md) for the local English Vosk model and
+[optional speech setup](aktobe.md#optional-local-speech-setup) for Whisper.
+
+From the repository root, run `python -m pip install -e ".[voice,vision]"`.
+Start Ollama with `qwen3:4b` installed for conversation. The optional
+`qwen2.5vl:3b` model describes objects. Reading signs requires English OCR
+on Windows. The launcher does not download model weights.
+
+Open `START-AKTOBE.cmd`, select real-time playback (1×) and click inside
+the 3D view. Speak in English, or press **K**, type an instruction and
+press **Enter**. The first open question may take longer while the dialogue
+model loads. Stop remains available during loading.
+
+| Key | Action |
+| --- | --- |
+| K | Type an instruction |
+| C | Cycle camera views |
+| V | Toggle speech feedback |
+| J | Open or close the local panel with the map, camera and joint readings |
+| T | Switch between floor and tabletop mode. Travel is disabled on the table. |
+| S | Stop and cancel the task |
+| E | Toggle the emergency lock. Unlocking does not resume the previous route. |
+
+## Trying a task
+
+Ask “Between the bookshelf and the board, which is closer?” Follow with
+“Go to the closer one and nod.” Ask “Why did you choose that?” before
+confirming. Say “Yes” to proceed or “No” to cancel.
+
+For a longer trip, try “Visit the board and nod, then the screen and wave,
+then come back.” Confirm the route. While travelling, say “Add the door
+before the screen.” The robot stops and proposes the revised order.
+It keeps each gesture with its original destination. Say “in any order”
+to let it choose the route. A trip can contain up to four stops and eight
+actions, plus a return.
+
+To interrupt a reply, try “Hey robot, how many chairs are in this room?”
+During travel, say “Actually, go to the bookshelf instead.” “Hold on”
+pauses the trip. “Resume” recalculates the remaining path from the current
+position. “Stop” cancels it.
+
+## Looking at the room
+
+Ask “What are we studying today?” Confirm the trip to the screen, then ask
+“Can you explain that?” To check memory, say “Go to the bookshelf and look
+at it, then come back and tell me what you saw.” Ask “What did you see at
+the bookshelf?” to recall the last observation. Request another visit for
+a fresh reading. Small or tilted lettering can be difficult to read.
+
+Move a chair in Webots and ask “What changed in the room?” The robot
+gets positions from the simulator. It cannot establish whether a chair
+is occupied from these coordinates.
+
+## If the robot waits
+
+- **Awaiting confirmation** means the robot needs a yes or no. Let it finish
+  speaking first. The normal window is 20 simulation seconds, longer on
+  extended routes.
+- **Waiting for clearance** means the robot is checking a blocked path.
+  You can change the destination while it waits.
+- **Map unavailable** means an object position could not be verified.
+  Give a new instruction once the map is available again.
+- **Locked** means the emergency stop or placement mode prevents travel.
+
+If speech is unclear, repeat the full instruction, for example “Nod your
+head” or “Please wave your left hand.” If typing works but voice does not,
+check the default Windows microphone and the [speech configuration](voice-setup.md).
+For recorded test results, see the [offline review](integrated-review.md).
