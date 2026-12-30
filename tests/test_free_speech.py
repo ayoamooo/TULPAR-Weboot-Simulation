@@ -241,15 +241,15 @@ class MeaningTests(unittest.TestCase):
     def test_no_invented_desks_or_missing_objects(self, model):
         model.return_value = proposal("go_3R")
         self.assertFalse(infer_plan("Go to the piano", (), "").steps)
-        model.side_effect = [proposal("go_screen"), '{"place":"unknown"}']
+        model.side_effect = [proposal("go_screen"), '{"purpose":"travel","place":"unknown"}']
         self.assertFalse(infer_plan("Approach the vending machine", (), "").steps)
-        model.side_effect = [proposal("go_shelf"), '{"place":"shelf"}']
+        model.side_effect = [proposal("go_shelf"), '{"purpose":"travel","place":"shelf"}']
         self.assertTrue(infer_plan("Roll up to where the reading material is kept", (), "").confirm)
 
     @patch("core.classroom_plan.request_structured")
     def test_conflicting_asr_rechecks_primary_without_secondary(self, model):
-        model.side_effect = [proposal("go_home"), '{"place":"board"}',
-                             proposal("face_board"), '{"place":"board"}']
+        model.side_effect = [proposal("go_home"), '{"purpose":"orient","place":"board"}',
+                             proposal("face_board"), '{"purpose":"orient","place":"board"}']
         text = "Turn towards the writing surface"
         plan = infer_plan(text, (), "", alternative="turn towards the riding surface")
         self.assertEqual(plan.steps, ("face_board",))

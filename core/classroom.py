@@ -918,8 +918,13 @@ class Classroom:
         c.log("classroom_model", "answered", image=job.frame is not None)
 
     def accept(self, plan, text, *, inspection=None, resuming=False, prompt="", tour=None):
+        from core.classroom_plan import effect_conflict
         c = self.c
         if c.emergency_stop:
+            return
+        if conflict := effect_conflict(clean(text), plan.steps):
+            self.proposed = ()
+            c.say(conflict)
             return
         fresh_lesson = (
             plan.steps[:2] == ("go_screen", "inspect_slide") and plan.steps[2:] in TRIP_TAILS

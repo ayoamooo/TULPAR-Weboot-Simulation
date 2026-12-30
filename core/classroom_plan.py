@@ -301,8 +301,7 @@ def single(part, previous):
         key = destination(match[1], previous)
         return "face_" + key if key else None
     match = re.fullmatch(
-        r"(?:go|drive|move|walk|navigate|head|come|return|roll|take me|get|"
-        r"approach|bring me|guide me|lead me|travel|visit|go back)"
+        rf"(?:go back|{TRAVEL.pattern})"
         r"(?: over| closer| up| back)?(?: to| towards?| next to| near)? (.+)",
         part,
     )
@@ -460,6 +459,36 @@ def clarification(text, previous=None):
     return None
 
 
+FIXED_POSITION = re.compile(r"\b(?:stay|remain|wait) (?:right )?(?:here|there|where you are)\b|"
+                            r"\b(?:in place|on the spot)\b")
+FIXED_BASE = re.compile(r"\b(?:stay|remain|keep(?:ing)? (?:your |the )?(?:base|wheels|body|chassis)) "
+                        r"(?:still|stationary|fixed|in place|where you are)\b")
+
+
+def effect_conflict(phrase, steps):
+    """Keep an inferred subtask from replacing the speaker's actual goal."""
+    if not steps or all(s in QUERIES or s == "discuss_topic" for s in steps):
+        return ""
+    # These are capability boundaries, independent of the model's vocabulary.
+    if re.search(r"\b(?:fetch|deliver|pick up|carry|hand over|grab|push|pull|bring)\b"
+                 r"(?! (?:up|over|back|in|out)\b| (?:me|us) (?:to|closer|back|over|there|here)\b)|"
+                 r"\b(?:take|move|lift|open|shut|close|unlock|switch on|turn off) "
+                 r"(?:(?:the|a|that|this|my|our|your|closest|nearest|blue|red) )*"
+                 r"(?:seat|chair|table|desk|book|door|window|blinds|light|projector)\b", phrase):
+        return "I can move around the room, but I can't pick up or transport objects."
+    if re.search(r"\b(?:we|they|i|you) (?:was|were) (?:discussing|talking|thinking|asking)\b|"
+                 r"\b(?:he|she|they|someone|my \w+|the \w+) (?:wanted|wants|would like|asked|suggested)\b|"
+                 r"\b(?:pretend|mimic|pantomime|yesterday|last week)\b", phrase):
+        return "Are you asking me to do something now?"
+    if (any(s.startswith(("go_", "face_")) or s in ("return_origin", "inspect_slide") for s in steps)
+            and FIXED_BASE.search(phrase)):
+        return "I'll keep the base still. Would you like a head movement instead?"
+    if FIXED_POSITION.search(phrase) and any(
+            s.startswith("go_") or s in ("return_origin", "inspect_slide") for s in steps):
+        return "I'll stay here. Which way would you like me to face?"
+    return ""
+
+
 def validated_proposal(text, raw, *, lesson=False, can_return=False):
     try:
         data = json.loads(raw)
@@ -489,8 +518,11 @@ def validated_proposal(text, raw, *, lesson=False, can_return=False):
     if not steps:
         return Plan((), " ".join(reply.split())[:420] or "Could you rephrase that?", mood)
     phrase = clean(text)
+    if conflict := effect_conflict(phrase, steps):
+        return Plan(response=conflict)
     # "I'd appreciate it if you ..." is a request, not a conditional scenario.
-    guarded = re.sub(r"^(?:i(?:'d| would) appreciate it if you |i wonder if you (?:could|would) )", "", phrase)
+    guarded = re.sub(r"^(?:i(?:'d| would) appreciate it if you |"
+                     r"(?:i wonder|it (?:would|'d) (?:really )?help) if you (?:could|would) )", "", phrase)
     if steps == ["discuss_topic"]:
         return Plan(("discuss_topic",))
     if "discuss_topic" in steps or "return_origin" in steps:
@@ -526,7 +558,9 @@ def validated_proposal(text, raw, *, lesson=False, can_return=False):
     # Authorise by capability and an explicit second turn. No list of verbs
     # that the user must pronounce in order to express an intention.
     moving = any(s.startswith(("go_", "face_")) for s in steps)
-    if re.match(r"^(?:is|are|was|were|why|where|when|who|what|does|did|do i|can i)\b", phrase):
+    if (re.match(r"^(?:is|are|was|were|why|where|when|who|what|does|did|do i|can i)\b", phrase)
+            and not re.match(r"^is (?:there (?:any |a )?chance|it possible) (?:that |for )?you "
+                             r"(?:to|could|would|can|might)\b", phrase)):
         return Plan(response="Did you mean to ask a question or request an action?")
     if moving and re.search(r"\b(?:seat|chair)\b", phrase) and not any(
         s.endswith(("_chair", "_focus", "_moved_item")) for s in steps
@@ -744,54 +778,91 @@ def past_observation(phrase):
     )
 
 
-def supported_targets(phrase, steps):
-    """Check proposed places independently of the motor planner and its history."""
+def reviewed_landmark(phrase):
+    """Read the speaker's goal without exposing the first proposal or history."""
+    fields = {
+        "purpose": {"type": "string", "enum": ["talk", "unsupported", "travel", "orient", "locate", "gesture"]},
+        "place": {"type": "string", "enum": [*ALIASES, "unknown"]},
+    }
+    schema = {"type": "object", "properties": fields, "required": list(fields), "additionalProperties": False}
+    prompt = (
+        "Decide what the speaker intends the simulated robot to do RIGHT NOW. Separate what a place "
+        "is used for from what the robot should do.\n"
+        'First decide purpose. "travel" means relocate the robot itself, even if expressed as an indirect wish. '
+        '"orient" means turn attention or face in place. "locate" means answer a location question. '
+        '"gesture" means express or signal. "unsupported" means physical manipulation, moving an item, '
+        'bringing, fetching, or operating something. "talk" means conversation including old reports, '
+        "other people's wishes, conditions, hypotheticals and ambiguous or conflicting requests. "
+        "Never create a request from a discussion about travel.\n"
+        "Choose a place by function. screen shows slides. board is written on. shelf stores books. "
+        "desk is the teacher's workspace. windows let in daylight. door leads outside. centre is the middle. "
+        "back is the rear. home is the original place. For a missing, ambiguous or unlisted place choose "
+        "unknown. Do not fill in a place from prior turns."
+    )
+    raw = request_structured([{"role": "system", "content": prompt},
+                              {"role": "user", "content": phrase}], schema, limit=42, temperature=0.0)
+    try:
+        result = json.loads(raw)
+        if isinstance(result, dict) and set(result) == set(fields) and all(
+                value in fields[key]["enum"] for key, value in result.items()):
+            return result["purpose"], result["place"]
+    except (ValueError, TypeError):
+        pass
+    return "talk", "unknown"
+
+
+def target_slots(phrase):
+    """Expose only relative selectors or desk positions the user has specified."""
+    tokens = set(phrase.split())
+    rows = {str(i) for i, (ordinal, number) in enumerate(
+        zip(ORDINALS, ("one", "two", "three", "four")), 1
+    ) if {str(i), ordinal} & tokens or (number in tokens and "row" in tokens)}
+    if "last" in tokens:
+        rows.add("4")
+    sides = {side for side, words in (("R", {"window", "windows"}), ("L", {"door"}))
+             if words & tokens}
+    slots = set()
+    if len(rows) == len(sides) == 1:
+        slots.add(next(iter(rows)) + next(iter(sides)))
+    if references_focus(phrase):
+        slots.add("focus")
+    if tokens & {"chair", "chairs", "seat", "seats"}:
+        slots.add("nearest_chair")
+    if tokens & {"table", "tables", "desk", "desks"}:
+        slots.add("nearest_student_desk")
+    if re.search(r"\b(?:mov|relocat|chang|shift|displac)\w*", phrase):
+        slots.add("moved_item")
+        if "nearest_chair" in slots:
+            slots.add("moved_chair")
+    return slots
+
+
+def grounded_steps(phrase, steps):
+    """Check proposed places independently. A review can only reduce an action."""
     targets = [s.split("_", 1)[1] for s in steps if s.startswith(("go_", "face_", "locate_"))]
     if not targets:
-        return True
+        return steps
     named = set(named_places(phrase, ALIASES))
-    unresolved = []
-    for key in targets:
-        if key[0].isdigit():
-            # No model-selected desk without a row and side in the actual request.
-            tokens = set(phrase.split())
-            rows = {str(i) for i, (ordinal, number) in enumerate(
-                zip(ORDINALS, ("one", "two", "three", "four")), 1
-            ) if {str(i), ordinal, number} & tokens}
-            if "last" in tokens:
-                rows.add("4")
-            sides = {side for side, words in (("R", {"window", "windows"}), ("L", {"door"}))
-                     if words & tokens}
-            if rows != {key[0]} or sides != {key[1]}:
-                return False
-        elif key in SELECTORS:
-            if key == "focus" and not references_focus(phrase):
-                return False
-            if key == "nearest_chair" and not re.search(r"\b(?:chair|seat)s?\b", phrase):
-                return False
-            if key == "nearest_student_desk" and not re.search(r"\b(?:table|desk)s?\b", phrase):
-                return False
-            if key.startswith("moved_") and not re.search(r"\b(?:mov|relocat|chang|shift|displac)\w*", phrase):
-                return False
-        elif key not in named:
-            unresolved.append(key)
+    slots = target_slots(phrase)
+    if any(key not in ALIASES and key not in slots for key in targets):
+        return None
+    unresolved = [key for key in targets if key not in slots and key not in named]
     if not unresolved:
-        return True
+        return steps
     if len(set(unresolved)) != 1:
-        return False
-    # Resolve indirect references again with no access to the proposed ID.
-    schema = {"type": "object", "properties": {"place": {
-        "type": "string", "enum": [*ALIASES, "unknown"]}},
-        "additionalProperties": False, "required": ["place"]}
-    prompt = ("Identify the single destination by its name or function. Ignore the requested "
-              "action. Choose unknown for an absent object or multiple plausible destinations. "
-              "Never substitute a similar object. Available destinations: " + PLACE_GUIDE)
-    raw = request_structured([{"role": "system", "content": prompt},
-                              {"role": "user", "content": phrase}], schema, limit=24, temperature=0.0)
-    try:
-        return json.loads(raw) == {"place": unresolved[0]}
-    except (TypeError, ValueError):
-        return False
+        return None
+    purpose, place = reviewed_landmark(phrase)
+    if place != unresolved[0] or purpose not in ("travel", "orient", "locate"):
+        return None
+    if purpose == "locate":
+        return ("locate_" + place,) if len(steps) == 1 else None
+    if purpose == "orient" and "go_" + place in steps:
+        if re.search(r"\b(?:beside|next to|alongside|in front of|behind)\b", phrase):
+            # A relative position is not a direction. Do not silently
+            # substitute a turn for a conflicting relocation request.
+            return None
+        return ("face_" + place,) if len(steps) == 1 else None
+    return steps
 
 
 def references_focus(phrase):
@@ -801,10 +872,26 @@ def references_focus(phrase):
                 and re.search(REFERENCE.pattern + r"(?: for (?:me|us)| please| now)?(?:$| (?:and|then)\b)", phrase))
 
 
-def plan_schema(*, focus, lesson):
+def plan_schema(*, focus, lesson, phrase=""):
     """Offer only meaningful skills and skip speech generation for actions."""
     allowed = [s for s in sorted(SKILLS) if not focus or s.endswith("_focus")
                or not s.startswith(("go_", "face_", "locate_"))]
+    # Prevent a spurious numeric destination from winning constrained decoding.
+    # A named place or a function can be understood without a row/side pair.
+    if not focus:
+        viable = set(ALIASES) | (target_slots(phrase) - {"focus"})
+        allowed = [s for s in allowed if not s.startswith(("go_", "face_", "locate_"))
+                   or s.split("_", 1)[1] in viable]
+    if re.match(r"^(?:where|(?:what|which) (?:part|area|place|side|direction|location))\b", phrase):
+        allowed = [s for s in allowed if s in QUERIES]
+    if FIXED_POSITION.search(phrase) or FIXED_BASE.search(phrase):
+        allowed = [s for s in allowed if not s.startswith("go_") and s != "inspect_slide"
+                   and not (s.startswith("face_") and FIXED_BASE.search(phrase))]
+    words = set(phrase.split())
+    if words & {"negative", "disagree", "disagreement", "refuse", "refusal"}:
+        allowed = [s for s in allowed if s != "nod"]
+    if words & {"positive", "agree", "agreement", "affirmative", "approval"}:
+        allowed = [s for s in allowed if s != "shake"]
     if lesson:
         allowed.append("discuss_topic")
 
@@ -1026,7 +1113,7 @@ def infer_plan(text, history, state, *, alternative="", referent=None, lesson=Fa
     else:
         content = text
     messages.append({"role": "user", "content": content})
-    wire, allowed = plan_schema(focus=use_focus, lesson=lesson)
+    wire, allowed = plan_schema(focus=use_focus, lesson=lesson, phrase=clean(text))
     raw = request_structured(messages, wire, limit=112, temperature=0.0)
     try:
         plan = validated_proposal(text, raw, lesson=lesson, can_return=can_return)
@@ -1036,14 +1123,19 @@ def infer_plan(text, history, state, *, alternative="", referent=None, lesson=Fa
                        "\nReturn compact JSON. Keep the response under 25 words.")
         retry = request_structured([concise, messages[-1]], wire, limit=112, temperature=0.0)
         plan = validated_proposal(text, retry, lesson=lesson, can_return=can_return)
-    if use_focus and "inspect_slide" not in plan.steps and any(s not in allowed for s in plan.steps):
+    if "inspect_slide" not in plan.steps and any(s not in allowed for s in plan.steps):
         return Plan(response="Which object should I use?")
-    if plan.steps and "inspect_slide" not in plan.steps and not supported_targets(clean(text), plan.steps):
+    grounded = plan.steps
+    if plan.steps and "inspect_slide" not in plan.steps:
+        grounded = grounded_steps(clean(text), plan.steps)
+    if plan.steps and not grounded:
         if alternative:
             # A second transcript can introduce an unrelated noun. Discard it
             # and require the primary alone to pass the same independent check.
             return infer_plan(text, history, state, referent=referent, lesson=lesson, can_return=can_return)
         return Plan(response="I can't match that destination to the room. Which place did you mean?")
+    if grounded != plan.steps:
+        return Plan(grounded, confirm=grounded[0] not in QUERIES)
     # A model may drop an explicitly requested final gesture. Restore only
     # unambiguous, non-travel gestures to a single, already gated drive.
     if len(plan.steps) == 1 and plan.steps[0].startswith(("go_", "face_")):
