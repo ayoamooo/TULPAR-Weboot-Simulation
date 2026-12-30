@@ -456,6 +456,15 @@ class TulparController:
             and seconds_since_speech < self.robot_speech_guard_duration_s
         )
         speaker_is_speaking = reported_speaking and speech_estimate_active
+        if (self.aktobe and self.last_speaker_playback_state and not reported_speaking
+                and seconds_since_speech is not None and seconds_since_speech > .12):
+            # The estimate is a fallback for a stuck Webots playback flag.
+            # A real falling edge lets a short follow-up through sooner.
+            # Keep the acoustic tail and the transcript echo check intact.
+            self.robot_speech_suppression_duration_s = min(
+                self.robot_speech_suppression_duration_s, seconds_since_speech + .30
+            )
+            self.robot_speech_guard_duration_s = 0.
         if speaker_is_speaking != self.last_speaker_playback_state:
             self.log(
                 "voice_output", "playback_state",

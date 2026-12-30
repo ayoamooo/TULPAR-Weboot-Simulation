@@ -55,6 +55,28 @@ Move a chair in Webots and ask “What changed in the room?” The robot
 gets positions from the simulator. It cannot establish whether a chair
 is occupied from these coordinates.
 
+## Checking the microphone
+
+For a short local check, use a quiet room and the laptop speakers. Check
+that the selected playback device is audible. Run the following command
+from the repository root with Webots and Ollama available.
+
+```powershell
+python -B -m tools.acoustic_check --speaker-mic
+```
+
+This opens an isolated classroom and plays four synthetic phrases through
+the speakers. The local microphone is open only during the check. Only a
+matching question or Stop can reach the controller. The diagnostic stores
+match flags and timings in `.tmp/check-acoustic-*/acoustic.json`. It saves
+neither microphone samples nor transcripts. A muted output or headphones
+can leave the microphone with no test signal. This check is separate from
+the synthetic trials and does not measure human pronunciation.
+
+If the input stream drops audio, wait for a short silence and repeat the
+whole request. TULPAR discards the interrupted phrase to avoid acting on
+part of an instruction. Stop remains available during recovery.
+
 ## If the robot waits
 
 - **Awaiting confirmation** means the robot needs a yes or no. Let it finish

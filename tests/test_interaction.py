@@ -165,6 +165,19 @@ def fake_controller():
 
 
 class ControllerInteractionTests(unittest.TestCase):
+    def test_actual_playback_end_shortens_only_the_classroom_tail(self):
+        from queue import Queue
+        for classroom, expected in ((True, 1.3), (False, 6.3)):
+            c = fake_controller()
+            c.aktobe = classroom
+            c.last_robot_speech_time = 9.
+            c.last_speaker_playback_state = True
+            c.robot_speech_guard_duration_s = 6.
+            c.robot_speech_suppression_duration_s = 6.3
+            c.voice_errors, c.voice_quality, c.transcripts, c.dialogue_results = (Queue() for _ in range(4))
+            c.process_voice_io()
+            self.assertAlmostEqual(c.robot_speech_suppression_duration_s, expected)
+
     @patch.dict(os.environ, TULPAR_LAUNCH_PRELOAD="")
     def test_only_classroom_preloads_before_device_setup(self):
         class ReachedKeyboard(Exception):

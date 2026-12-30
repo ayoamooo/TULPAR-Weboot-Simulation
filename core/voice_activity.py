@@ -50,6 +50,7 @@ class VoiceActivityGate:
         self.read_only_end = False
         self._pre_roll = deque(maxlen=pre_roll_frames)
         self.active = False
+        self.last_frame_voiced = False
         self._silence_frames = 0
 
     def process(self, frame: bytes) -> VoiceActivityUpdate:
@@ -58,6 +59,7 @@ class VoiceActivityGate:
                 f"Expected a {self.frame_bytes}-byte audio frame; received {len(frame)} bytes."
             )
         is_speech = self.vad.is_speech(frame, self.sample_rate)
+        self.last_frame_voiced = is_speech
         if not self.active:
             self._pre_roll.append((frame, is_speech))
             if sum(1 for _, speech in self._pre_roll if speech) < self.activation_speech_frames:

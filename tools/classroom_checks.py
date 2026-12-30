@@ -1,7 +1,8 @@
-"""Synthetic-only Aktobe checks. Never imported by a normal Webots launch.
+"""Isolated Aktobe checks. Never imported by a normal Webots launch.
 
 Run from the repository root with Python on Windows. Every launch receives an
-isolated copy of the scene, a fresh controller and no microphone model path.
+isolated copy of the scene and a fresh controller. The standard suites never
+open the microphone. Only tools.acoustic_check can opt in to the local device.
 """
 from __future__ import annotations
 
@@ -59,7 +60,7 @@ def fixture_phrases(suite):
 
 
 def execution_mode(suite):
-    return "realtime" if suite in {"latency", "panel", "slide", "alternate"} else "fast"
+    return "realtime" if suite in {"latency", "panel", "slide", "alternate", "acoustic"} else "fast"
 
 
 def return_error(c, origin, visit, *, limit=.06, heading=None):
@@ -1114,6 +1115,12 @@ def run_checks(Controller, step, folder):
             return
         SetLogLevel(-1)
         path = Path(os.environ["QA_MODEL"])
+        if os.environ["QA_SUITE"] == "acoustic":
+            from acoustic_check import run_acoustic
+            run_acoustic(c, step, path, tick, folder)
+            print("QA PASSED", flush=True)
+            c.robot.simulationQuit(0)
+            return
         model = Model(str(path))
         turns = []
         if prompts := fixture_phrases(os.environ["QA_SUITE"]):
@@ -1272,7 +1279,7 @@ def check_manifest(root, folder, suite, mode, model):
     return {
         "suite": suite, "mode": mode, "revision": revision, "sources_modified": changed,
         "bundle_sha256": hashlib.sha256(frozen).hexdigest(),
-        "source_sha256": files, "microphone": False, "vosk": model.name,
+        "source_sha256": files, "microphone": suite == "acoustic", "vosk": model.name,
         "short_voice_available": not os.getenv("TULPAR_WHISPER_MODEL") and short_model.is_file(),
         "backend": os.getenv("TULPAR_LLM_BACKEND", "ollama"),
         "ollama_model": os.getenv("TULPAR_OLLAMA_MODEL", "qwen3:4b"),
@@ -1283,8 +1290,8 @@ def check_manifest(root, folder, suite, mode, model):
     }
 
 
-def main(suite, *, folder=None):
-    if suite not in (*SUITES, "robot"):
+def main(suite, *, folder=None, speaker_mic=False):
+    if suite not in (*SUITES, "robot") and not (suite == "acoustic" and speaker_mic):
         raise ValueError("Unknown classroom check")
     if not __debug__ or os.getenv("PYTHONOPTIMIZE", "") not in ("", "0"):
         raise SystemExit("Run classroom checks with Python assertions enabled.")
@@ -1302,6 +1309,8 @@ def main(suite, *, folder=None):
     shutil.copyfile(__file__, controller.with_name("classroom_checks.py"))
     if suite == "robot":
         shutil.copyfile(root / "tools/robot_review.py", controller.with_name("robot_review.py"))
+    if suite == "acoustic":
+        shutil.copyfile(root / "tools/acoustic_check.py", controller.with_name("acoustic_check.py"))
     original = controller.read_text(encoding="utf8")
     start = original.index('if __name__ == "__main__":')
     controller.write_text(original[:start] + 'from classroom_checks import run\n'

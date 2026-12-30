@@ -144,6 +144,12 @@ def should_suppress_during_robot_speech(
 def addressed_interruption(transcript, last_utterance, *, active_destination=None, task_active=False):
     """Allow a new address or an explicit withdrawal of the active destination."""
     body = strip_conversation_wake_word(transcript)
+    if body:
+        # A short, complete question can be a new turn even if its subject
+        # was in the previous answer. Never use this exception for motion.
+        from core.classroom_plan import room_count_query
+        if room_count_query(body):
+            return not _matches_recent_robot_utterance(body, last_utterance or "")
     if (task_active or active_destination) and not any(q in transcript for q in '"“”‘'):
         from core.classroom_plan import cancels_travel, clean, replacement_request, revised_request
         from core.classroom_tour import CANCEL, EDIT_VERB, SKIP, tour_edit
@@ -154,8 +160,13 @@ def addressed_interruption(transcript, last_utterance, *, active_destination=Non
             # The edit verb must also be present for that readout to be an echo.
             return not (EDIT_VERB.search(clean(last_utterance or ""))
                         and _matches_recent_robot_utterance(body or transcript, last_utterance or ""))
+        if replacement_request(phrase):
+            # "Go to the screen instead" can share every other word with
+            # "Should I go to the screen or the board?".
+            previous = clean(last_utterance or "")
+            return not _matches_recent_robot_utterance(body or transcript, previous,
+                                                       check_correction=True)
         if (CANCEL.fullmatch(phrase) or SKIP.fullmatch(phrase) or cancels_travel(phrase)
-                or replacement_request(phrase)
                 or phrase in {"change of plans", "scratch that"}
                 or (active_destination and revised_request(phrase, required_target=active_destination) is not None)):
             return not _matches_recent_robot_utterance(body or transcript, last_utterance or "")
@@ -170,7 +181,8 @@ def addressed_interruption(transcript, last_utterance, *, active_destination=Non
     return not _matches_recent_robot_utterance(body, last_utterance or "")
 
 
-def _matches_recent_robot_utterance(transcript: str, last_utterance: str) -> bool:
+def _matches_recent_robot_utterance(transcript: str, last_utterance: str, *,
+                                     check_correction=False) -> bool:
     heard = re.findall(r"[a-z0-9']+", transcript.casefold())
     spoken = re.findall(r"[a-z0-9']+", last_utterance.casefold())
     if len(heard) < 2 or not spoken:
@@ -179,5 +191,14 @@ def _matches_recent_robot_utterance(transcript: str, last_utterance: str) -> boo
         for start in range(len(spoken) - len(heard) + 1):
             if spoken[start:start + len(heard)] == heard:
                 return True
+    # Common nouns and prepositions alone do not make a question an echo
+    # of an answer. Quoted questions still match the exact-window test above.
+    novel = set(heard).difference(spoken)
+    if novel.intersection({"many", "count"}):
+        from core.classroom_plan import room_count_query
+        if room_count_query(transcript):
+            return False
+    if check_correction and novel.intersection({"instead", "actually", "rather", "meant"}):
+        return False
     overlap = len(set(heard) & set(spoken)) / len(set(heard))
     return overlap >= 0.6

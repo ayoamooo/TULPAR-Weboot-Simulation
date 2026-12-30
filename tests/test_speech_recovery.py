@@ -1,0 +1,66 @@
+from pathlib import Path
+from queue import Queue
+from types import SimpleNamespace
+import unittest
+from unittest.mock import MagicMock, patch
+
+from core.microphone import VoskMicrophone
+from core.speech_timing import TimedTranscript
+from core.voice_activity import VoiceActivityGate, FRAME_BYTES
+from core.voice_feedback import addressed_interruption, should_suppress_during_robot_speech
+from tools.acoustic_check import matches
+from tools.classroom_checks import SUITES, main
+
+
+class SpeechRecoveryTests(unittest.TestCase):
+    def test_a_map_answer_is_not_the_next_question(self):
+        reply = "There are sixteen chairs in this room."
+        self.assertFalse(should_suppress_during_robot_speech(
+            "how many chairs are in this room", False, 3, last_utterance=reply))
+        self.assertTrue(addressed_interruption("Tulpar, count the chairs", reply))
+        self.assertFalse(addressed_interruption("Tulpar, count the chairs", "Should I count the chairs?"))
+        self.assertFalse(addressed_interruption("Tulpar, go ahead", reply))
+
+    def test_a_correction_can_share_the_words_of_the_proposal(self):
+        change = "Go to the screen instead"
+        self.assertTrue(addressed_interruption(change, "Should I go to the screen or the board?",
+                                               task_active=True))
+        self.assertFalse(addressed_interruption(change, "Should I go to the screen instead?",
+                                                task_active=True))
+        self.assertFalse(addressed_interruption(change, "I can see the screen."))
+
+    def test_dropped_input_disarms_a_split_command_until_a_silent_boundary(self):
+        out, errors = [], []
+        listener = VoskMicrophone(Path("."), out.append, errors.append)
+        listener._audio = Queue(maxsize=1)
+        listener.recognizer = MagicMock()
+        frame = bytes(FRAME_BYTES)
+        listener._audio_callback(frame, 320, None, None)
+        listener._audio_callback(frame, 320, None, None)
+        self.assertEqual(len(errors), 1)
+        _, _, epoch = listener._audio.get_nowait()
+        self.assertNotEqual(epoch, listener._decode_epoch)
+        gate = VoiceActivityGate(SimpleNamespace(is_speech=lambda *_: False))
+        with patch("core.microphone.make_voice_gate", return_value=gate):
+            listener._recover_capture(epoch)
+        listener.recognizer.Reset.assert_called_once()
+        listener.deliver("go to the board")
+        listener.deliver("yes")
+        listener.deliver("stop")
+        self.assertEqual(out, ["stop"])
+        for _ in range(gate.release_silence_frames):
+            listener.feed_frame(frame)
+        listener.deliver("wave")
+        self.assertEqual(out, ["stop", "wave"])
+
+    def test_acoustic_diagnostic_is_opt_in_and_cannot_forward_arbitrary_turns(self):
+        self.assertNotIn("acoustic", SUITES)
+        with self.assertRaises(ValueError):
+            main("acoustic")
+        def observed(text):
+            return TimedTranscript(text, 1., 2., 3., "vosk")
+        self.assertTrue(matches("interrupt", observed("hey robot how many chairs are in this room")))
+        for phrase in ("go to the door", "yes", "how many chairs are in this room and move",
+                       "what is gravity and tell me about the weather"):
+            for case in ("count", "interrupt", "question", "stop"):
+                self.assertFalse(matches(case, observed(phrase)))

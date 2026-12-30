@@ -174,6 +174,8 @@ class VoskMicrophone:
         self.vad_aggressiveness = vad_aggressiveness
         self._stop = Event()
         self._audio = Queue(maxsize=128)
+        self._capture_epoch = self._decode_epoch = 0
+        self._recovering = False
         self._thread = None
         self._ready = Event()
         self._startup_error = None
@@ -211,15 +213,37 @@ class VoskMicrophone:
     def _audio_callback(self, indata, frames, timing, status):
         if status:
             self.on_error(f"Audio input status: {status}")
-        block = (bytes(indata), monotonic())
-        try:
-            self._audio.put_nowait(block)
-        except Full:
+        if getattr(status, "input_overflow", False) or self._audio.full():
+            # A gap could lose "don't" but retain "go". Drop the stale
+            # backlog rather than splicing together unrelated frames.
+            self._capture_epoch += 1
             try:
-                self._audio.get_nowait()
-                self._audio.put_nowait(block)
-            except (Empty, Full):
+                while True:
+                    self._audio.get_nowait()
+            except Empty:
                 pass
+            if not status:
+                self.on_error("Microphone input overrun. Waiting for a fresh utterance.")
+        try:
+            self._audio.put_nowait((bytes(indata), monotonic(), self._capture_epoch))
+        except Full:
+            self._capture_epoch += 1
+
+    def _recover_capture(self, epoch):
+        self._decode_epoch = epoch
+        self.interrupt()
+        for decoder in (self.recognizer, self.stop_decoder, self.raw_safety):
+            if decoder is not None:
+                decoder.Reset()
+        self.fragments.clear()
+        self.turn_audio = None
+        self.safety_triggered = False
+        self._recovering = True
+        self._quiet_frames = 0
+        self.voice_gate = make_voice_gate(
+            self.vad_aggressiveness, interactive=self.time_responses, second_pass=bool(self.second_pass))
+        if self.stop_frames is not None:
+            self.stop_frames.clear()
 
     def timestamps(self):
         if self.time_responses and self.last_voiced_at is not None:
@@ -227,6 +251,9 @@ class VoskMicrophone:
         return None
 
     def deliver(self, transcript):
+        if self._recovering and (not isinstance(transcript, str) or
+                parse_spoken_command(transcript).action not in {"stop", "emergency_on"}):
+            return
         self.on_transcript(timed(transcript, self.timestamps(), "vosk"))
 
     def _handle_result(self, result):
@@ -321,6 +348,8 @@ class VoskMicrophone:
             return
         if self.turn_generation != self.second_pass.generation:
             return
+        if self._recovering:
+            return
         if len(fragments) == 1 and fragments[0].get("gesture_uncertain"):
             # Never redirect a longer sentence based on a tentative fragment.
             # Drop both hypotheses and ask for a new, complete utterance.
@@ -385,6 +414,8 @@ class VoskMicrophone:
         if self.noise:
             frame = self.noise.process(frame)
         update = self.voice_gate.process(frame)
+        if self._recovering:
+            self._quiet_frames = 0 if self.voice_gate.last_frame_voiced else self._quiet_frames + 1
         if update.started:
             self.address_sent = False
             self.endpoint_at = None
@@ -440,7 +471,7 @@ class VoskMicrophone:
                 self.voice_gate.read_only_end = bool(
                     query.endswith((" room", " classroom", " are there")) and self.read_only_query(query)
                 )
-            if partial and self.on_address and not self.address_sent:
+            if partial and self.on_address and not self.address_sent and not self._recovering:
                 # A mixed speaker/mic stream can hide the initial "hey".
                 # A partial address can only mute playback. Full recognition
                 # and the normal echo checks still decide what is actionable.
@@ -468,6 +499,8 @@ class VoskMicrophone:
             self.recognizer.Reset()
             if self.second_pass:
                 self._finish_turn(read_only_end=update.early)
+        if self._recovering and not self.voice_gate.active and self._quiet_frames >= self.voice_gate.release_silence_frames:
+            self._recovering = False
 
     def _listen(self):
         try:
@@ -486,9 +519,13 @@ class VoskMicrophone:
                 self._ready.set()
                 while not self._stop.is_set():
                     try:
-                        block, captured_at = self._audio.get(timeout=0.2)
+                        block, captured_at, epoch = self._audio.get(timeout=0.2)
                     except Empty:
                         continue
+                    if epoch != self._capture_epoch:
+                        continue
+                    if epoch != self._decode_epoch:
+                        self._recover_capture(epoch)
                     for offset in range(0, len(block) - FRAME_BYTES + 1, FRAME_BYTES):
                         queued_audio_s = (len(block) - offset - FRAME_BYTES) / (2 * SAMPLE_RATE)
                         self.feed_frame(block[offset:offset + FRAME_BYTES], captured_at - queued_audio_s)
