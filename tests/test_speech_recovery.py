@@ -13,6 +13,43 @@ from tools.classroom_checks import SUITES, main
 
 
 class SpeechRecoveryTests(unittest.TestCase):
+    def test_brief_addressed_followups_interrupt_without_authorising_actions(self):
+        from core.free_speech import reconcile
+        reply = "Light scatters as it passes through the atmosphere."
+        for text in ("Tulpar why", "Hey robot repeat that", "Tulpar explain that again",
+                     "Tulpar what is refraction", "Tulpar how so"):
+            self.assertTrue(addressed_interruption(text, reply), text)
+        for text in ("why", "Tulpar yes", "Tulpar resume", "Tulpar left",
+                     "Tulpar go ahead", "Tulpar go there", "Tulpar clear emergency stop"):
+            self.assertFalse(addressed_interruption(text, reply), text)
+        self.assertFalse(addressed_interruption("Tulpar repeat that", "Please repeat that."))
+        self.assertIsNotNone(reconcile("Tulpar why", "tulpar why"))
+        self.assertIsNone(reconcile("Tulpar why", ""))
+
+    def test_repeating_a_response_does_not_reissue_a_route(self):
+        from core.classroom import Classroom
+        c = MagicMock(last_utterance="Should I visit the board?")
+        room = Classroom.__new__(Classroom)
+        room.c, room.proposed = c, ("go_board",)
+        room.handle("could you repeat that?")
+        c.say.assert_called_once_with(c.last_utterance)
+        c.command.assert_not_called()
+        self.assertEqual(room.proposed, ("go_board",))
+
+    def test_mentioning_a_robot_does_not_mute_the_speaker(self):
+        from core.voice_activity import VoiceActivityUpdate
+        import json
+        for text in ("that robot is moving", "why is the robot here", "a robot passed by"):
+            cues = []
+            mic = VoskMicrophone(".", self.fail, self.fail, on_address=cues.append)
+            mic.voice_gate = MagicMock()
+            mic.voice_gate.process.return_value = VoiceActivityUpdate((b"x",), started=True, voiced=True)
+            mic.recognizer = MagicMock()
+            mic.recognizer.AcceptWaveform.return_value = False
+            mic.recognizer.PartialResult.return_value = json.dumps({"partial":text})
+            mic.feed_frame(b"x")
+            self.assertFalse(cues)
+
     def test_a_map_answer_is_not_the_next_question(self):
         reply = "There are sixteen chairs in this room."
         self.assertFalse(should_suppress_during_robot_speech(

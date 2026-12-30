@@ -51,6 +51,22 @@ def strip_conversation_wake_word(text: str) -> str | None:
     return stripped[match.end():].strip() if match else None
 
 
+def speech_followup(text):
+    """Short questions may interrupt. They never authorise a stored action."""
+    body = strip_conversation_wake_word(text)
+    phrase = normalise(re.sub(r"[^a-zA-Z0-9' ]", " ", text if body is None else body))
+    phrase = re.sub(r"^(?:(?:can|could|would) you )?(?:please )?", "", phrase)
+    phrase = phrase.removesuffix(" please")
+    if re.fullmatch(r"(?:repeat(?: (?:that|it|your answer|your last answer))?|"
+                    r"say (?:it|that) again|what did you (?:just )?say)", phrase):
+        return "repeat"
+    if re.fullmatch(r"(?:why|how|when|what|where|who)(?: (?:so|then|exactly|else))?|"
+                    r"(?:explain|clarify|rephrase|simplify)(?: (?:it|that|more|again)){0,2}|"
+                    r"(?:one more|another) (?:example|analogy)|tell me more", phrase):
+        return "discuss"
+    return None
+
+
 def parse_spoken_command(text: str) -> CommandDecision:
     """Return an allowed action, or conversation when no declared command matches."""
     phrase = re.sub(r"[^a-z0-9\s'-]", " ", normalise(text))

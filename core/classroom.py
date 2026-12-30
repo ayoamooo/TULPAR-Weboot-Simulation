@@ -1068,8 +1068,13 @@ class Classroom:
         return True
 
     def handle(self, text, *, alternative="", semantic=False):
+        from core.command_policy import speech_followup
         c = self.c
         phrase, now = clean(text), c.robot.getTime()
+        if speech_followup(text) == "repeat":
+            # Speaking again must never replay the preceding instruction.
+            c.say(getattr(c, "last_utterance", None) or "I haven't said anything yet.")
+            return
         if not phrase:
             c.say("Yes?")
             return

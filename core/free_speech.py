@@ -9,7 +9,7 @@ from threading import Lock, Thread
 
 from core.speech_timing import timed
 from core.command_policy import (
-    RESUMPTIONS, is_affirmative, parse_spoken_command, strip_conversation_wake_word,
+    RESUMPTIONS, is_affirmative, parse_spoken_command, speech_followup, strip_conversation_wake_word,
 )
 
 
@@ -134,6 +134,7 @@ def reconcile(text, alternative, *, strong=False):
         return None
     if len(tokens) < 3 and not (
         action in {"greet", "nod", "shake", "emotion"} or action.startswith(("wave_", "look_"))
+        or (alternative and speech_followup(primary))
     ):
         return None
     negatives = {"not", "never", "don't", "dont", "without", "stop", "cancel", "avoid"}

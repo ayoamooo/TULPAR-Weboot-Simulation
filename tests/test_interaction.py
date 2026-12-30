@@ -459,6 +459,20 @@ class ControllerInteractionTests(unittest.TestCase):
                      '"Actually go to the door"', "Actually don't go to the door"):
             self.assertFalse(addressed_interruption(text, outgoing, task_active=True))
 
+    def test_short_followups_reach_classroom_even_during_a_reply(self):
+        for phrase in ("why", "repeat that", "explain that again"):
+            c = fake_controller()
+            c.aktobe = True
+            c.last_robot_speech_time = 9.9
+            c.last_utterance = "The sky looks blue because light scatters in the atmosphere."
+            c.robot_speech_suppression_duration_s = 4
+            c.speaker.isSpeaking.return_value = True
+            c.room = MagicMock(current=None, queue=[], proposed=(), waiting_image=False, saved=None)
+            c.room.drive.key = None
+            c.dispatch_spoken_text("Tulpar, " + phrase)
+            c.speaker.stop.assert_called_once()
+            c.room.handle.assert_called_once_with(phrase, alternative="", semantic=False)
+
     def test_named_edit_can_interrupt_a_pause_announcement(self):
         c = fake_controller()
         c.aktobe = True

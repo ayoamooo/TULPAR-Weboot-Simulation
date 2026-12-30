@@ -8,7 +8,7 @@ from time import monotonic
 import json
 import math
 
-from core.command_policy import RESUMPTIONS, is_affirmative, parse_spoken_command
+from core.command_policy import RESUMPTIONS, is_affirmative, parse_spoken_command, strip_conversation_wake_word
 from core.speech_timing import AddressCue, timed
 from core.voice_activity import FRAME_BYTES, SAMPLE_RATE, VoiceActivityGate
 
@@ -472,15 +472,15 @@ class VoskMicrophone:
                     query.endswith((" room", " classroom", " are there")) and self.read_only_query(query)
                 )
             if partial and self.on_address and not self.address_sent and not self._recovering:
-                # A mixed speaker/mic stream can hide the initial "hey".
-                # A partial address can only mute playback. Full recognition
-                # and the normal echo checks still decide what is actionable.
+                # A mention in the middle of a sentence is not an address.
+                # On mixed playback Vosk sometimes reduces "hey" to "a".
                 words = partial.split()
-                for name in ("robot", "tulpar", "tolpar"):
-                    if name in words[:6]:
-                        self.address_sent = True
-                        self.on_address(AddressCue(captured_at, name))
-                        break
+                name = next((w for w in words[:2] if w in ("robot", "tulpar", "tolpar")), None)
+                mixed = words[:2] == ["a", "robot"] and len(words) > 2 and words[2] in {
+                    "how", "why", "where", "what", "when", "can", "could", "please"}
+                if name and (mixed or strip_conversation_wake_word(partial) is not None):
+                    self.address_sent = True
+                    self.on_address(AddressCue(captured_at, name))
             if partial and parse_spoken_command(partial).action in {"stop", "emergency_on"}:
                 # A second fragment of this utterance must not restart motion.
                 self.safety_triggered = True

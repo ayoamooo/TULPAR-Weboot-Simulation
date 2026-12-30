@@ -4,7 +4,7 @@ import math
 import re
 
 from core.command_policy import (
-    RESUMPTIONS, is_affirmative, parse_spoken_command, strip_conversation_wake_word,
+    RESUMPTIONS, is_affirmative, parse_spoken_command, speech_followup, strip_conversation_wake_word,
 )
 
 
@@ -173,8 +173,16 @@ def addressed_interruption(transcript, last_utterance, *, active_destination=Non
     if not body:
         return False
     phrase = " ".join(re.findall(r"[a-z0-9']+", body.lower()))
-    if len(phrase.split()) < 4 or is_affirmative(phrase) or phrase in RESUMPTIONS:
+    if is_affirmative(phrase) or phrase in RESUMPTIONS:
         return False
+    if len(phrase.split()) < 4:
+        # A short conversational turn is complete without padding words.
+        # Keep unqualified destinations and actuation fragments behind the guard.
+        from core.classroom_plan import conversation_question
+        if not (speech_followup(phrase) or conversation_question(phrase)):
+            return False
+        if phrase == " ".join(re.findall(r"[a-z0-9']+", (last_utterance or "").lower())):
+            return False
     if parse_spoken_command(phrase).action in {"emergency_off", "mode_floor", "mode_tabletop",
                                               "approach_operator"}:
         return False
