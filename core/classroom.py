@@ -1623,9 +1623,11 @@ class Classroom:
                     if not self.drive.map_valid:
                         self.fail("sensor_fault")
                         return
-                    if result == "map_blocked":
-                        self.drive.wait_for_clearance(c)
-                        return
+                # A temporarily inaccessible destination can also be a
+                # single authorised visit or the return leg of a trip.
+                if result == "map_blocked" and self.drive.map_valid:
+                    self.drive.wait_for_clearance(c)
+                    return
                 result = "blocked"
             if result != "arrived":
                 self.fail(result)

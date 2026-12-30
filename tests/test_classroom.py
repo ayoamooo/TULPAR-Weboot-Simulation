@@ -1748,6 +1748,45 @@ class TaskTests(unittest.TestCase):
         self.assertIn("blocked", c.say.call_args.args[0])
         c.recover.assert_not_called()
 
+    def obstruct_single_visit(self):
+        r, c = self.room, self.c
+        r.handle("Go to the board")
+        if r.proposed:
+            r.handle("yes")
+        self.assertEqual(r.drive.key, "board")
+        self.assertFalse(r.tour)
+        seat = r.drive.nodes["chair_3L_1"].getPosition
+        previous = seat.return_value
+        seat.return_value = (*r.drive.places["board"].stand, 0)
+        c.robot.getTime.return_value += .3
+        r.update()
+        self.assertIsNotNone(r.drive.clearance_deadline)
+        c.tracks.assert_called_with(0, 0)
+        seat.return_value = previous
+
+    def test_single_visit_restarts_after_a_stable_clearance(self):
+        r, c = self.room, self.c
+        self.obstruct_single_visit()
+        c.robot.getTime.return_value += .3
+        r.update()
+        self.assertFalse(r.drive.route)
+        c.robot.getTime.return_value += .3
+        r.update()
+        self.assertTrue(r.drive.route)
+        self.assertEqual(r.drive.key, "board")
+        self.assertIsNone(r.drive.clearance_deadline)
+        self.assertEqual(r.drive.progress_at, c.robot.getTime())
+
+    def test_cancel_during_a_single_wait_cannot_restore_the_destination(self):
+        r, c = self.room, self.c
+        self.obstruct_single_visit()
+        r.cancel()
+        for _ in range(3):
+            c.robot.getTime.return_value += .3
+            r.update()
+        self.assertIsNone(r.drive.clearance_deadline)
+        self.assertFalse(r.drive.key or r.queue or r.drive.route)
+
     def obstruct_first_visit(self):
         r, c = self.room, self.c
         r.handle("Visit the board and nod then the screen and wave then come back")

@@ -123,6 +123,11 @@ board instead” to stop and confirm a different desk.
 
 ### Trips with several stops
 
+If moving furniture closes the route, the robot stops and waits up to four
+simulation seconds. This also applies to a single destination. Reopening
+requires a stable map, clear range sensor and a fresh path. Cancelling while
+waiting discards the route even if the obstruction later disappears.
+
 Give up to four named stops and up to eight actions in total, plus an optional
 return. Wait for the confirmation question to finish before saying “yes”.
 

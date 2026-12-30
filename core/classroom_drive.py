@@ -146,6 +146,9 @@ class ClassroomDrive:
             self.changed_while_waiting = False
             if self.plan(c, xy):
                 self.clearance_deadline = None
+                # Waiting stationary is not a stalled motor. The original
+                # overall deadline and replan budget still apply.
+                self.progress_at, self.best, self.settled = now, math.inf, 0
                 c.target = self.places[self.key].face
                 c.log("classroom_route", "reopened", target_id=self.key)
                 c.say("The path is clear. I'll continue.")
