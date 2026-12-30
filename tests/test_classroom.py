@@ -1614,6 +1614,27 @@ class TaskTests(unittest.TestCase):
         r.handle("yes")
         self.assertIs(r.drive.departure, start)
 
+    def test_spoken_order_governs_stops_and_gestures_without_punctuation(self):
+        r = self.room
+        r.handle("Before you go to the board visit the shelf and wave", semantic=True)
+        self.assertEqual(r.proposed, ("go_shelf", "wave", "go_board"))
+        self.assertFalse(r.drive.key)
+        r.handle("yes")
+        self.assertEqual(r.drive.key, "shelf")
+        r.handle("pause")
+        r.handle("After visiting the door, nod and visit the windows", semantic=True)
+        self.assertEqual(r.proposed, ("go_door", "nod", "go_windows"))
+        self.assertFalse(r.drive.key)
+        r.handle("yes")
+        self.assertEqual(r.drive.key, "door")
+        self.assertEqual(r.queue, ["nod", "go_windows"])
+        r.handle("Actually, go to the screen instead", semantic=True)
+        self.assertFalse(r.drive.key or r.queue)
+        self.assertEqual(r.proposed, ("go_screen",))
+        r.handle("yes")
+        self.assertEqual(r.drive.key, "screen")
+        self.assertFalse(r.queue or r.saved)
+
     def test_interleaved_visit_preserves_grouped_gestures_and_original_departure(self):
         r = self.room
         r.handle("Visit the door and wave then the bookshelf and nod and come back")

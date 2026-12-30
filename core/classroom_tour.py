@@ -11,6 +11,7 @@ from core.classroom_spatial import (
     ITEM, RANK, SpatialRequest, infer_anchor, parse_spatial, rank_furniture, spatial_candidate, spatial_label,
 )
 from core.classroom_plan import ALIASES, NEGATIVE, REQUEST, TRAVEL, clean, describe_steps, destination, single
+from core.task_order import RELATION, temporal_steps
 
 
 @dataclass(frozen=True)
@@ -170,6 +171,16 @@ def split_landmarks(part):
 
 def parse_tour(text):
     """Return (steps, policy), () for an incomplete tour and None for other tasks."""
+    if RELATION.search(text.lower()):
+        temporal = temporal_steps(text, BACK, LABELS)
+        if temporal:
+            return temporal, Tour(False)
+        # Preserve lesson and inspection planning. An unresolved dependency
+        # between travel clauses must never degrade to an unordered visit.
+        phrase = clean(text)
+        if len(TRAVEL.findall(phrase)) > 1 and not re.search(
+                r"\b(?:read|inspect|describe|explain|lecture|slide|check|observe)\b", phrase):
+            return ()
     # ASR can put a comma between a noun and its distance qualifier.
     grouped = re.sub(rf"\b({ITEM}),\s*(?={RANK}\b)", r"\1 ", text, flags=re.I)
     phrase = clean(re.sub(r",(?!\s*(?:and|then|after that)\b)", " and ", grouped, flags=re.I))
