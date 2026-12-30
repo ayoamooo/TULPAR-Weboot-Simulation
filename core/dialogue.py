@@ -356,11 +356,17 @@ def enforce_spoken_navigation_intent(
     return result
 
 
+def dialogue_residency():
+    """Keep the local weights ready through pauses in a live demonstration."""
+    value = os.environ.get("TULPAR_DIALOGUE_KEEP_ALIVE", "15m")
+    return value if re.fullmatch(r"[1-9][0-9]?[ms]", value) else "15m"
+
+
 def warm_local_dialogue():
     """Best-effort model load on the interactive classroom worker. No conversation data."""
     if os.environ.get("TULPAR_LLM_BACKEND", "ollama").strip().lower() != "ollama":
         return False
-    return _warm_ollama(os.environ.get("TULPAR_OLLAMA_MODEL", "qwen3:4b"), "5m")
+    return _warm_ollama(os.environ.get("TULPAR_OLLAMA_MODEL", "qwen3:4b"), dialogue_residency())
 
 
 def warm_local_vision():
@@ -480,7 +486,7 @@ def request_structured(messages, schema, *, limit=128, temperature=None):
             "stream": False,
             "format": schema,
             "think": False,
-            "keep_alive": "5m",
+            "keep_alive": dialogue_residency(),
             "options": {"temperature": 0.1 if temperature is None else temperature,
                         "num_ctx": 2048, "num_predict": limit},
         }

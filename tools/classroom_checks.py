@@ -60,7 +60,7 @@ def fixture_phrases(suite):
 
 
 def execution_mode(suite):
-    return "realtime" if suite in {"latency", "panel", "slide", "alternate", "acoustic"} else "fast"
+    return "realtime" if suite in {"latency", "panel", "slide", "alternate", "acoustic", "soak"} else "fast"
 
 
 def return_error(c, origin, visit, *, limit=.06, heading=None):
@@ -1122,6 +1122,12 @@ def run_checks(Controller, step, folder):
             c.robot.simulationQuit(0)
             return
         model = Model(str(path))
+        if os.environ["QA_SUITE"] == "soak":
+            from endurance import exercise
+            exercise(c, step, path, model, folder, tick)
+            print("QA PASSED", flush=True)
+            c.robot.simulationQuit(0)
+            return
         turns = []
         if prompts := fixture_phrases(os.environ["QA_SUITE"]):
             voice, clips = synthesise(prompts)
@@ -1291,7 +1297,7 @@ def check_manifest(root, folder, suite, mode, model):
 
 
 def main(suite, *, folder=None, speaker_mic=False):
-    if suite not in (*SUITES, "robot") and not (suite == "acoustic" and speaker_mic):
+    if suite not in (*SUITES, "robot", "soak") and not (suite == "acoustic" and speaker_mic):
         raise ValueError("Unknown classroom check")
     if not __debug__ or os.getenv("PYTHONOPTIMIZE", "") not in ("", "0"):
         raise SystemExit("Run classroom checks with Python assertions enabled.")
@@ -1311,6 +1317,8 @@ def main(suite, *, folder=None, speaker_mic=False):
         shutil.copyfile(root / "tools/robot_review.py", controller.with_name("robot_review.py"))
     if suite == "acoustic":
         shutil.copyfile(root / "tools/acoustic_check.py", controller.with_name("acoustic_check.py"))
+    if suite == "soak":
+        shutil.copyfile(root / "tools/endurance.py", controller.with_name("endurance.py"))
     original = controller.read_text(encoding="utf8")
     start = original.index('if __name__ == "__main__":')
     controller.write_text(original[:start] + 'from classroom_checks import run\n'
@@ -1339,7 +1347,7 @@ def main(suite, *, folder=None, speaker_mic=False):
         env["TULPAR_LAUNCH_PRELOAD"] = "1"
     try:
         result = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                encoding="utf8", errors="replace", timeout=240)
+                                encoding="utf8", errors="replace", timeout=4020 if suite == "soak" else 240)
     except subprocess.TimeoutExpired as error:
         (folder / "webots.log").write_bytes(error.stdout or b"")
         (folder / "outcome.json").write_text(
@@ -1456,13 +1464,13 @@ def run_campaign(root, suites=SUITES):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("suite", nargs="+", choices=(*SUITES, "all", "robot"))
+    parser.add_argument("suite", nargs="+", choices=(*SUITES, "all", "robot", "soak"))
     selected = parser.parse_args().suite
     if selected == ["all"]:
         run_campaign(Path(__file__).resolve().parents[1])
     elif "all" in selected:
         parser.error("Use all by itself or specify individual suite names.")
-    elif "robot" in selected and len(selected) != 1:
+    elif set(selected).intersection({"robot", "soak"}) and len(selected) != 1:
         parser.error("Run the optional render and encoder check separately.")
     elif len(selected) == 1:
         main(selected[0])

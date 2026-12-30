@@ -79,6 +79,15 @@ part of an instruction. Stop remains available during recovery.
 
 ## If the robot waits
 
+For a one-hour stability check install the diagnostics extra with
+`python -m pip install -e ".[diagnostics,evaluation]"`, start Ollama and run
+`python -B -m tools.classroom_checks soak`. The runner decodes four
+synthetic prompts once and repeats the resulting requests every minute.
+It checks dispatch, stationary position and controller memory. It does
+not capture microphone input or test continuous recognition. Keep the
+computer awake throughout. Set `TULPAR_DIALOGUE_KEEP_ALIVE=5m` to release
+idle model memory earlier than the 15-minute default.
+
 - **Awaiting confirmation** means the robot needs a yes or no. Let it finish
   speaking first. The normal window is 20 simulation seconds, longer on
   extended routes.

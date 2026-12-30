@@ -9,6 +9,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project.optional-dependencies]
+diagnostics = ["psutil>=5.9"]
 free-speech = ["faster-whisper==1.2.1"]
 vision = [
     "numpy>=1.26",

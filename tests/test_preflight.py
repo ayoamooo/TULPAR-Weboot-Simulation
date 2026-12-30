@@ -8,6 +8,13 @@ from core.dialogue import DialogueError
 
 
 class LaunchTests(unittest.TestCase):
+    def test_warm_pause_has_a_bounded_local_override(self):
+        from core.dialogue import dialogue_residency
+        with patch.dict("os.environ", TULPAR_DIALOGUE_KEEP_ALIVE="-1"):
+            self.assertEqual(dialogue_residency(), "15m")
+        with patch.dict("os.environ", TULPAR_DIALOGUE_KEEP_ALIVE="5m"):
+            self.assertEqual(dialogue_residency(), "5m")
+
     def test_misconfigured_model_never_contacts_remote_service(self):
         with self.assertRaises(DialogueError):
             server_ready({"TULPAR_OLLAMA_URL": "http://example.org"})
