@@ -64,3 +64,27 @@ class SpeechRecoveryTests(unittest.TestCase):
                        "what is gravity and tell me about the weather"):
             for case in ("count", "interrupt", "question", "stop"):
                 self.assertFalse(matches(case, observed(phrase)))
+
+    def test_clear_profile_accepts_a_full_chair_question_but_never_a_mixed_command(self):
+        def heard(text):
+            return TimedTranscript(text, 1., 2., 3., "vosk")
+
+        request = heard("hey robot could you tell me how many chairs are in this room")
+        self.assertFalse(matches("interrupt", request))
+        self.assertTrue(matches("interrupt", request, profile="clear"))
+        self.assertTrue(matches("stop", heard("please stop"), profile="clear"))
+        self.assertFalse(matches("stop", heard("please stop")))
+        for text in ("go to the door", "count the desks", "yes", "please stop and go",
+                     "hey robot count the chairs then move", "what is gravity and walk"):
+            for case in ("count", "question", "interrupt", "stop"):
+                self.assertFalse(matches(case, heard(text), profile="clear"))
+        self.assertFalse(matches("interrupt", heard("count the chairs"), profile="clear"))
+        self.assertFalse(matches("stop", heard("stop"), profile="unknown"))
+
+    def test_clear_profile_requires_explicit_microphone_opt_in(self):
+        with self.assertRaises(ValueError):
+            main("acoustic", acoustic_profile="clear")
+        with self.assertRaises(ValueError):
+            main("acoustic", speaker_mic=True, acoustic_profile="unknown")
+        with self.assertRaises(ValueError):
+            main("robot", acoustic_profile="clear")

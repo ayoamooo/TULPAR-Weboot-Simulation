@@ -73,6 +73,14 @@ neither microphone samples nor transcripts. A muted output or headphones
 can leave the microphone with no test signal. This check is separate from
 the synthetic trials and does not measure human pronunciation.
 
+For a second diagnostic use `python -B -m tools.acoustic_check --speaker-mic --profile clear`.
+This profile slows the synthetic voice by one SAPI step and multiplies the
+sample amplitude by 1.5 with clipping protection. It leaves the system
+volume unchanged. It uses a longer interruption and “Please stop”, and
+accepts equivalent complete chair-count questions. The default profile
+requires the original wording. Report the two scores separately because
+both the inputs and the matching criteria change.
+
 If the input stream drops audio, wait for a short silence and repeat the
 whole request. TULPAR discards the interrupted phrase to avoid acting on
 part of an instruction. Stop remains available during recovery.

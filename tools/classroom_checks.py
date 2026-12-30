@@ -1296,9 +1296,11 @@ def check_manifest(root, folder, suite, mode, model):
     }
 
 
-def main(suite, *, folder=None, speaker_mic=False):
+def main(suite, *, folder=None, speaker_mic=False, acoustic_profile="standard"):
     if suite not in (*SUITES, "robot", "soak") and not (suite == "acoustic" and speaker_mic):
         raise ValueError("Unknown classroom check")
+    if acoustic_profile not in {"standard", "clear"} or (suite != "acoustic" and acoustic_profile != "standard"):
+        raise ValueError("Invalid acoustic test profile")
     if not __debug__ or os.getenv("PYTHONOPTIMIZE", "") not in ("", "0"):
         raise SystemExit("Run classroom checks with Python assertions enabled.")
     root = Path(__file__).resolve().parents[1]
@@ -1333,6 +1335,9 @@ def main(suite, *, folder=None, speaker_mic=False):
                QA_SUITE="slide" if suite == "alternate" else suite)
     mode = execution_mode(suite)
     manifest = check_manifest(root, folder, suite, mode, model)
+    if suite == "acoustic":
+        manifest["acoustic_profile"] = acoustic_profile
+        env["QA_ACOUSTIC_PROFILE"] = acoustic_profile
     env.pop("TULPAR_LAUNCH_PRELOAD", None)
     launch_preload = suite == "latency" and manifest["backend"].strip().lower() == "ollama"
     manifest["launcher_preload"] = launch_preload

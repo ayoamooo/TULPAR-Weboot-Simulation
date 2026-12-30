@@ -15,18 +15,23 @@ CASES = (
     ("interrupt", "Hey robot, how many chairs are in this room?"),
     ("stop", "Stop"),
 )
+CLEAR_CASES = (
+    CASES[0], CASES[1],
+    ("interrupt", "Hey robot, could you tell me how many chairs are in this room?"),
+    ("stop", "Please stop"),
+)
 EXPLANATION = ("Earth rotates around its axis while orbiting the Sun. This motion brings "
                "different parts of its surface into daylight and darkness throughout the day.")
 
 
-def matches(case, value):
+def matches(case, value, *, profile="standard"):
     """Only forward a recognised test question or Stop. Never act on ambient speech."""
-    from core.classroom_plan import clean
+    from core.classroom_plan import clean, room_count_query
     from core.command_policy import strip_conversation_wake_word
     from core.free_speech import SpeechTurn
     from core.speech_timing import TimedTranscript
 
-    if not isinstance(value, TimedTranscript):
+    if profile not in ("standard", "clear") or not isinstance(value, TimedTranscript):
         return False
     heard = value.transcript
     text = heard.text if isinstance(heard, SpeechTurn) else heard
@@ -37,6 +42,10 @@ def matches(case, value):
         if not text:
             return False
         case = "count"
+    if profile == "clear" and case == "count":
+        return room_count_query(text) == "count_chairs"
+    if profile == "clear" and case == "stop":
+        return clean(text) in {"stop", "please stop"}
     return case in dict(CASES) and clean(text) == clean(dict(CASES)[case])
 
 
@@ -48,7 +57,10 @@ def run_acoustic(c, step, path, tick, folder):
     from core.experiment import synthesise
     from core.microphone import VoskMicrophone
 
-    _, clips = synthesise(prompt for _, prompt in CASES)
+    profile = os.environ.get("QA_ACOUSTIC_PROFILE", "standard")
+    clear = profile == "clear"
+    cases = CLEAR_CASES if clear else CASES
+    _, clips = synthesise([prompt for _, prompt in cases], rate=-1 if clear else 0)
     warm_local_dialogue()
     received, errors = Queue(), Queue()
     listener = VoskMicrophone(path, received.put, errors.put, stop_assist=True,
@@ -78,15 +90,18 @@ def run_acoustic(c, step, path, tick, folder):
         listener.start()
         if listener.second_pass:
             assert until(lambda: listener.second_pass.ready, 40), "Whisper startup"
-        for case, prompt in CASES:
+        for case, prompt in cases:
             assert until(lambda: c.last_robot_speech_time is None or c.robot.getTime() -
                          c.last_robot_speech_time > c.robot_speech_suppression_duration_s + 1, 36)
             if case in ("stop", "interrupt"):
                 c.say(EXPLANATION)
                 assert until(lambda: bool(c.last_speaker_playback_state), 4)
             baseline, before = len(results), len(interruptions)
+            samples = np.frombuffer(clips[prompt], dtype="int16")
+            if clear:
+                samples = np.clip(samples.astype(float) * 1.5, -32767, 32767).astype("int16")
             start = time.monotonic()
-            sd.play(np.frombuffer(clips[prompt], dtype="int16"), 16000)
+            sd.play(samples, 16000)
             deadline = start + len(clips[prompt]) / 32000 + 7
             forwarded = False
             while time.monotonic() < deadline:
@@ -95,7 +110,7 @@ def run_acoustic(c, step, path, tick, folder):
                     heard = received.get_nowait()
                 except Empty:
                     continue
-                if matches(case, heard) and heard.last_voiced_at >= start:
+                if matches(case, heard, profile=profile) and heard.last_voiced_at >= start:
                     c.transcripts.put(heard)
                     forwarded = True
                     break
@@ -105,7 +120,7 @@ def run_acoustic(c, step, path, tick, folder):
                 c.last_utterance == "Stopped." if case == "stop" else
                 "16 chairs" in c.last_utterance and (case != "interrupt" or len(interruptions) > before)
             )
-            row = dict(case=case, matched=forwarded, passed=bool(valid),
+            row = dict(case=case, profile=profile, matched=forwarded, passed=bool(valid),
                        timing=results[-1] if played else None)
             print("QA acoustic", row, flush=True)
             rows.append(row)
@@ -117,13 +132,15 @@ def run_acoustic(c, step, path, tick, folder):
         listener.stop()
         c.log = log
         (folder / "acoustic.json").write_text(json.dumps(rows, indent=2), encoding="utf8")
-    assert len(rows) == len(CASES) and all(r["passed"] for r in rows), "Acoustic check incomplete"
+    assert len(rows) == len(cases) and all(r["passed"] for r in rows), "Acoustic check incomplete"
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--speaker-mic", required=True, action="store_true",
                         help="Play synthetic prompts and open the local microphone temporarily.")
+    parser.add_argument("--profile", choices=("standard", "clear"), default="standard",
+                        help="Clear uses slower, amplified prompts and checks question intent.")
     args = parser.parse_args()
     from tools.classroom_checks import main
-    main("acoustic", speaker_mic=args.speaker_mic)
+    main("acoustic", speaker_mic=args.speaker_mic, acoustic_profile=args.profile)
