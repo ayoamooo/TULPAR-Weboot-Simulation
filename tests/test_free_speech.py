@@ -143,9 +143,13 @@ class MeaningTests(unittest.TestCase):
         model.return_value = proposal("go_shelf")
         self.assertFalse(infer_plan(q, topic + recent, "").steps)
         model.reset_mock()
-        for history in (recent, topic + recent * 5, (("assistant", "astronomy"),)):
-            self.assertFalse(infer_plan(q, history, "").steps)
-            model.assert_not_called()
+        with patch("core.conversation_memory.request_structured",
+                   return_value='{"evidence":"","choice":"X"}') as selector:
+            for history in (recent, topic + recent * 5, (("assistant", "astronomy"),)):
+                self.assertFalse(infer_plan(q, history, "").steps)
+                model.assert_not_called()
+            self.assertEqual(selector.call_count, 2)
+            self.assertNotIn("Europa", str(selector.call_args_list))
 
 
     @patch("core.classroom_plan.request_structured", return_value='{"intent":"read_explain_and_return"}')

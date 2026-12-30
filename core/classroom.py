@@ -263,15 +263,17 @@ def revisit_question(text):
     return match[1], match[2]
 
 
-def earlier_exchange(topic, history):
+def earlier_exchange(topic, history, *, paraphrase=False):
     """Return the most recent user-led exchange mentioning this subject."""
+    from core.conversation_memory import exchanges, semantic_exchange
     terms = set(clean(topic).split()) - {"our", "a", "an", "the", "about", "earlier", "that"}
     if not terms:
         return None
-    for first, second in reversed(list(zip(history, history[1:]))):
-        if first[0] == "user" and second[0] == "assistant" and terms <= set(clean(first[1]).split()):
-            return first[1], second[1]
-    return None
+    pairs = exchanges(history)
+    for pair in reversed(pairs):
+        if terms <= set(clean(pair[0]).split()):
+            return pair
+    return semantic_exchange(topic, pairs) if paraphrase else None
 
 
 def reversed_quantity(previous, candidate):
@@ -465,7 +467,7 @@ class Request:
             return infer_anchor(self.spatial.description)
         if self.frame is None and not self.explain and (revisit := revisit_question(self.text)):
             topic, question = revisit
-            prior, answer = earlier_exchange(topic, self.history) or (topic, "")
+            prior, answer = earlier_exchange(topic, self.history, paraphrase=True) or (topic, "")
             scoped = replace(self, history=(), prior_question=prior, prior_explanation=answer,
                              text=question, explain=topic)
             return scoped.spoken_reply()

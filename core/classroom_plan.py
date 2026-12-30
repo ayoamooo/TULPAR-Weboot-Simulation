@@ -1029,8 +1029,13 @@ def recall_conversation(text, history):
         # subject was ever discussed.
         if query.issubset(available):
             matches.append((a[1][:500], b[1][:420]))
-    # Chronology is local. The model never chooses who spoke or which
-    # turn to quote and cannot recover a topic that has left the window.
+    # Never use approximate matches for quotations or ordinal lookups.
+    if not matches and query and not speaker and not re.search(r"\b(?:first|before|last)\b", phrase):
+        from core.conversation_memory import exchanges, semantic_exchange
+        pairs = tuple(p for p in exchanges(recent) if not RECALL_QUESTION.match(clean(p[0])))
+        subject = phrase.rsplit(" about ", 1)[-1]
+        if pair := semantic_exchange(subject, pairs):
+            matches.append(pair)
     if "before that" in phrase:
         matches = matches[:-1]
     if not matches:
