@@ -60,6 +60,9 @@ class Place:
     face: Point
 
 
+CHAIR_STANDOFF = 0.82
+
+
 def chair_approach(grid, start, target):
     """Sample the accessible rim of a seat, facing its live centre.
 
@@ -75,7 +78,7 @@ def chair_approach(grid, start, target):
     for i in range(24):
         angle = bearing + math.tau * i / 24
         u, v = math.cos(angle), math.sin(angle)
-        radius = abs(u) * target.dx + abs(v) * target.dy + 0.82
+        radius = abs(u) * target.dx + abs(v) * target.dy + CHAIR_STANDOFF
         goal = target.x + radius * u, target.y + radius * v
         if not grid.clear(goal, goal, CLEARANCE):
             continue

@@ -716,7 +716,8 @@ class Classroom:
         # This snapshot must not consume map changes needed by an active driver.
         rects = read_furniture(self.drive.nodes)
         xy = tuple(c.gps.getValues()[:2])
-        match = rank_furniture(request, rects, xy)
+        obstacles = self.drive.extra if self.drive.key else ()
+        match = rank_furniture(request, rects, xy, obstacles=obstacles)
         self.spatial_offer = None
         self.proposed = ()
         if not match:
@@ -725,12 +726,17 @@ class Classroom:
             return
         key = match.key
         name = spatial_label(key)
-        landmark = spatial_label(request.anchor)
+        by_route = request.anchor == "route"
+        landmark = "me" if request.anchor in {"robot", "route"} else "the " + spatial_label(request.anchor)
         if request.verb == "locate":
             self.mentioned = key
+            if by_route:
+                choice = "One of the shortest routes" if match.tied else "The shortest route"
+                c.say(f"{choice} is to the {name}, about {match.distance:.1f} metres of driving.")
+                return
             distance = math.dist(xy, (rects[key].x, rects[key].y))
             c.say(("One match is the " if match.tied else "The ") + name
-                  + (", " if match.tied else " is ") + f"{match.distance:.1f} metres from the "
+                  + (", " if match.tied else " is ") + f"{match.distance:.1f} metres from "
                   + landmark + f" and {distance:.1f} metres from me.")
             return
         steps = (request.verb + "_" + key, *request.tail)
@@ -741,12 +747,16 @@ class Classroom:
         rank = "farthest from" if request.farthest else "nearest to"
         action = "go to" if request.verb == "go" else "face"
         tail = " and then " + describe_steps(request.tail) if request.tail else ""
-        if match.blocked:
+        if by_route:
+            choice = "One of the shortest routes" if match.tied else "The shortest route"
+            prefix += f"{choice} is about {match.distance:.1f} metres. "
+            qualifier = ""
+        elif match.blocked:
             item = "chair" if request.chairs else "desk"
-            prefix += f"I can't reach the {item} {rank} the {landmark}. "
+            prefix += f"I can't reach the {item} {rank} {landmark}. "
             qualifier = " instead"
         else:
-            qualifier = f", {rank} the {landmark},"
+            qualifier = f", {rank} {landmark},"
         prompt = f"{prefix}Should I {action} the {name}{qualifier}{tail}".rstrip(",") + "?"
         self.accept(Plan(steps, confirm=True), text, prompt=prompt)
         if self.proposed:
@@ -953,6 +963,12 @@ class Classroom:
             return
         if len(plan.steps) == 1 and plan.steps[0] in QUERIES:
             self.map_answer(plan.steps[0], text)
+            return
+        if (plan.steps and plan.steps[0] in {"go_nearest_chair", "go_nearest_student_desk"}
+                and not tour and all(s.startswith(("wave", "nod", "shake", "look_", "show_"))
+                                     for s in plan.steps[1:])):
+            self.apply_spatial(SpatialRequest("go", plan.steps[0] == "go_nearest_chair",
+                                              False, "robot", plan.steps[1:]), text)
             return
         # Bind a reference to a physical ID once. Subsequent replans follow
         # that ID even if another seat becomes closer or moves before "yes".

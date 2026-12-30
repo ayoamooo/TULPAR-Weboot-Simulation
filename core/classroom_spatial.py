@@ -5,7 +5,7 @@ import json
 import math
 import re
 
-from core.classroom_map import FURNITURE, Grid, chair_approach, landmarks
+from core.classroom_map import CHAIR_STANDOFF, FURNITURE, Grid, chair_approach, landmarks
 from core.classroom_plan import (
     ALIASES, NEGATIVE, REQUEST, TRAVEL, destination, direct_plan, named_places,
 )
@@ -33,6 +33,11 @@ class Match:
 
 RANK = r"(?:nearest|closest|furthest|farthest)"
 ITEM = r"(?:chair|seat|(?:student )?(?:desk|table)|one)"
+PATH_RANK = re.compile(
+    rf"(?:the |a )?(?:(?P<item>{ITEM}) (?:has|with|on|by) (?:the )?"
+    rf"(?:shortest|least) (?:driv(?:ing|e) )?(?:route|path|distance)"
+    rf"|(?:easiest|closest accessible) (?P<noun>{ITEM}) to reach)(?: from (?:here|you))?"
+)
 RELATION = re.compile(
     rf"(?:(?P<item>{ITEM}) (?:(?:which|that) )?(?:is |sits |stands )?(?:the )?(?P<rank>{RANK})"
     rf"|(?P<first>{RANK}) (?P<noun>{ITEM})) (?:away )?(?:(?:to|from|by) )?(?P<ref>.+)"
@@ -51,6 +56,8 @@ LECTURER = re.compile(r"\b(?:teacher|teachers|professor|lecturer|instructor|lect
 
 def spatial_candidate(phrase):
     # Preserve the original robot-relative selector, including 'nearest chair to you'.
+    if PATH_RANK.search(phrase):
+        return True
     return (re.search(rf"\b{RANK}\b", phrase) and re.search(rf"\b{ITEM}\b", phrase)
             and not re.search(rf"\b{RANK} {ITEM}(?: to (?:you|me|us))?(?:$| and | then | please$)", phrase))
 
@@ -76,7 +83,8 @@ def parse_spatial(phrase, previous, active_verb=None):
         body = body[question.end():]
         if verb == "locate":
             body = re.sub(r" from (?:you|here)$", "", body)
-    match = RELATION.fullmatch(re.sub(r"^(?:the |a |that )", "", body))
+    path_choice = PATH_RANK.fullmatch(body)
+    match = path_choice or RELATION.fullmatch(re.sub(r"^(?:the |a |that )", "", body))
     if not match:
         return None
     tail = ()
@@ -90,6 +98,8 @@ def parse_spatial(phrase, previous, active_verb=None):
     if noun == "one" and not (previous and (previous.startswith("chair_") or previous[0].isdigit())):
         return None
     chairs = previous.startswith("chair_") if noun == "one" else noun in {"chair", "seat"}
+    if path_choice:
+        return SpatialRequest(verb, chairs, False, "route", tail)
     far = (match["rank"] or match["first"]) in {"furthest", "farthest"}
     ref = match["ref"]
     anchor = destination(ref, previous)
@@ -142,11 +152,55 @@ def infer_anchor(description):
     return None
 
 
-def rank_furniture(request, rects, xy):
+def shortest_approach(chairs, rects, xy, *, obstacles=()):
+    """Compare actual drive distances to safe parking points, including detours.
+
+    Chair centres cannot be driven to. Use a lower bound on distance to
+    the seat's approach ring to skip provably more expensive route searches.
+    """
+    if not all(math.isfinite(v) for v in xy) or any(
+            not all(math.isfinite(v) for v in (r.x, r.y, r.dx, r.dy))
+            for r in (*rects.values(), *obstacles)):
+        return None
+    grid = Grid([*rects.values(), *obstacles])
+    places = landmarks(rects)
+    ranked = []
+    for key, r in rects.items():
+        if chairs and key.startswith("chair_"):
+            floor = math.dist(xy, (r.x, r.y)) - math.hypot(r.dx, r.dy) - CHAIR_STANDOFF
+        elif not chairs and key[0].isdigit() and key in places:
+            floor = math.dist(xy, places[key].stand)
+        else:
+            continue
+        ranked.append((max(0.0, floor), key))
+    candidates = []
+    best = math.inf
+    for bound, key in sorted(ranked):
+        if bound > best + 0.05:
+            break
+        path = chair_approach(grid, xy, rects[key]) if chairs else grid.route(xy, places[key].stand)
+        if not path:
+            continue
+        distance = sum(math.dist(a, b) for a, b in zip([xy, *path], path))
+        if math.isfinite(distance):
+            candidates.append((distance, key))
+            best = min(best, distance)
+    if not candidates:
+        return None
+    candidates.sort()
+    distance, key = candidates[0]
+    return Match(key, distance, tied=len(candidates) > 1 and candidates[1][0] - distance < 0.05)
+
+
+def rank_furniture(request, rects, xy, *, obstacles=()):
     """Rank by centre distance. A route can affect the offer, never the factual answer."""
+    if request.anchor == "route":
+        return shortest_approach(request.chairs, rects, xy, obstacles=obstacles)
     places = landmarks(rects)
     anchor = request.anchor
-    if anchor in rects:
+    if anchor == "robot":
+        point = xy
+    elif anchor in rects:
         point = (rects[anchor].x, rects[anchor].y)
     elif anchor in places:
         point = places[anchor].stand if anchor in {"home", "centre", "back"} else places[anchor].face
@@ -163,7 +217,7 @@ def rank_furniture(request, rects, xy):
         distance = math.dist(point, (r.x, r.y))
         ranked.append((-distance if request.farthest else distance, math.dist(xy, (r.x, r.y)), key))
     ranked.sort()
-    grid = Grid(rects.values()) if request.verb == "go" else None
+    grid = Grid([*rects.values(), *obstacles]) if request.verb == "go" else None
     for index, (score, _, key) in enumerate(ranked):
         if grid and not (chair_approach(grid, xy, rects[key]) if request.chairs
                          else grid.route(xy, places[key].stand)):

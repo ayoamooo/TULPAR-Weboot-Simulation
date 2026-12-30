@@ -225,7 +225,7 @@ def parse_tour(text):
         if spatial_candidate(part):
             clause = part if TRAVEL.match(part) else "go to " + part.removeprefix("to ")
             ref = parse_spatial(clause, "focus" if stops else None)
-            if not ref or ref.verb != "go" or ref.tail:
+            if not ref or ref.verb != "go" or ref.tail or (stops and ref.anchor == "route"):
                 return ()
             references.append((len(steps), ref))
             step = f"go_relative_{i}"

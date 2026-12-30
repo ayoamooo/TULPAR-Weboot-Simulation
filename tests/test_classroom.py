@@ -65,6 +65,34 @@ class NavigationTests(unittest.TestCase):
         cls.places = landmarks(cls.rects)
         cls.grid = Grid(cls.rects.values())
 
+    def test_pruned_approaches_match_an_exhaustive_search(self):
+        from core.classroom_map import chair_approach
+        from core.classroom_spatial import shortest_approach
+        for pose in (START, (0.0, 0.0), (-3.7, 0.08)):
+            for chairs in (False, True):
+                costs = {}
+                for key, r in self.rects.items():
+                    if key.startswith("chair_") and chairs:
+                        path = chair_approach(self.grid, pose, r)
+                    elif key[0].isdigit() and not chairs:
+                        path = self.grid.route(pose, self.places[key].stand)
+                    else:
+                        continue
+                    if path:
+                        costs[key] = sum(math.dist(a, b) for a, b in zip([pose, *path], path))
+                choice = shortest_approach(chairs, self.rects, pose)
+                self.assertAlmostEqual(choice.distance, min(costs.values()))
+                self.assertAlmostEqual(choice.distance, costs[choice.key])
+
+    def test_temporary_blockage_changes_the_route_offer(self):
+        from core.classroom_spatial import shortest_approach
+        first = shortest_approach(False, self.rects, START)
+        blocked = Rect(*self.places[first.key].stand, .05, .05)
+        second = shortest_approach(False, self.rects, START, obstacles=[blocked])
+        self.assertIsNotNone(second)
+        self.assertNotEqual(first.key, second.key)
+        self.assertIsNone(shortest_approach(False, self.rects, (math.nan, 0)))
+
     def test_partial_or_degenerate_furniture_cannot_create_a_false_gap(self):
         world = world_nodes()
         nodes = {key: world[name] for key, (name, _, _) in FURNITURE.items()}
@@ -1613,6 +1641,33 @@ class TaskTests(unittest.TestCase):
         self.assertFalse(r.drive.key)
         r.handle("yes")
         self.assertIs(r.drive.departure, start)
+
+    def test_route_question_reports_the_real_path_without_moving(self):
+        r = self.room
+        r.handle("Which chair has the shortest route from here?")
+        self.assertIn("metres of driving", self.c.say.call_args.args[0])
+        self.assertTrue(r.mentioned.startswith("chair_"))
+        self.assertFalse(r.drive.key or r.proposed)
+        r.handle("Go to the easiest student desk to reach and nod")
+        first = r.proposed[0]
+        self.assertEqual(r.proposed[1:], ("nod",))
+        self.assertIn("metres", self.c.say.call_args.args[0])
+        self.c.gps.getValues.return_value = (-3.7, 0, 0)
+        r.handle("yes")
+        self.assertFalse(r.drive.key)
+        self.assertNotEqual(r.proposed[0], first)
+        self.assertIn("selection changed", self.c.say.call_args.args[0])
+        r.handle("yes")
+        self.assertTrue(r.drive.key.startswith("4"))
+        self.assertEqual(r.queue, ["nod"])
+
+    def test_nearest_seat_is_rechecked_before_actuation(self):
+        r = self.room
+        r.accept(Plan(("go_nearest_chair",)), "Go to the nearest chair")
+        self.assertTrue(r.proposed[0].startswith("go_chair_"))
+        self.assertFalse(r.drive.key)
+        r.handle("yes")
+        self.assertTrue(r.drive.key.startswith("chair_"))
 
     def test_spoken_order_governs_stops_and_gestures_without_punctuation(self):
         r = self.room
