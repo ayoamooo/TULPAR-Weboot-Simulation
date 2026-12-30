@@ -18,6 +18,8 @@ from core.classroom_spatial import (
 )
 from core.classroom_plan import (
     FACE,
+    OBSERVABLE,
+    named_places,
     NEGATIVE,
     QUERIES,
     RECALL_QUESTION,
@@ -105,6 +107,25 @@ def crop_camera_frame(frame, box):
     crop = b"".join(image[4 * (row * width + left):4 * (row * width + right)]
                     for row in range(top, bottom))
     return right - left, bottom - top, crop
+
+
+def target_exposure(c, target, now, since):
+    """A target caption needs an unambiguous, post-turn crop from one exposure."""
+    stamp = c.last_recognition_time
+    label = "scene-" + target
+    frame = c.recognition_frame
+    if (stamp is None or not since <= stamp <= now or now - stamp > 1.25
+            or label not in c.latest_recognition or not frame):
+        return None
+    box = c.recognition_boxes.get(label)
+    if not box or len(box) != 4 or not all(math.isfinite(x) for x in box):
+        return None
+    x, y, w, h = box
+    width, height, pixels = frame
+    if (min(w, h) < 16 or not 0 <= x < width or not 0 <= y < height
+            or len(pixels) != 4 * width * height):
+        return None
+    return crop_camera_frame(frame, box)
 
 
 def enlarged_camera_frame(width, height, bgra):
@@ -536,6 +557,7 @@ class Classroom:
         return next(reversed(self.memory.observations.values()), None)
 
     def restore_view(self):
+        self.c.recognition_frame = None
         if self.normal_fov is not None:
             self.c.camera.setFov(self.normal_fov)
             self.normal_fov = None
@@ -547,6 +569,8 @@ class Classroom:
         self.queue = []
         self.current = None
         self.wait_until = 0.0
+        self.view_target = None
+        self.view_started = 0.0
         self.question = ""
         self.proposed = ()
         self.spatial_offer = None
@@ -1001,8 +1025,16 @@ class Classroom:
             c.say(prompt or "Should I " + describe_steps(plan.steps) + "?")
             c.log("classroom_plan", "confirmation_requested", count=len(plan.steps))
             return
+        focus = self.mentioned
         self.cancel(remember=True)
         self.question = discussion_clause(text) if plan.steps in TRIP_TAILS else text
+        if "inspect" in plan.steps:
+            # A broad view question must not inherit the previous trip's crop.
+            names = named_places(clean(text), OBSERVABLE)
+            if len(names) == 1:
+                self.view_target = names[0]
+            elif references_focus(clean(text)) and focus in OBSERVABLE:
+                self.view_target = focus
         self.inspection = inspection
         self.tour = tour
         if not resuming and any(s.startswith("go_") for s in plan.steps):
@@ -1568,6 +1600,8 @@ class Classroom:
                 return
             if kind == "go" and self.queue[:1] == ["observe"]:
                 c.prepare_vision()
+            if self.queue[:1] == ["inspect"] and key in OBSERVABLE:
+                self.view_target = key
             c.active_target_id = None if kind == "return" else "scene-" + key
             c.action = "approach"
             c.target = self.drive.places[key].face
@@ -1583,6 +1617,8 @@ class Classroom:
         elif step.startswith("wave"):
             c.command("greet" if step == "wave" else step)
         elif step in {"inspect", "inspect_slide", "observe"}:
+            c.recognition_frame = None
+            self.view_started = now
             if step == "inspect_slide":
                 self.topic = ""
                 self.normal_fov = c.camera.getFov()
@@ -1714,21 +1750,22 @@ class Classroom:
                 rect = self.drive.rects[item.target]
                 item.position = (rect.x, rect.y)
                 item.captured = now
-            image = c.camera.getImage()
-            if not image:
-                self.fail("vision")
-                return
-            frame = (c.camera.getWidth(), c.camera.getHeight(), bytes(image))
             # A large title on the neighbouring screen must not answer a
             # question about the board. Use only this exposure's target box.
-            target = self.inspection.target if self.current == "observe" else None
+            target = self.inspection.target if self.current == "observe" else self.view_target
             if self.current == "inspect_slide":
                 target = "screen"
-            elif self.current == "inspect" and self.last_place in {"board", "screen"}:
-                target = self.last_place
-            boxes = getattr(c, "recognition_boxes", None)
-            if target and isinstance(boxes, dict):
-                frame = crop_camera_frame(frame, boxes.get("scene-" + target))
+            if target:
+                frame = target_exposure(c, target, now, self.view_started)
+                if not frame:
+                    self.fail("unseen")
+                    return
+            else:
+                image = c.camera.getImage()
+                if not image:
+                    self.fail("vision")
+                    return
+                frame = (c.camera.getWidth(), c.camera.getHeight(), bytes(image))
             self.restore_view()
             self.request(self.question, frame)
             return

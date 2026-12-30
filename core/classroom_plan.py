@@ -887,6 +887,12 @@ def plan_schema(*, focus, lesson, phrase=""):
     if FIXED_POSITION.search(phrase) or FIXED_BASE.search(phrase):
         allowed = [s for s in allowed if not s.startswith("go_") and s != "inspect_slide"
                    and not (s.startswith("face_") and FIXED_BASE.search(phrase))]
+    # Directing attention does not request an image caption. If the operator
+    # also asks to read or describe something, leave the full sequence open.
+    if (re.search(r"\b(?:attention|orient\w*|look (?:at|towards?)|turn towards?)\b", phrase)
+            and not TRAVEL.search(phrase)
+            and not re.search(r"\b(?:inspect|describe|report|read|check|tell|see|written|then)\b", phrase)):
+        allowed = [s for s in allowed if s not in {"inspect", "inspect_slide"} and not s.startswith("go_")]
     words = set(phrase.split())
     if words & {"negative", "disagree", "disagreement", "refuse", "refusal"}:
         allowed = [s for s in allowed if s != "nod"]
@@ -1128,7 +1134,7 @@ def infer_plan(text, history, state, *, alternative="", referent=None, lesson=Fa
                        "\nReturn compact JSON. Keep the response under 25 words.")
         retry = request_structured([concise, messages[-1]], wire, limit=112, temperature=0.0)
         plan = validated_proposal(text, retry, lesson=lesson, can_return=can_return)
-    if "inspect_slide" not in plan.steps and any(s not in allowed for s in plan.steps):
+    if use_focus and "inspect_slide" not in plan.steps and any(s not in allowed for s in plan.steps):
         return Plan(response="Which object should I use?")
     grounded = plan.steps
     if plan.steps and "inspect_slide" not in plan.steps:
@@ -1139,6 +1145,8 @@ def infer_plan(text, history, state, *, alternative="", referent=None, lesson=Fa
             # and require the primary alone to pass the same independent check.
             return infer_plan(text, history, state, referent=referent, lesson=lesson, can_return=can_return)
         return Plan(response="I can't match that destination to the room. Which place did you mean?")
+    if "inspect_slide" not in grounded and any(s not in allowed for s in grounded):
+        return Plan(response="Which object or action did you mean?")
     if grounded != plan.steps:
         return Plan(grounded, confirm=grounded[0] not in QUERIES)
     # A model may drop an explicitly requested final gesture. Restore only

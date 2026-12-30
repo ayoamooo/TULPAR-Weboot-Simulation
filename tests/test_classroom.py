@@ -753,6 +753,8 @@ class TaskTests(unittest.TestCase):
         c.last_speaker_playback_state = False
         c.latest_recognition = {"scene-screen": (3, 3)}
         c.last_recognition_time = 4
+        c.recognition_frame = (32, 32, bytes(32 * 32 * 4))
+        c.recognition_boxes = {"scene-screen": (16, 16, 20, 20)}
         c.camera.getWidth.return_value = c.camera.getHeight.return_value = 1
         c.camera.getImage.return_value = bytes(4)
         r.update()
@@ -838,6 +840,8 @@ class TaskTests(unittest.TestCase):
         c.robot.getTime.return_value = 3.4
         c.latest_recognition = {"scene-shelf": (3, 3)}
         c.last_recognition_time = 3
+        c.recognition_frame = (32, 32, bytes(32 * 32 * 4))
+        c.recognition_boxes = {"scene-shelf": (16, 16, 20, 20)}
         c.camera.getWidth.return_value = c.camera.getHeight.return_value = 1
         c.camera.getImage.return_value = bytes(4)
 
@@ -1642,6 +1646,33 @@ class TaskTests(unittest.TestCase):
         r.handle("yes")
         self.assertIs(r.drive.departure, start)
 
+    def test_only_the_target_exposure_can_answer_a_target_question(self):
+        from core.classroom import target_exposure
+        c = self.c
+        c.recognition_frame = (100, 80, bytes(100 * 80 * 4))
+        c.last_recognition_time = 12.75
+        c.latest_recognition = {"scene-board": (20, 20), "scene-screen": (70, 20)}
+        c.recognition_boxes = {"scene-screen": (70, 20, 20, 20)}
+        self.assertIsNone(target_exposure(c, "board", 13, 12))
+        self.assertIsNone(target_exposure(c, "screen", 13, 12.9))
+        self.assertIsNone(target_exposure(c, "screen", 12.6, 12))
+        self.assertIsNone(target_exposure(c, "screen", 15, 12))
+        self.assertLess(target_exposure(c, "screen", 13, 12)[0], 100)
+        for box in ((-1, 30, 60, 20), (20, 20, 4, 4), (math.nan, 20, 20, 20)):
+            c.recognition_boxes["scene-board"] = box
+            self.assertIsNone(target_exposure(c, "board", 13, 12))
+
+    def test_broad_view_does_not_crop_the_last_destination(self):
+        c, r = self.c, self.room
+        r.last_place = "board"
+        r.accept(Plan(("inspect",)), "Describe this view")
+        c.robot.getTime.return_value = 2.0
+        c.camera.getWidth.return_value = c.camera.getHeight.return_value = 80
+        c.camera.getImage.return_value = bytes(80 * 80 * 4)
+        c.recognition_boxes = {"scene-board": (15, 15, 20, 20)}
+        r.update()
+        self.assertEqual(c.dialogue_requests.get_nowait().frame[:2], (80, 80))
+
     def test_route_question_reports_the_real_path_without_moving(self):
         r = self.room
         r.handle("Which chair has the shortest route from here?")
@@ -2089,6 +2120,8 @@ class TaskTests(unittest.TestCase):
         c.robot.getTime.return_value = 2.5
         c.latest_recognition = {"scene-screen": (320, 240)}
         c.last_recognition_time = 2
+        c.recognition_frame = (32, 32, bytes(32 * 32 * 4))
+        c.recognition_boxes = {"scene-screen": (16, 16, 20, 20)}
         room.update()
         job = c.dialogue_requests.get_nowait()
         self.assertTrue(job.slide)

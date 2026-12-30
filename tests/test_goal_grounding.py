@@ -49,6 +49,11 @@ class GoalGroundingTests(unittest.TestCase):
         self.assertFalse(any(s.startswith("go_") or s == "inspect_slide" for s in stationary))
         self.assertNotIn("nod", allowed("signal disagreement with a head gesture"))
         self.assertNotIn("shake", allowed("indicate agreement with a head gesture"))
+        attention = allowed("direct your attention towards the whiteboard")
+        self.assertIn("face_board", attention)
+        self.assertNotIn("inspect", attention)
+        self.assertNotIn("go_board", attention)
+        self.assertIn("inspect", allowed("look at the board and describe the drawing"))
 
     @patch("core.classroom_plan.request_structured")
     def test_unrelated_review_cannot_introduce_or_escalate_a_destination(self, model):

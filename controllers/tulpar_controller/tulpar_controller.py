@@ -165,7 +165,9 @@ class TulparController:
         self.pointing_pose_ready_time = 0.0
         for device in (self.gps, self.imu, self.range_sensor, self.camera):
             device.enable(TIME_STEP)
-        self.camera.recognitionEnable(1000)
+        self.recognition_period = 8 * TIME_STEP if self.aktobe else 1000
+        self.camera.recognitionEnable(self.recognition_period)
+        self.recognition_frame = None
         for sensor in self.track_sensors:
             sensor.enable(TIME_STEP)
         for motor in (*self.left_tracks, *self.right_tracks):
@@ -1131,21 +1133,34 @@ class TulparController:
         self.tracks(-TURN_SPEED, TURN_SPEED)
 
     def refresh_recognition(self):
-        """Snapshot camera recognitions at the configured one-second cadence."""
+        """Pair each inspection image with the recognition boxes from that step."""
         now = self.robot.getTime()
-        if now - self.last_recognition_refresh < 1.0:
+        if 0 <= now - self.last_recognition_refresh < self.recognition_period / 1000 - 1e-6:
             return
         self.last_recognition_refresh = now
         self.latest_recognition = {}
         self.recognition_boxes = {}
+        self.recognition_frame = None
+        ambiguous = set()
         for item in self.camera.getRecognitionObjects():
             label = item.getModel()
             if label:
                 x, y = item.getPositionOnImage()
+                if not (math.isfinite(x) and math.isfinite(y)):
+                    continue
+                if label in self.latest_recognition:
+                    ambiguous.add(label)
                 self.latest_recognition[label] = (float(x), float(y))
                 if self.aktobe and label.startswith("scene-"):
                     w, h = item.getSizeOnImage()
                     self.recognition_boxes[label] = (x, y, w, h)
+        for label in ambiguous:
+            self.recognition_boxes.pop(label, None)
+        if (self.aktobe and self.room.current in {"inspect", "inspect_slide", "observe"}
+                and not self.room.waiting_image):
+            image = self.camera.getImage()
+            if image:
+                self.recognition_frame = (self.camera.getWidth(), self.camera.getHeight(), bytes(image))
         self.last_recognition_time = now
         recognised_models = sorted(self.latest_recognition)
         if recognised_models != self.last_recognised_models:
@@ -1705,7 +1720,7 @@ class TulparController:
         """Answer from the current sensors and controller, without guessing via an LLM."""
         if query == "visible_objects":
             if (getattr(self, "last_recognition_time", None) is None
-                    or self.robot.getTime() - self.last_recognition_time > MAX_RECOGNITION_AGE):
+                    or not 0 <= self.robot.getTime() - self.last_recognition_time <= MAX_RECOGNITION_AGE):
                 return "I am waiting for a fresh camera frame."
             names = [item["spoken_name"] for item in SCENE_TARGETS.values()
                      if item["model"] in self.latest_recognition]
