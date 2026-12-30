@@ -293,6 +293,69 @@ before a person hears a response cannot be inferred from this run.
 
 ## Earlier classroom measurements
 
+### How classroom response times were measured
+
+`interaction.started` opens one event with an `interaction_id`.
+
+`interaction_channel.dispatched` is the controller command time for gaze, face, arm, speech or movement. `interaction_channel.onset` is recorded only after a measured signal: a change in expression, gaze or speech state written to the display, joint-sensor delta above 0.035 rad, Webots speaker playback, or wheel speed above 0.05 rad/s. Each onset stores simulation latency and wall latency from dispatch.
+
+`interaction.completed` reports the first response and the channel spread, relative to the interaction start, with separate simulation and wall clocks. Spread uses absolute onset timestamps and is undefined for fewer than two channels or any missing onset. Channel delays still use each dispatch as their origin. A completed log entry closes the observation window and includes its reason, even on interruption. The simulator flags describe output coordination only. The D1 input-to-response and dispatch metrics retain their original definitions.
+
+### First classroom checks with a moved chair
+
+In a separate copy of the Webots world we moved CHAIR_1L_1 from (0.076, −2.159) to (−1.30, −0.39) metres. The instrument panel measured 2.24 m. TULPAR rounded this to 2.2 m in speech, identified the centre aisle and recalled the prior desk. The first wide-angle OCR attempt misread the title. A second run using camera zoom read “Gravitation” and restored the original field of view. An explanation followed a separate question.
+
+In a subsequent smoke check, Windows SAPI generated seven phrases in memory. The VAD and Vosk decoder delivered all seven expected transcripts after normalising case and punctuation. The test fed completed recognition results to the controller between utterances. It checked the live read-only endpoint, the 181 lidar samples, six joints and camera image. Stop interrupted the final approach before the queued wave. Confirmation followed the controller stop command by 0.096 simulated seconds in that single case. This excludes speech recognition latency and cannot establish a general response-time result.
+
+To repeat the checks, use the following inputs in order after moving the chair. Wait until speech finishes between turns. Send Stop during motion.
+
+1. What changed in the room?
+2. Where was it before?
+3. What are we studying today?
+4. Yes please.
+5. Can you explain that?
+6. Go to the back of the room and wave.
+7. Stop.
+
+The standalone interactive replay uses a separate text-driven synthetic run in which the robot completed the wave. The replay contains numerical samples and simulated camera images, with no speech track. It is not the seven-phrase Stop run.
+
+### Changing a destination by voice, 22 December 2026
+
+At the time of this test the controller closed superseded interactions, gave explicit head commands
+priority over speech glances, and reported missing channels separately from
+measured onset spread. Six paired command and sensor traces and an onset chart
+are visible on J. The [speech comparison](speech-robustness.md) covers four
+decoders. The classroom uses the stop-only secondary recogniser by default.
+The dialogue worker preloads the configured Ollama model locally on classroom
+startup. Direct commands and Stop do not wait for model generation.
+
+A separate Webots check used SAPI clips and one persistent Vosk decoder in a
+temporary copy with no microphone. Each completed transcript entered the
+controller queue after the previous speech guard. The following ten turns
+were recognised in that run.
+
+1. Go to the door or the windows.
+2. The door.
+3. How much farther?
+4. Actually go to the board and wave.
+5. Do not go to the board.
+6. What model are you using?
+7. I need a better view of the slides. Could you take me closer?
+8. Yes.
+9. Stop.
+10. Wave.
+
+The robot waited for a destination, reported 2.5 metres remaining at that
+instant, replaced the route, cleared its queue on cancellation, and named
+the configured local model. Qwen3 suggested the screen and waited for
+confirmation. The Stop clip used 5 dB nominal SNR and seed 42. Stop cancelled
+the approach. A separate wave completed. The local panel exposed six joint
+commands, six measurements and a simulated camera frame. A 40.58 s telemetry
+replay contains 317 samples. Clip decoding was not paced to wall time, so this
+run provides no end-to-end latency estimate. It tests neither a physical
+microphone nor general conversational accuracy. The later panel trials and
+D1 runs are reported separately in the validation report.
+
 The latency and inspection checks below used `c8cb1da`. The paired
 panel measurements used `ed110e4`. The runs predate the complete
 classroom campaign and are reported separately.

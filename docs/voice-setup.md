@@ -60,4 +60,4 @@ If `TULPAR_VOSK_MODEL` points to a missing directory, the microphone is disabled
 
 ## Evidence limits
 
-The separate, single-run local smoke check in [local-model-smoke-check.md](local-model-smoke-check.md) documents earlier Ollama measurements; it is not a comparative benchmark. A new controller-level local dialogue check and movement/safety checks are recorded in [runtime-validation.md](runtime-validation.md). They confirm the basic Webots controller paths with injected transcript text, but do not establish microphone recognition accuracy, live microphone-to-navigation reliability, latency distributions, audible output quality, or speech/face/arm synchronisation. Those claims require measured Webots runs with real spoken input and repeated trials.
+The [local model check](local-model-smoke-check.md) and the [November controller tests](runtime-validation.md) used a single machine. For measured timings and the distinction between synthetic speech and live microphone input, see the [Webots results](webots-validation.md).

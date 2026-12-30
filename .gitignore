@@ -13,3 +13,12 @@ research/audio_eval/data/
 research/audio_eval/.venv/
 research/audio_eval/_deps/
 research/audio_eval/models/
+
+# Local working notes and build outputs
+/HANDOFF.md
+/docs/*-session-summary.md
+/.venv/
+/build/
+/dist/
+*.egg-info/
+.pytest_cache/

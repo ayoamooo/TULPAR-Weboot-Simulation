@@ -1,6 +1,6 @@
-# Webots runtime validation
+# Laboratory checks, 8-9 November 2026
 
-This record separates behaviours observed in Webots from unit-test results and from work that still needs evaluation. It does not claim results for a physical robot.
+These early checks covered the Webots controller. See the [December results](validation-2026-12-29.md) for the later classroom and laboratory trials.
 
 ## Environment and method
 
@@ -23,13 +23,3 @@ This record separates behaviours observed in Webots from unit-test results and f
 | Open conversation through the controller | A generic conversational input was passed to the controller. The local model returned a valid response; Webots logged `local_dialogue: spoken`, a Speaker response start, and matching face and arm emotion updates (`neutral` in this run). | The Ollama-to-controller-to-Webots output path completed. The input was injected after transcription, so this did not measure microphone-to-dialogue performance or prove that the response audio was audible to a listener. |
 
 These are single-run functional observations, not a statistically meaningful performance evaluation. Webots also emitted warnings that optional sound assets could not be fetched in the restricted environment; this did not prevent the controller behaviours above from completing.
-
-## Still to validate
-
-- Repeat the functional checks over the planned technical-trial set and retain the observed trial results.
-- Measure microphone transcription and intent accuracy with live spoken commands, including rejection of unclear or low-confidence speech.
-- Measure microphone-to-action response and spoken dialogue latency over multiple runs, with warm and cold local-model starts.
-- Runtime-test the llama.cpp backend if it remains a supported deployment option.
-- Test carpet traction, turning, stopping distance and repeated braking across the configured floor materials.
-- Measure face, arm, and speech synchronisation rather than treating successful channel starts as proof of synchrony.
-- Keep all conclusions scoped to the simulated Webots robot; hardware validation is a separate future stage.

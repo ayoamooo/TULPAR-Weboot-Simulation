@@ -1,7 +1,7 @@
 # TULPAR verification, 29 December 2026
 
-The [plan](roadmap.md) separates the interactive Aktobe robot from the
-fixed [D1 laboratory](d1-evaluation.md). These tests used a virtual Webots
+We evaluated the [Aktobe classroom](aktobe.md) and the
+[D1 laboratory](d1-evaluation.md) separately. These tests used a virtual Webots
 camera and synthetic English speech on one Windows machine. The model server
 ran locally. No person was recorded. The [review guide](integrated-review.md)
 explains how to repeat the experiments and inspect the evidence.

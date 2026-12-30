@@ -1,6 +1,7 @@
-# TULPAR simulation runbook
+# Manual laboratory trials
 
-This guide covers the planned 40-trial Webots evaluation. It records simulated outcomes only; it does not establish performance of the physical robot. Do not fill in results that were not observed in Webots.
+This guide covers the original 40 manually scored Webots trials. For the
+144 automated trials, use the [D1 evaluation guide](d1-evaluation.md).
 
 ## 1. Prepare the run
 
@@ -55,9 +56,18 @@ python -m core.trial_analysis
 
 The summary uses only rows and events that were recorded. It reports unmeasured values as unavailable rather than filling gaps with estimates. Check that each planned ID appears once in the results CSV and compare the logged outcome with the visible run before using any figures in the report.
 
+### Reading the event log
+
+- Movement response: valid command receipt to the first simulated drive command. The event log stores this as `movement.started.response_time_s`.
+- Stop time: valid stop receipt to all four wheel sensors remaining below 0.05 rad/s for three consecutive samples. This is a simulated wheel-motion estimate, not a physical braking measurement.
+- Front range safety: the Webots sonar surrogate treats the configured maximum-range return as a clear path, pauses and retries once on an invalid reading, stops on a second consecutive invalid reading, and stops for an obstacle within 0.25 m of the sensor. This is a controller fault-injection check, not a validation of the physical VL53L0X.
+- Surface contact: the scene assigns separate track-to-floor, track-to-carpet, and track-to-table Coulomb friction settings. The current coefficients (0.85, 1.15, and 0.95 respectively) are provisional simulation inputs, not measured material values; compare motion on both surfaces during the pilot and revise them before interpreting results.
+- Greeting response: valid greeting receipt to the first simulated shoulder movement. The event log stores this as `greeting.gesture_started.response_time_s`.
+- Synchronisation: compare the simulated timestamps of `voice_output.started`, `face_display.emotion_started`, `arm_pose.emotion_started`, `movement.started`, and `greeting.gesture_started` where those channels are active. No physical actuator or audio onset is measured by Webots timestamps.
+
 ## 5. Simulation limits
 
 - Voice trials depend on the local Vosk model and microphone working in the Webots controller process. Without them, keyboard controls test action logic only.
 - The marker gesture and target labels are simulated. The run does not validate a physical camera’s human-pose or pointing accuracy.
-- The approach uses Webots recognition and simulator pose data as documented in the README; it does not demonstrate fully autonomous navigation in an unstructured room.
+- The approach uses Webots recognition and simulator pose data as documented in the [laboratory guide](laboratory.md); it does not demonstrate fully autonomous navigation in an unstructured room.
 - Material friction values, sensing behaviour, stopping measurements, and timing remain simulation results or provisional inputs. They must not be presented as measured physical hardware performance.
