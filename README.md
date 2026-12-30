@@ -11,7 +11,10 @@ arms and facial display.
 
 Use Windows, Webots R2025a and Python 3.11 or later. Follow the
 [setup guide](docs/quick-start.md) to install the speech models and
-configure the local dialogue server. Then open **[START-AKTOBE.cmd](START-AKTOBE.cmd)**.
+configure the local dialogue server. Open [CHECK-TULPAR.cmd](CHECK-TULPAR.cmd)
+to check the installation without recording audio. Start the classroom with
+**[START-AKTOBE.cmd](START-AKTOBE.cmd)**. If Webots is installed elsewhere,
+set `WEBOTS_HOME` in your local settings.
 
 Click inside the 3D view. Speak in English or press **K** to type.
 Try “Go to the chair closest to the bookshelf and wave.” After confirming

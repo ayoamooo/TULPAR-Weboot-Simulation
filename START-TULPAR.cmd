@@ -1,7 +1,7 @@
 @echo off
 setlocal
 if exist "%~dp0START-TULPAR.local.cmd" call "%~dp0START-TULPAR.local.cmd"
-set "WEBOTS_HOME=C:\Program Files\Webots"
+if not defined WEBOTS_HOME set "WEBOTS_HOME=C:\Program Files\Webots"
 set "TULPAR_WEBOTS=%WEBOTS_HOME%\msys64\mingw64\bin\webotsw.exe"
 if not exist "%TULPAR_WEBOTS%" set "TULPAR_WEBOTS=%WEBOTS_HOME%\msys64\mingw64\bin\webots.exe"
 if not exist "%TULPAR_WEBOTS%" (
@@ -10,6 +10,13 @@ if not exist "%TULPAR_WEBOTS%" (
   exit /b 1
 )
 rem Keep evaluation and scripted playback out of the interactive launcher.
+pushd "%~dp0"
+python -B -m tools.preflight --quick
+if errorlevel 1 (
+  echo The full check is available in CHECK-TULPAR.cmd. Press K in the classroom for typed input.
+  pause
+)
+popd
 set "TULPAR_EVALUATION="
 set "TULPAR_AUTO_DEMO=0"
 if not defined TULPAR_LLM_BACKEND set "TULPAR_LLM_BACKEND=ollama"
