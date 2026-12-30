@@ -30,10 +30,12 @@ Press **S** to cancel or **J** to inspect the route and joint sensors.
 
 ## Evaluation
 
-The [December validation](docs/validation-2026-12-29.md) covered 19 classroom
-checks and 144 laboratory trials. In a separate continuous speech test,
-TULPAR recognised 29 of 30 requests on the first attempt. One noisy command
-needed clarification. These measurements used synthetic English speech.
+The [version 1.0 verification](docs/d3-verification.md) maps each D1
+requirement to its evidence. All 19 classroom checks and 144 laboratory
+trials passed. In a separate paced test, TULPAR recognised 29 of 30
+synthetic requests on the first attempt. One noisy command needed
+clarification. The [earlier comparison](docs/validation-2026-12-29.md)
+records how the greeting motion and timing changed during development.
 
 To run the full test suite, install the audio research dependencies as well.
 Use Python 3.11 or 3.12 from the repository root.
