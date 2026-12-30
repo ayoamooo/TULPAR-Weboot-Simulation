@@ -43,7 +43,7 @@ class HeadMotion:
                      for goal, angle, limit in zip(aim[0], self.angles, self.LIMITS))
 
     def sample(self, now, emotion, *, speaking=False, waving=False, locked=False,
-               navigating=False, bearing=None, thinking=False, emphasis=0.0):
+               navigating=False, bearing=None, thinking=False, emphasis=0.0, listening=False):
         if not math.isfinite(now):
             return self.angles
         dt = 0 if self.last_time is None else min(0.064, max(0, now - self.last_time))
@@ -106,6 +106,14 @@ class HeadMotion:
                     pursuit = 12.
             elif thinking or emotion == "thinking":
                 yaw, pitch = -0.23, -0.14
+                if self.natural_cues:
+                    # Let the eyes return towards the speaker during a long wait.
+                    yaw += .054 * (1 + math.sin(now * 1.7))
+                    pitch += .025 * (1 + math.sin(now * 1.3))
+            elif listening and self.natural_cues and not speaking:
+                # Settle towards the operator only while voice activity is present.
+                yaw, pitch = 0., -.055
+                pursuit = 10.
             if speaking and self.natural_cues:
                 # Match the arm emphasis to the speech cues, with smaller
                 # head movements than the separate nod gesture.

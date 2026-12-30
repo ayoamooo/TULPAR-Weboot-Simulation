@@ -969,7 +969,10 @@ class TulparController:
         if room and state["speaking"] and getattr(self, "playback_start", None) is not None:
             accent = accent_at(getattr(self, "speech_accents", ()), now - self.playback_start)
             emphasis = abs(accent)
+        gate = getattr(getattr(self, "voice_listener", None), "voice_gate", None)
+        listening = bool(room and getattr(self, "voice_input_active", False) and gate and gate.active)
         head = self.head_motion.sample(now, self.emotion, emphasis=emphasis, navigating=navigating,
+                                       listening=listening,
                                        bearing=bearing, thinking=self.dialogue_pending_epoch is not None,
                                        **state)
         arms = self.gestures.sample(now, self.emotion, emphasis=emphasis,

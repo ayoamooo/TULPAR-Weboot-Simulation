@@ -29,6 +29,7 @@ class GestureMotion:
         self.wave_time = None
         self.wave_side = "right"
         self.wrists = (0., 0.)
+        self.wrist_accent = 0.
 
     def sample(self, time_s, emotion, *, speaking=False, waving=False, locked=False, emphasis=0.0,
                navigating=False, accent=0.):
@@ -38,6 +39,7 @@ class GestureMotion:
         self.last_time = time_s
         if locked:
             self.speech_time = self.wave_time = None
+            self.wrist_accent = 0.
             return self.angles
         if self.natural_cues and navigating:
             # Fold the hands close during a turn, even if announcing a new
@@ -68,8 +70,13 @@ class GestureMotion:
             roll += .16 * math.sin(math.pi * self.speech_time / .48) ** 2
         wrists = (-roll, roll)
         if self.natural_cues and speaking and not waving:
-            wrists = (-min(1.36, roll + .37 * max(0., -accent)),
-                      min(1.36, roll + .37 * max(0., accent)))
+            # The wrist follows the shoulder rather than peaking with it.
+            follow = self.wrist_accent
+            self.wrist_accent = follow + (accent - follow) * (1 - math.exp(-dt / .085))
+            wrists = (-min(1.36, roll + .37 * max(0., -self.wrist_accent)),
+                      min(1.36, roll + .37 * max(0., self.wrist_accent)))
+        else:
+            self.wrist_accent = 0.
         if waving:
             # Lift before waving, independent of how long the simulation has run.
             self.wave_time = 0. if self.wave_time is None else self.wave_time + dt
