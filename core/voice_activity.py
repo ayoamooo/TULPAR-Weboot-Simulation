@@ -36,10 +36,11 @@ class VoiceActivityGate:
         pre_roll_frames: int = 16,
         activation_speech_frames: int = 12,
         release_silence_frames: int = 24,
+        query_silence_frames: int = 20,
     ):
         if pre_roll_frames < activation_speech_frames:
             raise ValueError("Pre-roll must contain at least the activation frame count.")
-        if activation_speech_frames < 1 or release_silence_frames < 1:
+        if min(activation_speech_frames, release_silence_frames, query_silence_frames) < 1:
             raise ValueError("Voice activity frame thresholds must be positive.")
         self.vad = vad
         self.sample_rate = sample_rate
@@ -47,6 +48,7 @@ class VoiceActivityGate:
         self.pre_roll_frames = pre_roll_frames
         self.activation_speech_frames = activation_speech_frames
         self.release_silence_frames = release_silence_frames
+        self.query_silence_frames = min(query_silence_frames, release_silence_frames)
         self.read_only_end = False
         self._pre_roll = deque(maxlen=pre_roll_frames)
         self.active = False
@@ -77,7 +79,7 @@ class VoiceActivityGate:
             self._silence_frames += 1
         # End a complete read-only question sooner. Only a final decode
         # can be dispatched, and the next speech frame cancels the hint.
-        release = min(20, self.release_silence_frames) if self.read_only_end else self.release_silence_frames
+        release = self.query_silence_frames if self.read_only_end else self.release_silence_frames
         if self._silence_frames >= release:
             self.active = False
             self.read_only_end = False

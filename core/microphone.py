@@ -31,6 +31,7 @@ def make_voice_gate(aggressiveness, *, interactive, second_pass):
     return VoiceActivityGate(
         webrtcvad.Vad(mode),
         activation_speech_frames=8 if interactive else 12,
+        query_silence_frames=14 if interactive and second_pass else 20,
         release_silence_frames=(29 if interactive else 36) if second_pass else 24,
     )
 

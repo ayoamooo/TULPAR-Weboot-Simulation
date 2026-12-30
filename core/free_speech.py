@@ -75,13 +75,14 @@ def short_utterance(pcm, alternative):
     """Bound both duration (including VAD padding) and transcript complexity."""
     if 0 < len(pcm) <= 3 * 16000 * 2 and len(alternative.split()) <= 6:
         return True
-    # A greeting and a polite preamble can triple a simple question's
-    # duration. Use its grammatical tail to choose the decoder only. Both
-    # decoders still receive the entire utterance, including any negation.
+    # A recognition error in a single noun must not force a fast question
+    # into the long decoder. This is only a scheduling decision. Both models
+    # receive the full audio, and the same safety checks apply to the result.
     if 0 < len(pcm) <= 6 * 16000 * 2:
-        from core.classroom_plan import room_count_query
-        tail = re.search(r"\b(?:how many|count)\b.*", alternative.lower())
-        return bool(tail and room_count_query(tail[0].replace(" or in ", " in ")))
+        tokens = alternative.casefold().split()
+        if len(tokens) > 16 or {"then", "and", "after", "before", "instead"}.intersection(tokens):
+            return False
+        return bool({"what", "where", "when", "who", "how", "why", "which", "count"}.intersection(tokens))
     return False
 
 
@@ -150,7 +151,7 @@ def reconcile(text, alternative, *, strong=False):
 
 
 class SecondPass:
-    """One worker, one pending utterance. A new turn invalidates older audio."""
+    """One bounded queue per decoder. An obsolete long turn cannot block a short one."""
     def __init__(self, root, path, deliver, error, *, short_path=None):
         self.root, self.path = root, path
         self.short_path = short_path
@@ -158,6 +159,8 @@ class SecondPass:
         self.lock = Lock()
         self.generation = 0
         self.pending = Queue(maxsize=1)
+        self.brief = Queue(maxsize=1)
+        self.replaced = 0
         self.ready = self.closed = False
 
     def start(self):
@@ -168,22 +171,63 @@ class SecondPass:
             self.generation += 1
             if self.closed:
                 return
-            try:
-                self.pending.get_nowait()
-            except Empty:
-                pass
+            for queue in (self.pending, self.brief):
+                try:
+                    queue.get_nowait()
+                except Empty:
+                    pass
+                if close:
+                    queue.put_nowait(None)
             if close:
                 self.closed = True
                 self.ready = False
-                self.pending.put_nowait(None)
 
     def submit(self, generation, audio, alternative, timestamps=None, *, strong=False):
         with self.lock:
-            if self.ready and not self.closed and generation == self.generation:
+            if not self.ready or self.closed or generation != self.generation:
+                return False
+            queue = self.brief if self.short_path and short_utterance(audio, alternative) else self.pending
+            job = (generation, audio, alternative, timestamps, strong)
+            try:
+                queue.put_nowait(job)
+            except Full:
                 try:
-                    self.pending.put_nowait((generation, audio, alternative, timestamps, strong))
-                except Full:
+                    queue.get_nowait()
+                    self.replaced += 1
+                except Empty:
                     pass
+                queue.put_nowait(job)
+            return True
+
+    def _publish(self, job, decoded, decoder):
+        generation, _, alternative, timestamps, strong = job
+        result = reconcile(decoded, alternative, strong=strong)
+        if result is None and timestamps is not None and len(alternative.split()) >= 2:
+            result = UnclearSpeech.from_decodes(decoded, alternative)
+        with self.lock:
+            if not self.closed and generation == self.generation and result:
+                self.deliver(timed(result, timestamps, decoder))
+
+    def _brief_loop(self, model):
+        while (job := self.brief.get()) is not None:
+            try:
+                decoded = transcribe(model, job[1], job[2])
+            except Exception:
+                # Disable the failed lane, preserving the newest complete turn
+                # even if the failed decode was already superseded.
+                with self.lock:
+                    if self.closed:
+                        return
+                    self.short_path = None
+                    try:
+                        job = self.brief.get_nowait()
+                    except Empty:
+                        pass
+                self.error("Short speech recognition failed. Retrying with the main local recogniser.")
+                self.submit(*job[:4], strong=job[4])
+                return
+            self._publish(job, decoded, "whisper_base")
+            del decoded, job
 
     def run(self):
         try:
@@ -198,32 +242,20 @@ class SecondPass:
             with self.lock:
                 if self.closed:
                     return
+                if short is not None:
+                    Thread(target=self._brief_loop, args=(short,), name="tulpar-short", daemon=True).start()
                 self.ready = True
             while True:
                 job = self.pending.get()
                 if job is None:
                     break
-                generation, audio, alternative, timestamps, strong = job
-                fast = short is not None and short_utterance(audio, alternative)
-                try:
-                    decoded = transcribe(short if fast else model, audio, alternative)
-                except Exception:
-                    if not fast:
-                        raise
-                    short = self.short_path = None
-                    fast = False
-                    self.error("Short speech recognition failed. Retrying with the main local recogniser.")
-                    decoded = transcribe(model, audio, alternative)
-                result = reconcile(decoded, alternative, strong=strong)
-                # Request a repeat only with evidence that Vosk also heard
-                # words. Never fall back to a guessed action from a weak decode.
-                if result is None and timestamps is not None and len(alternative.split()) >= 2:
-                    result = UnclearSpeech.from_decodes(decoded, alternative)
-                del audio, job, alternative, decoded
-                with self.lock:
-                    if not self.closed and generation == self.generation and result:
-                        self.deliver(timed(result, timestamps, "whisper_base" if fast else "whisper"))
-                del result
+                if self.short_path and short_utterance(job[1], job[2]):
+                    self.submit(*job[:4], strong=job[4])
+                else:
+                    self._publish(job, transcribe(model, job[1], job[2]), "whisper")
+                del job
         except Exception:
             self.invalidate(close=True)
             self.error("Local Whisper unavailable. Continuing with Vosk.")
+        finally:
+            self.invalidate(close=True)

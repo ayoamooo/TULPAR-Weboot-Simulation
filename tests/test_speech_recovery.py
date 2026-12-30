@@ -13,6 +13,22 @@ from tools.classroom_checks import SUITES, main
 
 
 class SpeechRecoveryTests(unittest.TestCase):
+    def test_fast_endpoint_is_limited_to_completed_questions(self):
+        for hinted, expected in ((True, 14), (False, 29)):
+            vad = MagicMock()
+            gate = VoiceActivityGate(vad, activation_speech_frames=1,
+                                     release_silence_frames=29, query_silence_frames=14)
+            frame = bytes(FRAME_BYTES)
+            vad.is_speech.return_value = True
+            gate.process(frame)
+            gate.read_only_end = hinted
+            vad.is_speech.return_value = False
+            for _ in range(expected - 1):
+                self.assertFalse(gate.process(frame).ended)
+            end = gate.process(frame)
+            self.assertTrue(end.ended)
+            self.assertEqual(end.early, hinted)
+
     def test_brief_addressed_followups_interrupt_without_authorising_actions(self):
         from core.free_speech import reconcile
         reply = "Light scatters as it passes through the atmosphere."

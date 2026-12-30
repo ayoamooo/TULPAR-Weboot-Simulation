@@ -92,6 +92,10 @@ class VoiceStreamTests(unittest.TestCase):
         query = "a robot could you tell me how many chairs or in this room"
         self.assertTrue(short_utterance(bytes(130000), query))
         self.assertFalse(short_utterance(bytes(130000), query + " and then go to the door"))
+        self.assertTrue(short_utterance(bytes(130000), "could you tell me how many desks or in his classroom"))
+        self.assertTrue(short_utterance(bytes(130000), "do you happen to know which exit is closer"))
+        self.assertFalse(short_utterance(bytes(130000), "where is it then go straight to it"))
+        self.assertFalse(short_utterance(bytes(220000), "where is the bookcase"))
 
     def test_fast_model_failure_preserves_main_decoder_and_timestamp(self):
         reports, delivered = [], []

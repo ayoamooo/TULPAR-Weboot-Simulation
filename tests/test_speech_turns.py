@@ -95,6 +95,46 @@ class SpeechTests(unittest.TestCase):
         self.assertIsNone(reconcile("Move", ""))
         self.assertIsInstance(reconcile("Could you greet me", "could you great me"), SpeechTurn)
 
+    def test_a_short_correction_preempts_a_stalled_long_decode(self):
+        started, release, heard = Event(), Event(), Event()
+        turns = []
+        def decode(model, pcm, alternative):
+            if model == "large":
+                started.set()
+                release.wait(5)
+                return "Go to the board"
+            return "Could you explain that"
+        def receive(result):
+            turns.append(result.text)
+            heard.set()
+        worker = SecondPass(Path("."), Path("large"), receive, self.fail, short_path=Path("small"))
+        with patch("core.free_speech.load_model", side_effect=["large", "small"]), patch(
+                "core.free_speech.transcribe", side_effect=decode):
+            worker.pending.put((0, bytes(210000), "", None, False))
+            thread = Thread(target=worker.run, daemon=True)
+            thread.start()
+            try:
+                self.assertTrue(started.wait(3))
+                worker.invalidate()
+                self.assertTrue(worker.submit(worker.generation, b"second", ""))
+                self.assertTrue(heard.wait(2))
+            finally:
+                release.set()
+                worker.invalidate(close=True)
+                thread.join(3)
+            self.assertEqual(turns, ["Could you explain that"])
+            self.assertFalse(thread.is_alive())
+
+    def test_pending_queue_keeps_the_latest_complete_hypothesis(self):
+        worker = SecondPass(Path("."), Path("."), self.fail, self.fail)
+        worker.ready = True
+        self.assertTrue(worker.submit(0, b"older", ""))
+        self.assertTrue(worker.submit(0, b"newer", ""))
+        self.assertEqual(worker.pending.get_nowait()[1], b"newer")
+        self.assertEqual(worker.replaced, 1)
+        worker.invalidate(close=True)
+        self.assertFalse(worker.submit(0, b"stale", ""))
+
     def test_cancelled_worker_drops_old_decode(self):
         started, release, delivered = Event(), Event(), Event()
         output = []
