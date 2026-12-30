@@ -651,16 +651,16 @@ class TaskTests(unittest.TestCase):
 
     def test_dialogue_window_is_bounded_and_recall_does_not_reenter_history(self):
         r, c = self.room, self.c
-        for i in range(14):
+        for i in range(22):
             r.receive(Request(1, f"My project number is {i}", (), ""), Plan(response="All right."))
-        self.assertEqual(len(c.dialogue_history), 24)
+        self.assertEqual(len(c.dialogue_history), 40)
         self.assertEqual(c.dialogue_history[0], ("user", "My project number is 2"))
         before = list(c.dialogue_history)
         r.handle("What did I say about my project?", semantic=True)
         job = c.dialogue_requests.get_nowait()
         r.receive(job, job.run())
         self.assertEqual(c.dialogue_history, before)
-        self.assertIn("number is 13", c.say.call_args.args[0])
+        self.assertIn("number is 21", c.say.call_args.args[0])
         self.assertEqual(r.recent_exchanges, before)
 
     def test_lesson_recall_is_read_only_and_never_added_to_planning_history(self):

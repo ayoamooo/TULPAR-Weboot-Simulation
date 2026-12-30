@@ -71,7 +71,10 @@ explanations can still contain factual errors.
 
 Ask “What did I say about my astronomy project?” after mentioning it in an
 ordinary conversation. TULPAR selects one exchange by matching topic words
-in up to 12 recent exchanges held in memory. It can miss synonyms. Requests
+in up to 20 recent exchanges held in memory. To return to an earlier subject
+after a topic change, try “Going back to leaves, why do they change colour?”
+An explicit topic selects a past exchange for a spoken reply only. It cannot
+restart a movement. The search can miss synonyms. Requests
 for a speaker’s words quote that speaker directly. For a recap of a discussion,
 the local model receives the matched exchange through a speech-only request. Camera
 readings and movement plans stay separate. Restarting clears the history.

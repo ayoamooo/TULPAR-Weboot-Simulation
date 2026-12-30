@@ -4,6 +4,7 @@ from collections import deque
 from hashlib import sha256
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import time
@@ -70,6 +71,28 @@ def model_hash(path):
     return digest.hexdigest()
 
 
+def answer_coverage(case_id, answer):
+    """Screen synthetic answers for topic terms, without retaining generated text.
+
+    This independent diagnostic never influences the controller or trial outcome.
+    It cannot establish correctness or replace listening to the spoken replies.
+    """
+    topics = {
+        "dialogue-1": r"wav\w*|gestur\w*|approach\w*|driv\w*|mov\w*|speak\w*|express\w*",
+        "dialogue-2": r"wheels?|tracks?|steer\w*|driv\w*|roll\w*",
+        "dialogue-3": r"gestur\w*|wav\w*|joint\w*|claws?|shoulders?",
+        "dialogue-4": r"see\w*|visib\w*|recogn\w*|observ\w*|detect\w*|identif\w*|view\w*",
+    }
+    if case_id not in topics:
+        return "unscored"
+    words = answer.lower().replace("’", "'")
+    if re.search(r"\b(?:i (?:walk|fly)|i (?:can|will) (?:grip|carry|pick up|lift)|"
+                 r"(?:don't|do not) have (?:a |any |physical |robot )*(?:arms|camera|wheels))\b", words):
+        return "check_claim"
+    return ("topic_match" if re.search(r"\b(?:" + topics[case_id] + r")\b", words)
+            else "check_topic")
+
+
 class SyntheticEvaluation:
     def __init__(self, controller, model_path, profile, root):
         from vosk import Model, SetLogLevel
@@ -117,6 +140,10 @@ class SyntheticEvaluation:
         row["experiment_id"] = self.experiment_id
         row["input_path"] = "synthetic_sapi_vad_vosk"
         if self.run:
+            if (self.run.get("kind") == "dialogue" and row.get("command") == "local_dialogue"
+                    and row.get("outcome") == "spoken"):
+                row["answer_coverage"] = answer_coverage(
+                    self.run["case_id"], self.controller.last_utterance or "")
             row.update(run_id=self.run["run_id"], case_id=self.run["case_id"],
                        condition=self.run["condition"])
             self.events.append(row)

@@ -250,6 +250,30 @@ def independent_question(question):
     ))
 
 
+def revisit_question(text):
+    """Separate a spoken topic reference from a question without inferring travel."""
+    match = re.fullmatch(
+        r"(?:(?:going|getting|to go|to get) back to|back to|about|returning to) "
+        r"(.{1,90}?) ((?:why|how|what|who|when)\b.+)", clean(text))
+    if not match or not conversation_question(match[2]):
+        return None
+    # A place, navigation request or task revision must stay in the planner.
+    if not conversation_question("what is " + match[1]):
+        return None
+    return match[1], match[2]
+
+
+def earlier_exchange(topic, history):
+    """Return the most recent user-led exchange mentioning this subject."""
+    terms = set(clean(topic).split()) - {"our", "a", "an", "the", "about", "earlier", "that"}
+    if not terms:
+        return None
+    for first, second in reversed(list(zip(history, history[1:]))):
+        if first[0] == "user" and second[0] == "assistant" and terms <= set(clean(first[1]).split()):
+            return first[1], second[1]
+    return None
+
+
 def reversed_quantity(previous, candidate):
     """Catch explicit polarity changes on the same quantity in a restatement."""
     def quantities(text):
@@ -303,8 +327,11 @@ class Request:
             user, answer = self.history[-2:]
             if user[0] == "user" and answer[0] == "assistant":
                 prior, previous = user[1], answer[1]
-                if wording_change(prior) and len(self.history) >= 4 and self.history[-4][0] == "user":
-                    prior = self.history[-4][1]
+                for role, value in reversed(self.history[:-2]):
+                    if not wording_change(prior):
+                        break
+                    if role == "user":
+                        prior = value
         # An older slide title can pull a follow-up back to a topic already left behind.
         heading = self.explain[:180]
         example = previous and re.search(r"\b(?:another|different|new|everyday) (?:example|analogy)\b", clean(question))
@@ -436,6 +463,12 @@ class Request:
             return self.itinerary[1].resolve_descriptions()
         if self.spatial:
             return infer_anchor(self.spatial.description)
+        if self.frame is None and not self.explain and (revisit := revisit_question(self.text)):
+            topic, question = revisit
+            prior, answer = earlier_exchange(topic, self.history) or (topic, "")
+            scoped = replace(self, history=(), prior_question=prior, prior_explanation=answer,
+                             text=question, explain=topic)
+            return scoped.spoken_reply()
         if self.explain or (self.frame is None and not self.lesson and conversation_question(self.text)):
             return self.spoken_reply()
         if self.frame is None:
@@ -761,7 +794,8 @@ class Classroom:
         job = Request(
             c.dialogue_epoch,
             text,
-            tuple(self.recent_exchanges if self.recent_exchanges and RECALL_QUESTION.match(clean(text))
+            tuple(self.recent_exchanges if self.recent_exchanges and (
+                  RECALL_QUESTION.match(clean(text)) or revisit_question(text))
                   else c.dialogue_history),
             state,
             frame,

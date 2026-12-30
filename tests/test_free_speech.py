@@ -143,7 +143,7 @@ class MeaningTests(unittest.TestCase):
         model.return_value = proposal("go_shelf")
         self.assertFalse(infer_plan(q, topic + recent, "").steps)
         model.reset_mock()
-        for history in (recent, topic + recent * 3, (("assistant", "astronomy"),)):
+        for history in (recent, topic + recent * 5, (("assistant", "astronomy"),)):
             self.assertFalse(infer_plan(q, history, "").steps)
             model.assert_not_called()
 

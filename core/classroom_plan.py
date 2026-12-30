@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from core.classroom_map import LABELS, FURNITURE
 from core.room_memory import place_name
 from core.command_policy import EMOTIONS, parse_spoken_command, strip_conversation_wake_word
-from core.dialogue import DialogueError, model_identity, request_structured
+from core.dialogue import DialogueError, ROBOT_FACTS, model_identity, request_structured
 
 SELECTORS = {
     "nearest_chair": "nearest chair",
@@ -879,7 +879,7 @@ def lesson_return(text, history, state, referent):
 
 # Ordinary conversation is kept only for this session. A longer history must
 # not grow the action prompt or turn an old utterance into permission to move.
-SESSION_MESSAGES = 24
+SESSION_MESSAGES = 40
 RECALL_QUESTION = re.compile(
     r"^(?:what (?:did (?:(?:i|you) (?:just |first |last )?|we )(?:say|ask|mention|discuss|tell you|tell me|talk)|were we talking)|"
     r"(?:can you |could you |please )?remind me (?:what|which)|"
@@ -997,7 +997,7 @@ def infer_plan(text, history, state, *, alternative="", referent=None, lesson=Fa
         if NEGATIVE.search(phrase):
             return Plan(("discuss_topic",))
     use_focus = bool(referent and references_focus(clean(text)))
-    system = SYSTEM + "\nCurrent state: " + state[:520]
+    system = SYSTEM + "\n" + ROBOT_FACTS + "\nCurrent state: " + state[:520]
     if use_focus:
         system += ("\nThe user is referring to the previously discussed object. "
                    "Use go_focus for travel, face_focus for orientation or locate_focus "

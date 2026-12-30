@@ -76,7 +76,11 @@ outcomes. Keep pilot, individual debug runs and full experiments separate.
   consecutive wheel samples at or below 0.05 rad/s. The 200 ms stop target runs
   from command dispatch, excluding recognition latency.
 - A dialogue pass checks the response structure and output labels. Review spoken
-  answers separately for relevance. The checks cannot establish microphone accuracy,
+  answers separately for relevance. On new runs the local dialogue event also
+  carries an `answer_coverage` category. This screens for terms related to
+  each test question and flags a few incompatible claims for review. It never
+  changes a trial verdict. A topic match does not prove factual accuracy.
+  The checks cannot establish microphone accuracy,
   user satisfaction, emotion recognition accuracy or physical robot performance.
 
 The manifest contains fixed synthetic prompts. No microphone recordings, live
