@@ -222,6 +222,18 @@ class VoiceStreamTests(unittest.TestCase):
         for recognizer, samples in ((mic.recognizer, [b"B", b"C"]), (mic.stop_decoder, [b"b", b"c"])):
             self.assertEqual([c.args[0] for c in recognizer.AcceptWaveform.call_args_list], samples)
 
+    def test_quiet_signal_gain_is_bounded_and_yields_to_loud_onsets(self):
+        from core.voice_noise import StationaryNoise
+        filt = StationaryNoise()
+        quiet = array("h", (round(140 * math.sin(.12 * i)) for i in range(FRAME_BYTES // 2)))
+        for _ in range(8):
+            lifted = array("h", filt.process(quiet.tobytes()))
+        self.assertGreater(max(lifted), 2 * max(quiet))
+        self.assertLessEqual(max(lifted), 4 * max(quiet))
+        impulse = array("h", [32767, -32768] + [0] * (len(quiet) - 2))
+        self.assertEqual(filt.process(impulse.tobytes()), impulse.tobytes())
+        self.assertEqual(filt.process(bytes(FRAME_BYTES)), bytes(FRAME_BYTES))
+
     def test_noise_filter_bypasses_quiet_input_and_preserves_dynamic_speech_energy(self):
         from core.voice_noise import StationaryNoise
         try:

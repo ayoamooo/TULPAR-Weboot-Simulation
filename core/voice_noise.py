@@ -21,6 +21,25 @@ class StationaryNoise:
         self.profile = self.previous = self.tail = None
         self.release = 0
         self.below_floor = 0
+        self.speech_peak = 0.
+        self.gain = 1.
+
+    def lift(self, samples, rms):
+        """Raise quiet speech without raising sustained noise or clipping peaks."""
+        np = self.np
+        self.speech_peak = max(rms, self.speech_peak * .976)
+        threshold = max(42., self.floor * 2.5)
+        target = (min(4., 1650. / self.speech_peak) if rms > threshold else 1.)
+        target = max(1., target)
+        peak = float(np.max(np.abs(samples)))
+        limit = max(1., 30900. / max(1., peak))
+        # Let gain build over syllables. A loud onset preempts the ramp.
+        old = min(limit, self.gain)
+        new = min(limit, old + (target - old) * (.38 if target > old else .65))
+        self.gain = new if new > 1.015 else 1.
+        if old == self.gain == 1.:
+            return samples
+        return samples * np.linspace(old, self.gain, len(samples))
 
     def process(self, frame):
         if len(frame) != FRAME_BYTES:
@@ -52,7 +71,8 @@ class StationaryNoise:
             else:
                 self.floor += .2 * (candidate - self.floor)
         if self.previous is None:
-            return frame
+            raised = self.lift(x, rms)
+            return frame if raised is x else np.rint(raised).astype("<i2").tobytes()
 
         spectrum = np.fft.rfft(self.window * np.concatenate((self.previous, x)))
         power = np.abs(spectrum) ** 2
@@ -70,4 +90,8 @@ class StationaryNoise:
         self.previous, self.tail = x, filtered[len(x):]
         if self.release > 4:
             out *= max(.025, .5 ** (self.release - 4))
+        if self.floor < 100.:
+            out = self.lift(out, math.sqrt(float(out @ out) / len(out)))
+        else:
+            self.gain = 1.
         return np.clip(np.rint(out), -32768, 32767).astype("<i2").tobytes()
