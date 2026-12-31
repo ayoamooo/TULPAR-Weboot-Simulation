@@ -161,7 +161,7 @@ def read_furniture(nodes):
     return result
 
 
-def relative_positions(places, xy, yaw):
+def relative_positions(places, xy, yaw, *, include_bearing=False):
     """Distance and bearing to each object, not to its parking point."""
     if not all(math.isfinite(v) for v in (*xy, yaw)):
         return {}
@@ -170,7 +170,8 @@ def relative_positions(places, xy, yaw):
         target = place.stand if key in {"home", "centre", "back"} else place.face
         dist = math.dist(xy, target)
         angle = math.atan2(target[1] - xy[1], target[0] - xy[0]) - yaw
-        bearing = math.degrees(math.atan2(math.sin(angle), math.cos(angle)))
+        radians = math.atan2(math.sin(angle), math.cos(angle))
+        bearing = math.degrees(radians)
         if dist < 0.12:
             direction = "here"
         elif abs(bearing) < 18:
@@ -182,7 +183,7 @@ def relative_positions(places, xy, yaw):
                 "behind and " if abs(bearing) > 108 else "ahead and " if abs(bearing) < 72 else ""
             )
             direction += "to my left" if bearing > 0 else "to my right"
-        result[key] = dist, direction
+        result[key] = (dist, direction, radians) if include_bearing else (dist, direction)
     return result
 
 

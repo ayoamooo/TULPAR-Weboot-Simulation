@@ -642,7 +642,7 @@ class Classroom:
         c.approach_motion_started = False
         c.cancel_pending_dialogue()
 
-    def positions(self):
+    def positions(self, *, include_bearing=False):
         c = self.c
         if not self.drive.key:
             self.drive.refresh()
@@ -652,7 +652,7 @@ class Classroom:
             {**self.drive.places, **{
                 key: Place((r.x, r.y), (r.x, r.y))
                 for key, r in self.drive.rects.items() if key.startswith("chair_")
-            }}, c.gps.getValues()[:2], c.imu.getRollPitchYaw()[2]
+            }}, c.gps.getValues()[:2], c.imu.getRollPitchYaw()[2], include_bearing=include_bearing
         )
 
     def resolve(self, key, previous=None):
@@ -737,13 +737,15 @@ class Classroom:
         if not key:
             self.c.say("I don't have a stable position for that object yet.")
             return True
-        positions = self.positions()
+        positions = self.positions(include_bearing=True)
         if key not in positions:
             self.c.say("I can't get my position right now.")
             return True
-        distance, direction = positions[key]
+        distance, direction, bearing = positions[key]
         verb = "are" if key == "windows" else "is"
-        self.c.say(f"The {place_name(key)} {verb} {direction}, about {distance:.1f} metres away.")
+        # The voice and the gesture describe one snapshot, even for a moving chair.
+        self.c.say(f"The {place_name(key)} {verb} {direction}, about {distance:.1f} metres away.",
+                   referent_bearing=bearing if distance >= .12 and not self.drive.key else None)
         self.mentioned = key
         return True
 

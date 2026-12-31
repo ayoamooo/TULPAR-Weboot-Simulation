@@ -33,6 +33,11 @@ def joint_summary(records):
         "nod_span_rad": spread([row[1:2] for row in phase("nod")]),
         "speech_span_rad": spread(speech),
         "turn_lead_rad": max(abs(row[0]) for row in phase("turn")),
+        "directed_lift_rad": min(max(row[other] - row[arm] for row in phase(name))
+                                 for name, arm, other in (("present-left", 2, 3), ("present-right", 3, 2))),
+        "directed_yaw_rad": min(max(row[0] for row in phase("present-left")),
+                                max(-row[0] for row in phase("present-right"))),
+        "presentation_drive": max(abs(r["wheel_speed"]) for r in records if r["phase"].startswith("present-")),
         "idle_drive_command": max(abs(row["wheel_speed"]) for row in records if row["phase"] == "rest"),
     }
     return {k: round(v, 5) for k, v in summary.items()}
@@ -47,6 +52,8 @@ def check_summary(summary):
     assert summary["nod_span_rad"] > .09, summary
     assert .045 < summary["speech_span_rad"] < .25, summary
     assert .13 < summary["turn_lead_rad"] < .36, summary
+    assert summary["directed_lift_rad"] > .34 and summary["directed_yaw_rad"] > .28, summary
+    assert summary["presentation_drive"] == 0, summary
     assert summary["idle_drive_command"] == 0, summary
 
 
@@ -121,6 +128,11 @@ def review(c, step, folder, tick):
     advance("speech", 40)
     capture("speech")
     advance("settle", 170)
+    for side, key in (("left", "windows"), ("right", "door")):
+        c.room.describe_position(key)
+        advance("present-" + side, 29)
+        capture("present-" + side, (1.36, 0, .45))
+        advance("settle", 137)
     advance("rest", 100)
     c.set_camera_view("welcome")
     issue("face the windows")

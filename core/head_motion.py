@@ -37,14 +37,15 @@ class HeadMotion:
 
     def eye_lead(self, now):
         """Aim the eyes first, then ease them back as the neck catches up."""
-        aim = self.aim or self.route_aim
+        aim = self.aim if self.aim and now < self.aim[1] else self.route_aim
         if aim is None or now >= aim[1]:
             return 0., 0.
         return tuple(max(-1., min(1., (goal - angle) / limit))
                      for goal, angle, limit in zip(aim[0], self.angles, self.LIMITS))
 
     def sample(self, now, emotion, *, speaking=False, waving=False, locked=False,
-               navigating=False, bearing=None, thinking=False, emphasis=0.0, listening=False):
+               navigating=False, bearing=None, thinking=False, emphasis=0.0, listening=False,
+               presentation=None):
         if not math.isfinite(now):
             return self.angles
         dt = 0 if self.last_time is None else min(0.064, max(0, now - self.last_time))
@@ -91,6 +92,9 @@ class HeadMotion:
                 yaw, pitch = 0.26 * beat, 0.
         elif self.aim and now < self.aim[1]:
             yaw, pitch = self.aim[0]
+        elif presentation and self.natural_cues and speaking and not waving:
+            yaw, pitch = presentation.yaw, -.025 + .035 * presentation.lift
+            self.route_aim = ((yaw, pitch), now + .12)
         else:
             # A slight glance while listening. Keep both markers in view at rest.
             yaw = 0.065 * math.sin(now * 1.32) + 0.032 * math.sin(now * 0.53)

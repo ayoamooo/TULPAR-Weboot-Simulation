@@ -1223,9 +1223,11 @@ class TaskTests(unittest.TestCase):
     def test_rotating_the_robot_changes_the_answer(self):
         self.room.handle("How far is the screen from you?")
         self.assertIn("ahead", self.c.say.call_args.args[0])
+        self.assertLess(abs(self.c.say.call_args.kwargs["referent_bearing"]), .32)
         self.c.imu.getRollPitchYaw.return_value = (0, 0, math.pi)
         self.room.handle("Where is the screen?")
         self.assertIn("behind", self.c.say.call_args.args[0])
+        self.assertGreater(abs(self.c.say.call_args.kwargs["referent_bearing"]), 2.8)
 
     def move_chair(self, name="chair_1L_1", xy=(-1.3, -0.39), start=1):
         self.room.drive.nodes[name].getPosition.return_value = (*xy, 0)

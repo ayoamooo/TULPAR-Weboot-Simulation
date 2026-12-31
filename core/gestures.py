@@ -1,6 +1,32 @@
 """Shoulder lifts and independent wrist rotations for the Webots robot."""
 
 import math
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Presentation:
+    """A speech-bound glance and open palm. Positive bearings are to the robot's left."""
+
+    yaw: float
+    lift: float
+    side: float
+
+    @classmethod
+    def at(cls, bearing, elapsed):
+        if (bearing is None or not math.isfinite(bearing) or abs(bearing) > math.pi / 2
+                or not 0 <= elapsed < 1.8):
+            return None
+
+        def ease(t):
+            t = max(0., min(1., t))
+            return t * t * (3. - 2. * t)
+
+        # The gaze leads the hand and releases first. Close to centre both
+        # palms share the gesture, avoiding a flip at the centre line.
+        yaw = .42 * math.tanh(bearing / .42) * ease((1.55 - elapsed) / .53)
+        lift = ease((elapsed - .12) / .46) * ease((1.8 - elapsed) / .61)
+        return cls(yaw, lift, math.tanh(3.3 * bearing))
 
 
 class GestureMotion:
@@ -32,7 +58,7 @@ class GestureMotion:
         self.wrist_accent = 0.
 
     def sample(self, time_s, emotion, *, speaking=False, waving=False, locked=False, emphasis=0.0,
-               navigating=False, accent=0.):
+               navigating=False, accent=0., presentation=None):
         if not math.isfinite(time_s):
             return self.angles
         dt = 0.0 if self.last_time is None else max(0.0, min(0.1, time_s - self.last_time))
@@ -98,6 +124,15 @@ class GestureMotion:
                 wrists = (-wrists[1], -wrists[0])
         else:
             self.wave_time = None
+        if self.natural_cues and presentation and speaking and not waving and not navigating:
+            def present(old, target):
+                return old + presentation.lift * (target - old)
+
+            side = presentation.side
+            left = present(left, .17 - .28 * side)
+            right = present(right, .17 + .28 * side)
+            wrists = (present(wrists[0], -.82 - .45 * side),
+                      present(wrists[1], .82 - .45 * side))
         # Taper the last part of each movement without exceeding motor limits.
         def ease(old, target, cap):
             error = target - old

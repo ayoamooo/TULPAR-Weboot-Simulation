@@ -38,7 +38,7 @@ from core.dialogue import (
     warm_local_dialogue,
     warm_local_vision,
 )
-from core.gestures import GestureMotion
+from core.gestures import GestureMotion, Presentation
 from core.head_motion import HeadMotion
 from core.interaction import InteractionRecorder, JOINT_NAMES
 from core.voice_feedback import accent_at, accent_cues, aperture_at, speech_cues
@@ -734,7 +734,8 @@ class TulparController:
         self.recovery_until = now + 2.0
         self.log("recovery", "cue", reason=reason, emotion=emotion, gesture=gesture or "none")
 
-    def say(self, message, utterance_type="response"):
+    def say(self, message, utterance_type="response", *, referent_bearing=None):
+        self.speech_bearing = referent_bearing if utterance_type == "response" else None
         self.speech_cues = speech_cues(message)
         if getattr(self, "aktobe", False):
             self.speech_accents = accent_cues(self.speech_cues) if utterance_type != "safety" else ()
@@ -764,7 +765,8 @@ class TulparController:
                 if (head is not None and getattr(head, "gesture", None) is None
                         and not (head.aim and now < head.aim[1])
                         and not getattr(getattr(self, "room", None), "nod_until", 0)):
-                    head.glance(now)
+                    if self.speech_bearing is None:
+                        head.glance(now)
                     self._interaction_dispatch("gaze", kind=utterance_type)
         record = self._interaction_dispatch("speech", kind=utterance_type)
         self.last_robot_speech_wall = time.monotonic()
@@ -969,17 +971,21 @@ class TulparController:
                      waving=self.action == "wave", locked=self.emergency_stop)
         emphasis = self.speech_aperture(now)
         accent = 0.
+        presentation = None
         if room and state["speaking"] and getattr(self, "playback_start", None) is not None:
             accent = accent_at(getattr(self, "speech_accents", ()), now - self.playback_start)
             emphasis = abs(accent)
+            if not self.action and not state["locked"] and self.dialogue_pending_epoch is None:
+                presentation = Presentation.at(getattr(self, "speech_bearing", None),
+                                               now - self.playback_start)
         gate = getattr(getattr(self, "voice_listener", None), "voice_gate", None)
         listening = bool(room and getattr(self, "voice_input_active", False) and gate and gate.active)
         head = self.head_motion.sample(now, self.emotion, emphasis=emphasis, navigating=navigating,
-                                       listening=listening,
+                                       listening=listening, presentation=presentation,
                                        bearing=bearing, thinking=self.dialogue_pending_epoch is not None,
                                        **state)
         arms = self.gestures.sample(now, self.emotion, emphasis=emphasis,
-                                    navigating=navigating, accent=accent, **state)
+                                    navigating=navigating, accent=accent, presentation=presentation, **state)
         self.commanded_joints = head + arms + self.gestures.wrists
         for motor, angle in zip(self.pose_motors, self.commanded_joints):
             motor.setPosition(angle)
