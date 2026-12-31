@@ -782,6 +782,39 @@ class TaskTests(unittest.TestCase):
         self.assertFalse(r.queue or r.drive.key or r.lesson_origin or r.topic)
         c.recover.assert_called_once()
 
+    def test_settled_heading_does_not_mask_a_missed_parking_point(self):
+        c, drive = self.c, self.room.drive
+        self.assertTrue(drive.start(c, "door"))
+        drive.route.clear()
+        place = drive.places["door"]
+        xy = (place.stand[0] - .25, place.stand[1])
+        c.gps.getValues.return_value = (*xy, 0)
+        c.imu.getRollPitchYaw.return_value = (0, 0, math.atan2(place.face[1] - xy[1], place.face[0] - xy[0]))
+        for _ in range(4):
+            self.assertEqual(drive.step(c), "running")
+        self.assertEqual(drive.replans, 1)
+        self.assertTrue(drive.route)
+        self.assertFalse(any(call.args[1] == "pose_verified" for call in c.log.call_args_list))
+
+    def test_face_only_verifies_the_target_on_the_final_settling_tick(self):
+        c, drive = self.c, self.room.drive
+        self.assertTrue(drive.start(c, "board", face_only=True))
+        x, y = drive.places["board"].face
+        c.imu.getRollPitchYaw.return_value = (0, 0, math.atan2(y - START[1], x - START[0]))
+        for _ in range(3):
+            self.assertEqual(drive.step(c), "running")
+        node = drive.nodes["board"]
+        node.getPosition.return_value = (x, y + .4, 0)
+        self.assertEqual(drive.step(c), "running")
+        self.assertEqual(drive.replans, 1)
+        self.assertFalse(drive.route)
+        x, y = drive.places["board"].face
+        c.imu.getRollPitchYaw.return_value = (0, 0, math.atan2(y - START[1], x - START[0]))
+        for _ in range(3):
+            self.assertEqual(drive.step(c), "running")
+        self.assertEqual(drive.step(c), "arrived")
+        self.assertIsNone(c.log.call_args.kwargs["position_error_m"])
+
     def test_near_miss_aligns_with_saved_heading_without_orbiting(self):
         r, c = self.room, self.c
         place = Place((1.25, 0), (2.25, 0))

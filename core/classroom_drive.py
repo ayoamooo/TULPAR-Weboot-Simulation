@@ -121,6 +121,30 @@ class ClassroomDrive:
             c.say("The path changed. I'm taking another route.")
         return "running"
 
+    def confirm_arrival(self, c, xy, error):
+        """Recheck the target after settling, even between regular map polls."""
+        place = self.places[self.key]
+        target = self.rects.get(self.key)
+        changed = self.refresh()
+        if not self.map_valid:
+            return "sensor_fault"
+        if changed:
+            if target != self.rects.get(self.key):
+                return self.reroute(c, xy, map_change=True)
+            # Rebuilding the landmarks drops a chair's sampled parking pose.
+            if self.key.startswith("chair_"):
+                self.places[self.key] = place
+        # A skid-steer turn can move the axle after the final waypoint has
+        # already been consumed. A pure turn has no translation objective.
+        drift = math.dist(xy, place.stand)
+        tolerance = 0.055 if self.key == "origin" else 0.12
+        if not self.face_only and drift > tolerance:
+            return self.reroute(c, xy)
+        c.log("classroom_route", "pose_verified", target_id=self.key,
+              position_error_m=None if self.face_only else round(drift, 4),
+              heading_error_rad=round(abs(error), 4))
+        return "arrived"
+
     def wait_for_clearance(self, c):
         """Keep an authorised visit while a piece of mapped furniture is being moved."""
         c.tracks(0, 0)
@@ -249,9 +273,7 @@ class ClassroomDrive:
             if abs(error) < 0.045:
                 c.tracks(0, 0)
                 self.settled += 1
-                if self.settled >= 4 and returning and math.dist(xy, place.stand) > 0.055:
-                    return self.reroute(c, xy)
-                return "arrived" if self.settled >= 4 else "running"
+                return self.confirm_arrival(c, xy, error) if self.settled >= 4 else "running"
             self.settled = 0
             c.tracks(
                 -math.copysign(max(0.45, abs(right - left) / 2), error),

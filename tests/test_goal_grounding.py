@@ -53,6 +53,12 @@ class GoalGroundingTests(unittest.TestCase):
         self.assertIn("face_board", attention)
         self.assertNotIn("inspect", attention)
         self.assertNotIn("go_board", attention)
+        self.assertNotIn("look_up", attention)
+        self.assertNotIn("face_door", attention)
+        self.assertNotIn("locate_board", attention)
+        self.assertIn("locate_board", allowed("where should I look at the board"))
+        self.assertIn("look_left", allowed("turn towards the left"))
+        self.assertNotIn("look_forward", allowed("look at a place where books are kept"))
         self.assertIn("inspect", allowed("look at the board and describe the drawing"))
 
     @patch("core.classroom_plan.request_structured")

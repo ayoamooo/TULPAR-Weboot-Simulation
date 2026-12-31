@@ -887,13 +887,25 @@ def plan_schema(*, focus, lesson, phrase=""):
     if FIXED_POSITION.search(phrase) or FIXED_BASE.search(phrase):
         allowed = [s for s in allowed if not s.startswith("go_") and s != "inspect_slide"
                    and not (s.startswith("face_") and FIXED_BASE.search(phrase))]
+    words = set(phrase.split())
     # Directing attention does not request an image caption. If the operator
     # also asks to read or describe something, leave the full sequence open.
     if (re.search(r"\b(?:attention|orient\w*|look (?:at|towards?)|turn towards?)\b", phrase)
             and not TRAVEL.search(phrase)
             and not re.search(r"\b(?:inspect|describe|report|read|check|tell|see|written|then)\b", phrase)):
-        allowed = [s for s in allowed if s not in {"inspect", "inspect_slide"} and not s.startswith("go_")]
-    words = set(phrase.split())
+        # A landmark must be resolved from the map, never approximated
+        # by a fixed head direction or by pointing straight ahead.
+        named = set(named_places(phrase, ALIASES))
+        directions = words & {"left", "right", "up", "down", "forward"}
+        if words & {"ahead", "straight"}:
+            directions.add("forward")
+        asking = bool(re.match(r"^(?:where|why|how|who|which|what|when|is|does|did)\b", phrase))
+        allowed = [s for s in allowed if (s in QUERIES and asking)
+                   or (s.startswith("face_") and (not named or s[5:] in named))
+                   or (not named and s.startswith("look_") and s[5:] in directions)
+                   or (s.startswith(("show_", "wave", "shake", "nod")) and "and" in words)]
+        if not allowed:
+            allowed = sorted(QUERIES)
     if words & {"negative", "disagree", "disagreement", "refuse", "refusal"}:
         allowed = [s for s in allowed if s != "nod"]
     if words & {"positive", "agree", "agreement", "affirmative", "approval"}:
