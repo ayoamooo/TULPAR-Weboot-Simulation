@@ -431,6 +431,13 @@ class TulparController:
             prompt = "I didn't quite catch that. Could you repeat it?"
         self.with_voice_turn(timing, self.say, prompt)
 
+    def release_speech_cues(self):
+        """Do not carry a cancelled reply's emphasis into the next turn."""
+        self.speech_bearing = self.playback_start = None
+        self.speech_cues = self.speech_accents = ()
+        if getattr(self, "head_motion", None) is not None:
+            self.head_motion.finish_reply()
+
     def quiet_for_address(self, cue):
         """Stop an overlapping reply early, retaining the guard on the full turn."""
         started = self.last_robot_speech_wall
@@ -444,6 +451,7 @@ class TulparController:
         self.speaker.stop()
         self.voice_playback = None
         self.last_speaker_playback_state = False
+        self.release_speech_cues()
         self.robot_speech_guard_duration_s = 0.0
         self.log("voice_output", "quiet_for_address")
 
@@ -892,6 +900,9 @@ class TulparController:
         )
         self._interaction_dispatch("arm", kind="stop")
         self.draw_face("surprised")
+        if self.aktobe and not self.emergency_stop:
+            # A brief stop acknowledgement must not leave the waiting face startled.
+            self.expressive_until = self.robot.getTime() + 1.25
         self.log("face_display", "emotion_started", emotion="surprised")
         if announce:
             self.say("Stopped.", utterance_type="safety")
@@ -1610,6 +1621,7 @@ class TulparController:
             self.speaker.stop()
             self.voice_playback = None
             self.last_speaker_playback_state = False
+            self.release_speech_cues()
             # Do not hold the microphone closed for the rest of abandoned TTS.
             self.robot_speech_guard_duration_s = 0.0
             self.robot_speech_suppression_duration_s = seconds_since_speech + .3

@@ -3,6 +3,27 @@ from core.head_motion import HeadMotion
 
 
 class AttentionTests(unittest.TestCase):
+    def test_stale_cues_release_at_rest_and_voice_reawakens_the_head(self):
+        head = HeadMotion(natural_cues=True)
+        head.signal("nod", 0.)
+        for i in range(250):
+            head.sample(i*.032, "neutral")
+        self.assertIsNone(head.gesture)
+        self.assertEqual(head.angles, (0., 0.))
+        head.glance(8.)
+        head.finish_reply()
+        self.assertIsNone(head.aim)
+        for i in range(20):
+            head.sample(8.+i*.032, "neutral", listening=True)
+        self.assertGreater(head.attention, .9)
+        self.assertLess(head.angles[1], -.05)
+        head.glance(9.)
+        head.look("left", 9.01)
+        head.finish_reply()
+        self.assertIsNotNone(head.aim)
+        head.sample(13., "neutral")
+        self.assertIsNone(head.aim)
+
     def test_eyes_acknowledge_voice_and_release_across_pauses(self):
         head = HeadMotion(natural_cues=True)
         for i in range(6):

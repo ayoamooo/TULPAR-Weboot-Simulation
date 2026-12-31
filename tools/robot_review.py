@@ -133,7 +133,11 @@ def review(c, step, folder, tick):
         advance("present-" + side, 29)
         capture("present-" + side, (1.36, 0, .45))
         advance("settle", 137)
-    advance("rest", 100)
+    issue("stop")
+    advance("after-stop", 80)
+    assert c.emotion == "neutral" and not c.emergency_stop
+    advance("rest", 160)
+    assert c.head_motion.angles == (0., 0.) and c.head_motion.gesture is None
     c.set_camera_view("welcome")
     issue("face the windows")
     if c.room.proposed:

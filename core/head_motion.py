@@ -20,16 +20,29 @@ class HeadMotion:
         self.gesture = None
         self.route_aim = None
         self.attention = 0.
+        self.idle_since = None
+        self.reply_aim = None
 
     def signal(self, action, now):
         self.aim = None
         self.gesture = (action, now)
 
     def glance(self, now):
-        """A short listening glance, alternating side between responses."""
-        self._glance_side = -getattr(self, "_glance_side", -1.0)
+        """Briefly turn back towards the listener when delivering a reply."""
         self.gesture = None
-        self.aim = ((0.10 * self._glance_side, -0.03), now + 0.85)
+        if self.natural_cues:
+            self.aim = ((self.angles[0] * .18, -.072), now + .74)
+        else:
+            self._glance_side = -getattr(self, "_glance_side", -1.0)
+            self.aim = ((0.10 * self._glance_side, -0.03), now + 0.85)
+        self.reply_aim = self.aim
+
+    def finish_reply(self):
+        """Release automatic emphasis without cancelling a requested look or nod."""
+        if self.aim is self.reply_aim:
+            self.aim = None
+        self.reply_aim = None
+        self.speech_start = None
 
     def look(self, direction, now):
         self.gesture = None
@@ -51,6 +64,15 @@ class HeadMotion:
         dt = 0 if self.last_time is None else min(0.064, max(0, now - self.last_time))
         self.last_time = now
         self.route_aim = None
+        if self.aim and now >= self.aim[1]:
+            self.aim = None
+        if self.gesture and now - self.gesture[1] >= 1.65:
+            self.gesture = None
+        if (locked or navigating or self.gesture or self.aim or waving or speaking or thinking
+                or listening or emotion != "neutral"):
+            self.idle_since = None
+        elif self.idle_since is None:
+            self.idle_since = now
         if locked:
             self.gesture = self.aim = self.speech_start = None
             self.attention = 0.
@@ -102,6 +124,9 @@ class HeadMotion:
                 # Keep attention forward between turns. Explicit glances
                 # and task changes provide the larger, purposeful movement.
                 yaw = .012 * math.sin(now * .82) + .009 * math.sin(now * .39)
+                if self.idle_since is not None:
+                    # No cyclic servo movement when the room stays quiet.
+                    yaw *= math.exp(-max(0., now - self.idle_since) / 1.3)
             pitch = {"sad": 0.14, "sleepy": 0.15, "surprised": -0.13,
                      "happy": -0.06, "angry": 0.055, "love": -0.09}.get(emotion, 0)
             if waving:
@@ -141,6 +166,11 @@ class HeadMotion:
         angles, velocities = [], []
         for angle, velocity, goal, limit, peak in zip(
                 self.angles, self.velocities, (yaw, pitch), self.LIMITS, self.SPEEDS):
+            if (self.natural_cues and self.idle_since is not None and now - self.idle_since > 4.
+                    and abs(angle) < .001 and abs(velocity) < .005):
+                angles.append(0.)
+                velocities.append(0.)
+                continue
             goal = max(-limit, min(limit, goal))
             velocity += (pursuit**2 * (goal - angle) - 2 * pursuit * velocity) * dt
             velocity = max(-peak, min(peak, velocity))
