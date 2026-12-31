@@ -25,6 +25,18 @@ model loads. Stop remains available during loading.
 | S | Stop and cancel the task |
 | E | Toggle the emergency lock. Unlocking does not resume the previous route. |
 
+In the **J** panel, **Expression · speech** shows the input peak in dBFS
+before filtering. Watch for a rise when speaking. A silent signal means
+frames are arriving with essentially zero amplitude. A stalled stream means
+frames have stopped arriving. If you see an input gap, pause and repeat the
+whole instruction. Move back slightly if the meter reports near clipping.
+
+The panel identifies the active local recogniser. After a voice turn,
+**Voice to reply** measures the interval from the last voiced frame to
+the first Webots playback indication. **Decode to reply** starts later,
+at recognition, when a voice endpoint is unavailable. Neither reading
+measures the moment sound reaches the listener.
+
 ## Trying a task
 
 Ask “Between the bookshelf and the board, which is closer?” Follow with
@@ -68,7 +80,8 @@ python -B -m tools.acoustic_check --speaker-mic
 This opens an isolated classroom and plays four synthetic phrases through
 the speakers. The local microphone is open only during the check. Only a
 matching question or Stop can reach the controller. The diagnostic stores
-match flags and timings in `.tmp/check-acoustic-*/acoustic.json`. It saves
+match flags, frame counts, failure stages and timings in
+`.tmp/check-acoustic-*/acoustic.json`. It saves
 neither microphone samples nor transcripts. A muted output or headphones
 can leave the microphone with no test signal. This check is separate from
 the synthetic trials and does not measure human pronunciation.

@@ -11,6 +11,7 @@ import math
 from core.command_policy import RESUMPTIONS, is_affirmative, parse_spoken_command, strip_conversation_wake_word
 from core.speech_timing import AddressCue, timed
 from core.voice_activity import FRAME_BYTES, SAMPLE_RATE, VoiceActivityGate
+from core.voice_health import InputMeter
 
 
 DEFAULT_MODEL_RELATIVE_PATH = Path("voice-models") / "vosk-model-small-en-us-0.15"
@@ -176,10 +177,15 @@ class VoskMicrophone:
         self._stop = Event()
         self._audio = Queue(maxsize=128)
         self._capture_epoch = self._decode_epoch = 0
+        self.meter = InputMeter()
         self._recovering = False
         self._thread = None
         self._ready = Event()
         self._startup_error = None
+
+    @property
+    def recovering(self):
+        return self._recovering
 
     def start(self):
         if not self.model_path.is_dir():
@@ -525,11 +531,13 @@ class VoskMicrophone:
                         continue
                     if epoch != self._capture_epoch:
                         continue
-                    if epoch != self._decode_epoch:
+                    gap = epoch != self._decode_epoch
+                    if gap:
                         self._recover_capture(epoch)
                     for offset in range(0, len(block) - FRAME_BYTES + 1, FRAME_BYTES):
                         queued_audio_s = (len(block) - offset - FRAME_BYTES) / (2 * SAMPLE_RATE)
                         self.feed_frame(block[offset:offset + FRAME_BYTES], captured_at - queued_audio_s)
+                    self.meter.observe(block, captured_at, voiced=self.voice_gate.last_frame_voiced, gap=gap)
         except Exception as error:
             if not self._stop.is_set():
                 if not self._ready.is_set():

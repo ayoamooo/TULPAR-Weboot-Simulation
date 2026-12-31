@@ -79,6 +79,14 @@ button[aria-pressed=true]{color:#03201f;background:linear-gradient(135deg,#7ffaf
 .bottom{display:grid;grid-template-columns:1.15fr 1fr 1fr 1.35fr;margin-top:16px}
 .bottom>section+section{border-left:1px solid var(--line)}
 .bottom p{margin-top:7px;font-size:14px;overflow-wrap:anywhere;color:#e6f4ff}
+#voiceMonitor{margin-top:12px;font:11px/1.5 Consolas,monospace;color:var(--muted)}
+#voiceMonitor div{display:flex;justify-content:space-between;align-items:baseline;gap:6px;flex-wrap:wrap}
+#voiceMonitor strong{font-weight:500;color:var(--aqua)}
+#voiceMonitor.warn strong{color:var(--amber)}
+#voiceLevel{display:block;height:5px;margin:6px 0;border-radius:2px;overflow:hidden;background:#203549}
+#voiceLevel i{display:block;width:0;height:100%;background:var(--aqua);transition:width 100ms linear}
+#voiceMonitor.warn i{background:var(--amber)}
+#voiceTime{display:block;color:var(--ink);margin-top:4px}
 .accent{color:var(--aqua)!important}#change{color:var(--amber)!important}
 .muted{color:var(--muted)}
 #interaction{font:11px/1.4 Consolas,monospace;letter-spacing:.03em}
@@ -117,7 +125,12 @@ input{flex:1;accent-color:var(--aqua);min-width:30px}[hidden]{display:none!impor
 </aside></div>
 <div class="panel bottom">
 <section class="pad"><small><span class="tag-i">02</span> &nbsp; Task queue</small><p class="accent" id="steps">—</p></section>
-<section class="pad"><small><span class="tag-i">03</span> &nbsp; Expression · speech</small><p id="face">—</p></section>
+<section class="pad"><small><span class="tag-i">03</span> &nbsp; Expression · speech</small><p id="face">—</p>
+<div id="voiceMonitor" hidden>
+<div><strong id="voiceState"></strong><span id="voicePeak"></span></div>
+<span id="voiceLevel" aria-hidden="true"><i></i></span>
+<span id="voiceDecoder"></span><span id="voiceTime"></span>
+</div></section>
 <section class="pad"><small><span class="tag-i">04</span> &nbsp; Spatial memory</small><p id="change">—</p></section>
 <section class="pad"><small><span class="tag-i">05</span> &nbsp; Interaction timing</small><div id="interaction"><p class="muted">No completed interactions yet</p></div></section>
 </div>
@@ -363,6 +376,25 @@ function renderInteractions(info){
  }
  box.innerHTML=html||'<p class="muted">No completed interactions yet</p>';
 }
+function renderVoice(v){
+ const panel=el('voiceMonitor');
+ panel.hidden=!!replay||!v;
+ if(panel.hidden)return;
+ const labels={off:'Mic off',starting:'Starting mic',retry:'Reconnecting',ready:'Mic ready',hearing:'Hearing speech',stalled:'Stream stalled',
+  silent:'No signal',peak:'Near clipping',gap:'Input gap'};
+ const hints={off:'Press K to type',retry:'Press K to type',stalled:'Check the input device',silent:'Check the microphone',
+  peak:'Move back slightly',gap:'Pause and repeat the request'};
+ const engines={vosk:'Vosk',warming:'Vosk · Whisper loading',whisper:'Vosk + Whisper'};
+ const db=v.peak_dbfs;
+ panel.classList.toggle('warn',Object.hasOwn(hints,v.state));
+ txt('voiceState',labels[v.state]||'Checking input');
+ txt('voicePeak',Number.isFinite(db)?db+' dBFS':'');
+ el('voiceLevel').hidden=!Number.isFinite(db);
+ el('voiceLevel').firstElementChild.style.width=(Number.isFinite(db)?Math.max(0,Math.min(100,(db+60)*100/60)):0)+'%';
+ txt('voiceDecoder',hints[v.state]||engines[v.decoder]||'');
+ const t=v.from_voice_s??v.from_decode_s;
+ txt('voiceTime',Number.isFinite(t)?(v.from_voice_s!=null?'Voice to reply':'Decode to reply')+' · '+t.toFixed(2)+' s':'');
+}
 function render(d){
  sample=d;last=performance.now();
  const [x,y,yaw]=d.pose||[null,null,null];
@@ -374,6 +406,7 @@ function render(d){
  txt('detected',(d.view||[]).length?'In view · '+d.view.join(', '):'No registered object in view');
  if(d.image!==image){image=d.image;el('photo').hidden=!image;el('missing').hidden=!!image;if(image)el('photo').src='data:image/png;base64,'+image}
  renderJoints(d);
+ renderVoice(d.voice);
  txt('steps',(d.steps||[]).join('  →  ')||(d.state==='Ready'?'Waiting for a request':(d.state||'—')));
  txt('face',(d.mood||'neutral')[0].toUpperCase()+(d.mood||'neutral').slice(1)+'  ·  '+(d.speaking?'Playing speech':'Silent'));
  const e=(d.changes||[]).at(-1);txt('change',e?e.name[0].toUpperCase()+e.name.slice(1)+' · '+e.distance.toFixed(2)+' m':'No furniture changes');
@@ -395,7 +428,18 @@ if(replay){
  const preview=replay.findIndex(d=>d.time>=5 && d.route?.length && d.interaction?.recent?.length);
  seek(Math.max(0,preview>=0?preview:replay.findIndex(d=>d.route.length>1&&d.pose[0]<.65)))
 }else{
- async function poll(){try{const r=await fetch('state',{cache:'no-store',signal:AbortSignal.timeout(1800)});if(r.ok){const data=await r.json();if(data.time!==sample?.time)render(data)}}catch{}finally{const stale=!last||performance.now()-last>2000;txt('status',stale?'Paused or offline':'Live');el('status').classList.toggle('off',stale);setTimeout(poll,stale?950:125)}}poll()
+ async function poll(){
+  try{
+   const r=await fetch('state',{cache:'no-store',signal:AbortSignal.timeout(1800)});
+   if(r.ok){const data=await r.json();if(data.time!==sample?.time)render(data)}
+  }catch{}finally{
+   const stale=!last||performance.now()-last>2000;
+   if(stale)el('voiceMonitor').hidden=true;
+   txt('status',stale?'Paused or offline':'Live');el('status').classList.toggle('off',stale);
+   setTimeout(poll,stale?950:125)
+  }
+ }
+ poll()
 }
 
 </script></body></html>

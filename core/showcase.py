@@ -3,6 +3,7 @@
 import os
 from pathlib import Path
 from core.voice_feedback import format_recent_transcript
+from core.voice_health import voice_status
 from core.scene_targets import SCENE_TARGETS
 from core.classroom_map import LABELS
 
@@ -256,7 +257,17 @@ class Showcase:
             if c.emergency_stop:
                 detail = 'Tracks locked. Say "clear emergency stop" to release.'
             elif not c.voice_input_active:
-                detail = "Microphone unavailable. Check the local voice setup."
+                detail = {
+                    "starting": "Starting local speech recognition. Press K to type.",
+                    "retry": "Reconnecting the microphone. Press K to type.",
+                }.get(voice_status(c)["state"], "Microphone unavailable. Check the local voice setup.")
+            elif getattr(c, "aktobe", False):
+                detail = {
+                    "gap": "Audio gap. Pause briefly, then repeat the whole request.",
+                    "stalled": "Microphone stream stalled. Press K to type.",
+                    "silent": "No input signal. Check the microphone or press K to type.",
+                    "peak": "Input near clipping. Move a little farther from the microphone.",
+                }.get(voice_status(c)["state"], detail)
         else:
             title, detail = self.title, self.detail
         heard = format_recent_transcript(

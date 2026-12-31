@@ -49,6 +49,23 @@ def matches(case, value, *, profile="standard"):
     return case in dict(CASES) and clean(text) == clean(dict(CASES)[case])
 
 
+def diagnostic(counts, matched, played, passed):
+    """Identify the earliest failed stage. A recognition miss is not a silent device."""
+    if passed:
+        return "ok"
+    if played:
+        return "reply_or_interruption"
+    if matched:
+        return "playback_missing"
+    if not counts["blocks"]:
+        return "no_input_frames"
+    if counts["gaps"]:
+        return "capture_gap"
+    if not counts["voiced"]:
+        return "no_voice_detected"
+    return "phrase_not_matched"
+
+
 def run_acoustic(c, step, path, tick, folder):
     import numpy as np
     import sounddevice as sd
@@ -67,7 +84,7 @@ def run_acoustic(c, step, path, tick, folder):
                               free_speech_root=Path(os.environ["QA_ROOT"]),
                               time_responses=True, read_only_query=room_count_query,
                               on_address=c.transcripts.put)
-    results, interruptions, rows = [], [], []
+    results, interruptions, rows, quiet = [], [], [], []
     log = c.log
 
     def record(command, outcome, **fields):
@@ -75,6 +92,8 @@ def run_acoustic(c, step, path, tick, folder):
             results.append(fields)
         if (command, outcome) == ("voice_output", "interrupted"):
             interruptions.append(True)
+        if (command, outcome) == ("voice_output", "quiet_for_address"):
+            quiet.append(time.monotonic())
         log(command, outcome, **fields)
 
     def until(ready, limit):
@@ -100,6 +119,7 @@ def run_acoustic(c, step, path, tick, folder):
             samples = np.frombuffer(clips[prompt], dtype="int16")
             if clear:
                 samples = np.clip(samples.astype(float) * 1.5, -32767, 32767).astype("int16")
+            meter_start = listener.meter.latest
             start = time.monotonic()
             sd.play(samples, 16000)
             deadline = start + len(clips[prompt]) / 32000 + 7
@@ -114,6 +134,7 @@ def run_acoustic(c, step, path, tick, folder):
                     c.transcripts.put(heard)
                     forwarded = True
                     break
+            counts = listener.meter.latest.since(meter_start)
             played = forwarded and until(lambda: len(results) > baseline, 30)
             valid = played and (
                 "gravity" in c.last_utterance.lower() if case == "question" else
@@ -121,6 +142,8 @@ def run_acoustic(c, step, path, tick, folder):
                 "16 chairs" in c.last_utterance and (case != "interrupt" or len(interruptions) > before)
             )
             row = dict(case=case, profile=profile, matched=forwarded, passed=bool(valid),
+                       stage=diagnostic(counts, forwarded, played, valid), input=counts,
+                       address_quiet_s=next((round(t - start, 3) for t in quiet if t >= start), None),
                        timing=results[-1] if played else None)
             print("QA acoustic", row, flush=True)
             rows.append(row)

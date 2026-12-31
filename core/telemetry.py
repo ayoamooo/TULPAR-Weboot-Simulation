@@ -14,6 +14,7 @@ from core.classroom import encode_camera
 from core.classroom_map import LABELS
 from core.interaction import InteractionRecorder
 from core.room_memory import place_name
+from core.voice_health import voice_status
 
 
 def measure(value, digits=3):
@@ -89,6 +90,7 @@ def snapshot(c):
         "mood": c.emotion,
         "speaking": bool(c.last_speaker_playback_state),
         "mic": bool(c.voice_input_active),
+        "voice": voice_status(c),
         "range": None if c.range_fault_injected else measure(c.range_sensor.getValue()),
         "lidar": [] if scan is None else [measure(d) if 0.025 <= d <= 4 else None for d in scan],
         "furniture": {k: [r.x, r.y, r.dx, r.dy] for k, r in drive.rects.items()},

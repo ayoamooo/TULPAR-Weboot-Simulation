@@ -490,7 +490,8 @@ class TulparController:
                 if playback:
                     timing, dispatched_at = playback
                     self.voice_playback = None
-                    self.log("voice_latency", "playback", **timing.measurements(dispatched_at, time.monotonic()))
+                    self.last_voice_timing = timing.measurements(dispatched_at, time.monotonic())
+                    self.log("voice_latency", "playback", **self.last_voice_timing)
                 self._observe_interaction("observe_speaker", True, now)
 
         # Present a conversational expression on the first output frame after
