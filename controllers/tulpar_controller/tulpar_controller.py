@@ -801,6 +801,7 @@ class TulparController:
         speaking = bool(self.last_speaker_playback_state)
         draw_visor(self.face, emotion, time_s,
                    speaking=speaking, gaze=gaze, elevation=elevation,
+                   attention=getattr(self.head_motion, "attention", 0.),
                    aperture=self.speech_aperture(time_s))
         signature = (
             f"{emotion}|{gaze:.2f}|{elevation:.2f}|{int(speaking)}"

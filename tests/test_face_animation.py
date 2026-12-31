@@ -24,6 +24,14 @@ class FaceAnimationTests(unittest.TestCase):
         pose = eye_pose("wink", 2.5)
         self.assertNotEqual(pose.left_open, pose.right_open)
 
+    def test_attention_shifts_have_fixations_and_blinks_with_variable_intervals(self):
+        self.assertEqual(eye_pose("neutral", 1.1), eye_pose("neutral", 1.9))
+        self.assertNotEqual(eye_pose("neutral", 1.1), eye_pose("neutral", 2.4))
+        closed = [eye_pose("neutral", i / 50.).left_open <= .12 for i in range(1500)]
+        onsets = [i for i in range(1, len(closed)) if closed[i] and not closed[i - 1]]
+        self.assertGreater(len(onsets), 4)
+        self.assertGreater(len({b - a for a, b in zip(onsets, onsets[1:])}), 3)
+
     def test_smile_and_frown_curves_use_supported_line_points(self):
         smile = mouth_curve_points("happy")
         frown = mouth_curve_points("sad")

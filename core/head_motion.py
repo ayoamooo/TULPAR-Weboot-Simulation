@@ -19,6 +19,7 @@ class HeadMotion:
         self.aim = None
         self.gesture = None
         self.route_aim = None
+        self.attention = 0.
 
     def signal(self, action, now):
         self.aim = None
@@ -51,6 +52,7 @@ class HeadMotion:
         self.route_aim = None
         if locked:
             self.gesture = self.aim = self.speech_start = None
+            self.attention = 0.
             self.velocities = (0., 0.)
             return self.angles
         if not speaking:
@@ -58,6 +60,7 @@ class HeadMotion:
         elif self.speech_start is None:
             self.speech_start = now
         pursuit = 9.
+        attending = False
         if navigating:
             self.gesture = self.aim = None
             yaw = bearing if bearing is not None and math.isfinite(bearing) else 0.
@@ -113,6 +116,7 @@ class HeadMotion:
             elif listening and self.natural_cues and not speaking:
                 # Settle towards the operator only while voice activity is present.
                 yaw, pitch = 0., -.055
+                attending = True
                 pursuit = 10.
             if speaking and self.natural_cues:
                 # Match the arm emphasis to the speech cues, with smaller
@@ -123,6 +127,12 @@ class HeadMotion:
                 t = now - self.speech_start
                 pitch += 0.086 * math.sin(6.1 * t) * math.exp(-1.25 * t) + 0.026 * math.sin(4.4 * t)
                 yaw += 0.08 * math.sin(2.15 * t)
+        # A quick acknowledgement, then a longer release across short gaps in a word.
+        if navigating or (self.aim and now < self.aim[1]):
+            self.attention = 0.
+        else:
+            self.attention += (float(attending) - self.attention) * (
+                1 - math.exp(-dt / (.075 if attending else .24)))
         # Critically damped pursuit, with independent joint limits and speed caps.
         angles, velocities = [], []
         for angle, velocity, goal, limit, peak in zip(

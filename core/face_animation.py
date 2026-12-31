@@ -17,13 +17,26 @@ def display_oval_from_bounds(x: int, y: int, width: int, height: int) -> tuple[i
     return (x + width // 2, y + height // 2, max(1, width // 2), max(1, height // 2))
 
 
-def _blink(time_s: float, period_s: float = 4.6, offset_s: float = 0.7) -> float:
-    phase = (time_s + offset_s) % period_s
-    duration = 0.16
-    if phase >= duration:
-        return 1.0
-    # Close and reopen smoothly within the short blink interval.
-    return abs((phase / duration) * 2.0 - 1.0)
+def _ease(t):
+    t = min(1., max(0., t))
+    return t * t * (3. - 2. * t)
+
+
+def _blink(time_s):
+    """Vary intervals without random frame state. The upper lid falls faster than it rises."""
+    cycle = round((time_s - 3.98) / 4.6)
+    centre = 3.98 + cycle * 4.6 + .81 * math.sin(2.38 * cycle)
+    dt = time_s - centre
+    return _ease((abs(dt) - .021) / (.083 if dt < 0 else .145))
+
+
+def _fixation(time_s):
+    """Brief shifts between stable points near the listener's face."""
+    slot, delta = divmod(time_s, 2.13)
+    t = _ease(delta / .14)
+    def aim(index):
+        return (.145 * math.sin(index * 2.55), .072 * math.sin(index * 1.18))
+    return tuple(a + t * (b - a) for a, b in zip(aim(slot - 1), aim(slot)))
 
 
 def eye_pose(emotion: str, time_s: float) -> EyePose:
@@ -54,7 +67,7 @@ def eye_pose(emotion: str, time_s: float) -> EyePose:
     elif emotion == "sad":
         gaze_y = 0.28
     else:
-        gaze_x = 0.08 * math.sin(time_s * 0.8)
+        gaze_x, gaze_y = _fixation(time_s)
     return EyePose(left_open, right_open, gaze_x, gaze_y)
 
 

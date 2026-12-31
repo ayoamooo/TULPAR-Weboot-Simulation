@@ -298,10 +298,13 @@ function renderPose(joints){
    cylinder('y',44,5,steel,offset(x,200*s,0));
    cylinder('y',26,6,dark,offset(x,204*s,0))
   }
-  profiles.eye??=['x',2,[[122,25,36],[125,25,36]]];
-  profiles.pupil??=['x',2,[[125,14,23],[126,14,23]]];
-  mesh('eye',[230,250,246],p=>neck(add(p,0,s*38,9)));
-  mesh('pupil',dark,p=>neck(add(p,0,s*38,9)));
+  profiles.eye??=['x',2.6,[[122,33,42],[125,33,42]]];
+  profiles.iris??=['x',2.4,[[125,23,32],[126,23,32]]];
+  profiles.pupil??=['x',2.4,[[126,19,27],[127,19,27]]];
+  mesh('eye',[230,250,246],p=>neck(add(p,0,s*39,9)));
+  mesh('iris',[41,141,144],p=>neck(add(p,0,s*39,9)));
+  mesh('pupil',[6,21,28],p=>neck(add(p,0,s*39,10)));
+  cylinder('x',3,1,cream,p=>neck(add(p,127,s*39-4,19)));
  }
  ctx.putImageData(image,0,0);
 }

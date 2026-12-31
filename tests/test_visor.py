@@ -12,6 +12,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class VisorTests(unittest.TestCase):
+    def test_attention_acknowledgement_works_without_opening_the_mouth(self):
+        def capture(strength):
+            display = Mock()
+            draw_visor(display, "neutral", 1., attention=strength)
+            return display.fillPolygon.call_args_list
+        baseline, hearing = capture(0.), capture(1.)
+        self.assertEqual(hearing[-1], baseline[-1])
+        self.assertTrue(any(max(cmd.args[1]) < 60 for cmd in hearing))
+        self.assertGreater(len(hearing), len(baseline))
+
     def test_spoken_cues_distinguish_vowels_and_pause_at_punctuation(self):
         from core.voice_feedback import aperture_at, speech_cues
         cues = speech_cues("Go, please.")
