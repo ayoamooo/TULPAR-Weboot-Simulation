@@ -127,7 +127,7 @@ def evaluate(spans, events, started):
                 max_correct_s=max(times, default=None), rows=rows)
 
 
-def run(root, conditions=CONDITIONS, *, samples=SAMPLES):
+def run(root, conditions=CONDITIONS, *, samples=SAMPLES, seeds=None, on_block=None):
     from vosk import Model, SetLogLevel
     SetLogLevel(-1)
     path = root / DEFAULT_MODEL_RELATIVE_PATH
@@ -147,7 +147,7 @@ def run(root, conditions=CONDITIONS, *, samples=SAMPLES):
             time.sleep(.02)
         for label, rate, snr in conditions:
             voice, clips = synthesise([part for s in samples for part in s.text.split("|")], rate=rate)
-            seed = NOISE_SEED + rate
+            seed = NOISE_SEED + rate if seeds is None else seeds[label]
             pcm, spans = sequence(clips, snr, seed=seed, samples=samples)
             events.clear()
             started = time.monotonic()
@@ -165,6 +165,8 @@ def run(root, conditions=CONDITIONS, *, samples=SAMPLES):
                            fast_path=mic.second_pass.short_path.name if mic.second_pass.short_path else None,
                            seed=seed, microphone=False, paced=True)
             results[label] = summary
+            if on_block is not None:
+                on_block(label, summary)
             print(label, {k: v for k, v in summary.items() if k != "rows"}, flush=True)
             for row in summary["rows"]:
                 if not row["ok"]:

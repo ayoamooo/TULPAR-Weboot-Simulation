@@ -537,11 +537,13 @@ function motion(){
  const poses={
   hero:["Start",0],front:["Front",0],"three-quarter":["Angled",0],side:["Side",1],
   rear:["Rear",1],"working-distance":["Classroom",0],visor:["Visor",1],"look-left":["Look left",0],
-  wave:["Right wave",3],held:["E-stop",3],"left-hand":["Left wave",2],speech:["Talking",3]
+  wave:["Right wave",3],held:["E-stop",3],"left-hand":["Left wave",2],speech:["Talking",3],
+  "present-left":["Indicate left",2],"present-right":["Indicate right",3]
  };
  put("motionText","Webots recorded six joint angles over "+robot.frame_count.toLocaleString("en-GB")+" frames. The head turned "+
    degrees(m.turn_lead_rad).toFixed(1)+"° as the base changed direction. After recovery the largest resting error was "+
-   degrees(m.rest_error_rad).toFixed(2)+"°.");
+   degrees(m.rest_error_rad).toFixed(2)+"°. The robot indicated both sides with a measured head turn of at least "+
+   degrees(m.directed_yaw_rad).toFixed(1)+"° and a peak wheel speed of "+m.presentation_drive.toFixed(2)+" rad/s.");
  put("duration",seconds(end-start)+" of simulation time");
  for(const fraction of [0,.25,.5,.75,1]){
   $("axis").append(node("span",seconds(start+fraction*(end-start))));

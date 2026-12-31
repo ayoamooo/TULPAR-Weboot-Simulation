@@ -149,7 +149,7 @@ def check_pilots(report):
 
 
 VIEWS = ("hero", "front", "three-quarter", "side", "rear", "working-distance", "visor",
-         "look-left", "wave", "held", "left-hand", "speech")
+         "look-left", "wave", "held", "left-hand", "speech", "present-left", "present-right")
 
 
 def sensor_samples(motion):

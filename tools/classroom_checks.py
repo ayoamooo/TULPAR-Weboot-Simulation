@@ -60,7 +60,7 @@ def fixture_phrases(suite):
 
 
 def execution_mode(suite):
-    return "realtime" if suite in {"latency", "panel", "slide", "alternate", "acoustic", "soak"} else "fast"
+    return "realtime" if suite in {"latency", "panel", "slide", "alternate", "acoustic", "soak", "active"} else "fast"
 
 
 def return_error(c, origin, visit, *, limit=.06, heading=None):
@@ -78,7 +78,7 @@ def tick(c, step):
     # Keep the Webots clock close to wall time during inference. Otherwise a
     # cold vision request can consume the entire simulated return journey.
     paced = {"memory", "lesson", "lesson_reverse", "roundtrip", "board", "desk", "trip", "trip_reverse", "trip_voice", "conversation", "spatial", "relative"}
-    if os.environ["QA_SUITE"] in paced and c.dialogue_pending_epoch is not None:
+    if os.environ["QA_SUITE"] in (paced | {"active-smoke"}) and c.dialogue_pending_epoch is not None:
         time.sleep(step / 1000)
     if c.robot.step(step) == -1:
         raise RuntimeError("Webots stopped early")
@@ -1122,9 +1122,13 @@ def run_checks(Controller, step, folder):
             c.robot.simulationQuit(0)
             return
         model = Model(str(path))
-        if os.environ["QA_SUITE"] == "soak":
-            from endurance import exercise
-            exercise(c, step, path, model, folder, tick)
+        if os.environ["QA_SUITE"] in {"soak", "active", "active-smoke"}:
+            from endurance import exercise, exercise_routes
+            if os.environ["QA_SUITE"] == "soak":
+                exercise(c, step, path, model, folder, tick)
+            else:
+                exercise_routes(c, step, path, model, folder, tick,
+                                smoke=os.environ["QA_SUITE"] == "active-smoke")
             print("QA PASSED", flush=True)
             c.robot.simulationQuit(0)
             return
@@ -1297,7 +1301,7 @@ def check_manifest(root, folder, suite, mode, model):
 
 
 def main(suite, *, folder=None, speaker_mic=False, acoustic_profile="standard"):
-    if suite not in (*SUITES, "robot", "soak") and not (suite == "acoustic" and speaker_mic):
+    if suite not in (*SUITES, "robot", "soak", "active", "active-smoke") and not (suite == "acoustic" and speaker_mic):
         raise ValueError("Unknown classroom check")
     if acoustic_profile not in {"standard", "clear"} or (suite != "acoustic" and acoustic_profile != "standard"):
         raise ValueError("Invalid acoustic test profile")
@@ -1319,7 +1323,7 @@ def main(suite, *, folder=None, speaker_mic=False, acoustic_profile="standard"):
         shutil.copyfile(root / "tools/robot_review.py", controller.with_name("robot_review.py"))
     if suite == "acoustic":
         shutil.copyfile(root / "tools/acoustic_check.py", controller.with_name("acoustic_check.py"))
-    if suite == "soak":
+    if suite in {"soak", "active", "active-smoke"}:
         shutil.copyfile(root / "tools/endurance.py", controller.with_name("endurance.py"))
     original = controller.read_text(encoding="utf8")
     start = original.index('if __name__ == "__main__":')
@@ -1352,7 +1356,7 @@ def main(suite, *, folder=None, speaker_mic=False, acoustic_profile="standard"):
         env["TULPAR_LAUNCH_PRELOAD"] = "1"
     try:
         result = subprocess.run(cmd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                encoding="utf8", errors="replace", timeout=4020 if suite == "soak" else 240)
+                                encoding="utf8", errors="replace", timeout=4020 if suite in {"soak", "active"} else 240)
     except subprocess.TimeoutExpired as error:
         (folder / "webots.log").write_bytes(error.stdout or b"")
         (folder / "outcome.json").write_text(
@@ -1469,14 +1473,14 @@ def run_campaign(root, suites=SUITES):
 if __name__ == "__main__":
     import argparse
     parser = argparse.ArgumentParser()
-    parser.add_argument("suite", nargs="+", choices=(*SUITES, "all", "robot", "soak"))
+    parser.add_argument("suite", nargs="+", choices=(*SUITES, "all", "robot", "soak", "active", "active-smoke"))
     selected = parser.parse_args().suite
     if selected == ["all"]:
         run_campaign(Path(__file__).resolve().parents[1])
     elif "all" in selected:
         parser.error("Use all by itself or specify individual suite names.")
-    elif set(selected).intersection({"robot", "soak"}) and len(selected) != 1:
-        parser.error("Run the optional render and encoder check separately.")
+    elif set(selected).intersection({"robot", "soak", "active", "active-smoke"}) and len(selected) != 1:
+        parser.error("Run each optional motion or endurance check separately.")
     elif len(selected) == 1:
         main(selected[0])
     else:

@@ -13,7 +13,9 @@ The [interactive classroom](quick-start.md) remains a separate program.
 - **Vision** compares the original observation with a fresh OCR reading of the
   saved frame. The details list the five timed inspection reports. A successful
   return to the start does not imply a successful reading.
-- **Motion** links each of twelve stills to a sample from six Webots encoders.
+- **Motion** links each of fourteen stills to a sample from six Webots encoders.
+  The left and right indications use the measured bearings to the windows
+  and door. Compare the corresponding arm, head and wheel readings.
   Select a joint, then click the graph or move the slider with the arrow keys.
   The photograph stays at its labelled time. The cursor shows the measured
   and requested angles at the chosen sample.
@@ -56,6 +58,45 @@ $env:QA_CAMERA = $null
 python -B tools/classroom_checks.py robot
 .\RUN-D1-CHECKS.cmd full
 ```
+
+### Optional endurance check
+
+Run `python -B -m tools.classroom_checks active-smoke` for two route
+replacements. Use `python -B -m tools.classroom_checks active` for 60
+cycles at approximately one per minute. Keep the local dialogue server
+running throughout. The controller answers a question, begins a return
+trip, holds position for a replacement confirmation, changes destination
+and stops during its gesture. Every other cycle includes pause and resume.
+The question and stop come from synthetic speech decoded once at setup.
+Navigation requests enter the controller as text. This checks sustained
+control and cancellation, separately from microphone or recognition quality.
+
+Read `active.json` for cycle timings, post-stop displacement and controller
+memory. Only a completed run writes `active-summary.json`. The memory
+measurement excludes Webots and the separate inference server.
+
+### Sustained speech recognition
+
+Close Webots and use a fresh path for each run. Run the following commands
+one at a time. The second replays the same inputs while the local dialogue
+model interprets independent text requests. No plan is sent to a controller.
+
+```powershell
+python -B -m tools.voice_endurance --out outputs/voice/solo
+python -B -m tools.voice_endurance --with-planner --out outputs/voice/concurrent
+```
+
+Each run keeps the recognisers loaded for 100 blocks of 16 synthetic
+utterances. Five SAPI rates and four noise conditions are repeated with
+five seeds in a fixed shuffled order. The clean condition has no added
+noise, so its repetitions measure timing variation. Add `--blocks 2` for
+a short check. Compare `summary.json` with the block records in
+`voice.jsonl` and the independent requests in `planner.jsonl`. Recognition
+times cover correct turns only, from the end of the synthesised clip to
+the decoder result. Keep misses, duplicates and incorrect intents in the
+denominator. These figures do not measure the loudspeaker or microphone.
+
+### Assemble the records
 
 The classroom launcher prints a campaign folder. The separate robot check
 prints another folder containing `motion.json` and its stills. D1 writes
