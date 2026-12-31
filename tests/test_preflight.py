@@ -8,6 +8,19 @@ from core.dialogue import DialogueError
 
 
 class LaunchTests(unittest.TestCase):
+    def test_local_cpu_allowance_is_bounded_on_small_and_large_hosts(self):
+        from core.free_speech import decoder_threads
+        for cpu, override, result in ((None, "", 1), (2, "4", 1), (6, "", 3),
+                                     (16, "2", 2), (24, "0", 4), (16, "-2", 4)):
+            with patch("os.cpu_count", return_value=cpu), patch.dict("os.environ", TULPAR_ASR_THREADS=override):
+                self.assertEqual(decoder_threads(), result)
+
+    def test_resource_snapshot_needs_neither_audio_nor_a_model_server(self):
+        from tools.preflight import resource_summary
+        with patch("tools.preflight.urlopen") as network:
+            self.assertIn("logical CPUs", resource_summary(Path(".")))
+        network.assert_not_called()
+
     def test_warm_pause_has_a_bounded_local_override(self):
         from core.dialogue import dialogue_residency
         with patch.dict("os.environ", TULPAR_DIALOGUE_KEEP_ALIVE="-1"):

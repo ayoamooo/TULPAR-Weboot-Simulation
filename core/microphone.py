@@ -3,7 +3,7 @@
 from collections import deque
 from pathlib import Path
 from queue import Empty, Full, Queue
-from threading import Event, Thread
+from threading import Event, Thread, current_thread
 from time import monotonic
 import json
 import math
@@ -182,23 +182,31 @@ class VoskMicrophone:
         self._thread = None
         self._ready = Event()
         self._startup_error = None
+        self.connection = "off"
+        self.live_since = None
+        self._background = False
 
     @property
     def recovering(self):
         return self._recovering
 
-    def start(self):
+    def begin(self, *, background=True):
+        """Open capture on its own thread. Webots remains responsive during model loading."""
         if not self.model_path.is_dir():
             raise FileNotFoundError(f"Vosk model directory not found: {self.model_path}")
         if self._thread and self._thread.is_alive():
             return
+        self._background = background
         self._stop.clear()
         self._ready.clear()
         self._startup_error = None
-        if self.second_pass:
-            self.second_pass.start()
+        self.connection = "starting"
         self._thread = Thread(target=self._listen, name="tulpar-microphone", daemon=True)
         self._thread.start()
+
+    def start(self):
+        """Synchronous setup for the controlled lab and explicit device tests."""
+        self.begin(background=False)
         if not self._ready.wait(timeout=30.0):
             self.stop()
             raise RuntimeError("Microphone startup timed out before audio capture became ready.")
@@ -211,11 +219,34 @@ class VoskMicrophone:
             self.second_pass.invalidate()
 
     def stop(self):
+        deadline = monotonic() + 1.
         self._stop.set()
+        self.connection = "off"
+        self.live_since = None
         if self.second_pass:
             self.second_pass.invalidate(close=True)
-        if self._thread and self._thread.is_alive():
-            self._thread.join(timeout=1.0)
+        if self._thread and self._thread is not current_thread():
+            self._thread.join(timeout=max(0., deadline - monotonic()))
+        if self.second_pass:
+            self.second_pass.wait_for_shutdown(max(0., deadline - monotonic()))
+        if not self._thread or not self._thread.is_alive():
+            self._discard_buffers()
+
+    def _discard_buffers(self):
+        self.fragments.clear()
+        self.turn_audio = None
+        if self.stop_frames is not None:
+            self.stop_frames.clear()
+        while True:
+            try:
+                self._audio.get_nowait()
+            except Empty:
+                return
+
+    def current_capture(self, timestamp):
+        """An utterance captured before a device reset cannot start a new action."""
+        return (self.connection == "ready" and self.live_since is not None
+                and timestamp >= self.live_since)
 
     def _audio_callback(self, indata, frames, timing, status):
         if status:
@@ -509,6 +540,63 @@ class VoskMicrophone:
         if self._recovering and not self.voice_gate.active and self._quiet_frames >= self.voice_gate.release_silence_frames:
             self._recovering = False
 
+    def _consume_stream(self, stream):
+        last_block = monotonic()
+        while not self._stop.is_set():
+            try:
+                block, captured_at, epoch = self._audio.get(timeout=0.2)
+            except Empty:
+                if not getattr(stream, "active", True) or monotonic() - last_block > 2.:
+                    raise OSError("Input stream is no longer delivering frames")
+                continue
+            last_block = monotonic()
+            if epoch != self._capture_epoch:
+                continue
+            gap = epoch != self._decode_epoch
+            if gap:
+                self._recover_capture(epoch)
+            for offset in range(0, len(block) - FRAME_BYTES + 1, FRAME_BYTES):
+                queued_audio_s = (len(block) - offset - FRAME_BYTES) / (2 * SAMPLE_RATE)
+                self.feed_frame(block[offset:offset + FRAME_BYTES], captured_at - queued_audio_s)
+            self.meter.observe(block, captured_at, voiced=self.voice_gate.last_frame_voiced, gap=gap)
+
+    def _connect(self, sd):
+        # Retry device errors only. Reloading recognition models for every device
+        # fault can leave multiple large native decoders competing for memory.
+        retry = (.5, 1.5, 4.) if self._background else ()
+        failures = 0
+        while not self._stop.is_set():
+            began = monotonic()
+            try:
+                with sd.RawInputStream(
+                    samplerate=SAMPLE_RATE, blocksize=FRAME_BYTES // 2, dtype="int16",
+                    channels=1, callback=self._audio_callback,
+                ) as stream:
+                    if self._stop.is_set():
+                        return
+                    if self.second_pass and not self._ready.is_set():
+                        self.second_pass.start()
+                    self.live_since = began
+                    self.connection = "ready"
+                    self._ready.set()
+                    self._consume_stream(stream)
+                    return
+            except (OSError, getattr(sd, "PortAudioError", OSError)):
+                if self._stop.is_set():
+                    return
+                if monotonic() - began >= 30. and self.live_since == began:
+                    failures = 0
+                if failures >= len(retry):
+                    raise
+                self.connection = "retry"
+                self.live_since = None
+                self._capture_epoch += 1
+                self._recover_capture(self._capture_epoch)
+                self.meter = InputMeter()
+                if self._stop.wait(retry[failures]):
+                    return
+                failures += 1
+
     def _listen(self):
         try:
             import sounddevice as sd
@@ -516,32 +604,21 @@ class VoskMicrophone:
 
             SetLogLevel(-1)
             self.prepare_decoder(Model(str(self.model_path)))
-            with sd.RawInputStream(
-                samplerate=SAMPLE_RATE,
-                blocksize=FRAME_BYTES // 2,
-                dtype="int16",
-                channels=1,
-                callback=self._audio_callback,
-            ):
-                self._ready.set()
-                while not self._stop.is_set():
-                    try:
-                        block, captured_at, epoch = self._audio.get(timeout=0.2)
-                    except Empty:
-                        continue
-                    if epoch != self._capture_epoch:
-                        continue
-                    gap = epoch != self._decode_epoch
-                    if gap:
-                        self._recover_capture(epoch)
-                    for offset in range(0, len(block) - FRAME_BYTES + 1, FRAME_BYTES):
-                        queued_audio_s = (len(block) - offset - FRAME_BYTES) / (2 * SAMPLE_RATE)
-                        self.feed_frame(block[offset:offset + FRAME_BYTES], captured_at - queued_audio_s)
-                    self.meter.observe(block, captured_at, voiced=self.voice_gate.last_frame_voiced, gap=gap)
+            self._connect(sd)
         except Exception as error:
             if not self._stop.is_set():
+                self.connection = "failed"
+                self.live_since = None
+                if self.second_pass:
+                    self.second_pass.invalidate(close=True)
                 if not self._ready.is_set():
                     self._startup_error = f"Microphone input could not start: {error}"
                     self._ready.set()
+                    if self._background:
+                        self.on_error("Microphone input could not start.")
                 else:
                     self.on_error(f"Microphone input stopped: {error}")
+        finally:
+            self._discard_buffers()
+            if self._stop.is_set():
+                self.connection = "off"

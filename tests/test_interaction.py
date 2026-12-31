@@ -165,6 +165,37 @@ def fake_controller():
 
 
 class ControllerInteractionTests(unittest.TestCase):
+    def test_delayed_start_does_not_speak_over_a_typed_request(self):
+        c = fake_controller()
+        c.capture_phase = "starting"
+        c.voice_listener = types.SimpleNamespace(connection="ready")
+        c.voice_input_active, c.dialogue_pending_epoch = False, 3
+        c.say = MagicMock()
+        c.sync_capture()
+        self.assertTrue(c.voice_input_active)
+        c.say.assert_not_called()
+        c.voice_listener.connection = "retry"
+        c.sync_capture()
+        self.assertFalse(c.voice_input_active)
+        c.voice_listener.connection = "ready"
+        c.dialogue_pending_epoch = None
+        c.sync_capture()
+        self.assertTrue(c.voice_input_active)
+        c.say.assert_not_called()
+
+    def test_only_a_safety_signal_can_cross_a_device_reset(self):
+        c = fake_controller()
+        c.capture_phase = "ready"
+        c.voice_listener = types.SimpleNamespace(connection="ready", current_capture=lambda t: t >= 8)
+        c.transcripts, c.voice_quality, c.voice_errors, c.dialogue_results = (Queue() for _ in range(4))
+        c.dialogue_pending_epoch = None
+        c.dispatch_spoken_text = MagicMock()
+        c.speaker.isSpeaking.return_value = False
+        for text, at in (("go to the door", 7.), ("stop", 7.7), ("nod", 9.)):
+            c.transcripts.put(TimedTranscript(text, at, at+.2, at+.5, "vosk"))
+        c.process_voice_io()
+        self.assertEqual([v.args[0] for v in c.dispatch_spoken_text.call_args_list], ["stop", "nod"])
+
     def test_actual_playback_end_shortens_only_the_classroom_tail(self):
         from queue import Queue
         for classroom, expected in ((True, 1.3), (False, 6.3)):

@@ -5,7 +5,8 @@ from pathlib import Path
 from queue import Empty, Full, Queue
 import re
 import sys
-from threading import Lock, Thread
+from threading import Lock, Thread, current_thread
+from time import monotonic
 
 from core.speech_timing import timed
 from core.command_policy import (
@@ -46,6 +47,11 @@ def unresolved_request(text):
                 and not direct_plan(phrase) and parse_tour(phrase) is None)
 
 
+def complete_model(path):
+    assets = ("model.bin", "tokenizer.json", "config.json", "vocabulary.txt")
+    return all((path / name).is_file() and (path / name).stat().st_size > 0 for name in assets)
+
+
 def model_path(root):
     configured = os.environ.get("TULPAR_WHISPER_MODEL")
     if configured:
@@ -57,8 +63,7 @@ def model_path(root):
             revision = (cache / "refs/main").read_text(encoding="ascii").strip()
             if re.fullmatch("[0-9a-f]{40}", revision):
                 candidates.append(cache / "snapshots" / revision)
-    return next((p for p in candidates if all((p / name).is_file()
-                 for name in ("model.bin", "tokenizer.json", "config.json", "vocabulary.txt"))), None)
+    return next((p for p in candidates if complete_model(p)), None)
 
 
 def short_model_path(root):
@@ -66,7 +71,7 @@ def short_model_path(root):
     if os.environ.get("TULPAR_WHISPER_MODEL"):
         return None
     path = Path(root) / "voice-models/whisper-base.en"
-    if all((path / name).is_file() for name in ("model.bin", "tokenizer.json", "config.json", "vocabulary.txt")):
+    if complete_model(path):
         return path
     return None
 
@@ -86,12 +91,20 @@ def short_utterance(pcm, alternative):
     return False
 
 
+def decoder_threads():
+    """Leave room for Webots and the other decoder on small machines."""
+    cpu = os.cpu_count() or 2
+    limit = max(1, min(4, cpu // 2))
+    raw = os.environ.get("TULPAR_ASR_THREADS", "").strip()
+    return min(limit, int(raw)) if re.fullmatch("[1-4]", raw) else limit
+
+
 def load_model(root, path):
     runtime = Path(root) / "voice-models/whisper-runtime"
     if runtime.is_dir() and str(runtime) not in sys.path:
         sys.path.append(str(runtime))
     from faster_whisper import WhisperModel
-    return WhisperModel(str(path), device="cpu", compute_type="int8", cpu_threads=4,
+    return WhisperModel(str(path), device="cpu", compute_type="int8", cpu_threads=decoder_threads(),
                         local_files_only=True)
 
 
@@ -162,9 +175,21 @@ class SecondPass:
         self.brief = Queue(maxsize=1)
         self.replaced = 0
         self.ready = self.closed = False
+        self.worker = self.short_worker = None
 
     def start(self):
-        Thread(target=self.run, name="tulpar-whisper", daemon=True).start()
+        with self.lock:
+            if self.closed or self.worker is not None:
+                return
+            self.worker = Thread(target=self.run, name="tulpar-whisper", daemon=True)
+            self.worker.start()
+
+    def wait_for_shutdown(self, timeout):
+        """Share one deadline across the two native decoders."""
+        deadline = monotonic() + timeout
+        for worker in (self.worker, self.short_worker):
+            if worker is not None and worker is not current_thread():
+                worker.join(max(0., deadline - monotonic()))
 
     def invalidate(self, close=False):
         with self.lock:
@@ -232,6 +257,8 @@ class SecondPass:
     def run(self):
         try:
             model = load_model(self.root, self.path)
+            if self.closed:
+                return
             short = None
             if self.short_path:
                 try:
@@ -243,7 +270,9 @@ class SecondPass:
                 if self.closed:
                     return
                 if short is not None:
-                    Thread(target=self._brief_loop, args=(short,), name="tulpar-short", daemon=True).start()
+                    self.short_worker = Thread(target=self._brief_loop, args=(short,),
+                                               name="tulpar-short", daemon=True)
+                    self.short_worker.start()
                 self.ready = True
             while True:
                 job = self.pending.get()
@@ -255,7 +284,8 @@ class SecondPass:
                     self._publish(job, transcribe(model, job[1], job[2]), "whisper")
                 del job
         except Exception:
-            self.invalidate(close=True)
-            self.error("Local Whisper unavailable. Continuing with Vosk.")
+            if not self.closed:
+                self.invalidate(close=True)
+                self.error("Local Whisper unavailable. Continuing with Vosk.")
         finally:
             self.invalidate(close=True)

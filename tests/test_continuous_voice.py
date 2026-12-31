@@ -82,8 +82,11 @@ class VoiceStreamTests(unittest.TestCase):
             with patch.dict("os.environ", TULPAR_WHISPER_MODEL=""):
                 self.assertIsNone(short_model_path(tmp))
                 for name in ("model.bin", "tokenizer.json", "config.json", "vocabulary.txt"):
-                    (folder / name).touch()
+                    (folder / name).write_bytes(b"fixture")
                 self.assertEqual(short_model_path(tmp), folder)
+                (folder / "model.bin").write_bytes(b"")
+                self.assertIsNone(short_model_path(tmp))
+                (folder / "model.bin").write_bytes(b"fixture")
             with patch.dict("os.environ", TULPAR_WHISPER_MODEL="another model"):
                 self.assertIsNone(short_model_path(tmp))
         self.assertTrue(short_utterance(bytes(96000), "a short request"))

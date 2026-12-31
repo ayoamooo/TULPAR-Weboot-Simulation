@@ -6,6 +6,7 @@ from importlib.util import find_spec
 import json
 import os
 from pathlib import Path
+from shutil import disk_usage
 import sys
 from urllib.request import Request
 
@@ -13,6 +14,23 @@ from core.dialogue import DialogueError, urlopen
 from core.microphone import resolve_vosk_model_path
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def resource_summary(root):
+    """One local snapshot. Report available resources without imposing hardware cutoffs."""
+    from core.free_speech import decoder_threads
+    fields = [f"{os.cpu_count() or '?'} logical CPUs", f"{decoder_threads()} threads per Whisper decoder"]
+    try:
+        import psutil
+        available = psutil.virtual_memory().available
+        fields.append(f"{available / 2**30:.1f} GiB RAM available")
+    except (ImportError, OSError, AttributeError):
+        pass
+    try:
+        fields.append(f"{disk_usage(root).free / 2**30:.1f} GiB disk free")
+    except OSError:
+        pass
+    return " | ".join(fields)
 
 
 def has_vosk(path):
@@ -78,6 +96,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--quick", action="store_true")
     args = parser.parse_args()
+    if not args.quick:
+        print("[Local] " + resource_summary(ROOT))
     failed = 0
     for name, ok, tip in checks(ROOT, os.environ, args.quick):
         optional = name.startswith("Optional")

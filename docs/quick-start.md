@@ -15,6 +15,19 @@ the 3D view. Speak in English, or press **K**, type an instruction and
 press **Enter**. The first open question may take longer while the dialogue
 model loads. Stop remains available during loading.
 
+The classroom opens the microphone in the background. While the device is
+starting, use the keyboard. If capture stalls for two seconds, TULPAR tries
+to reconnect after 0.5, 1.5 and 4 seconds. Wait for a ready input and say
+the whole request again. An incomplete utterance from before the gap is
+discarded. If the retries run out, check the Windows default input, then
+restart the controller. The controlled lab uses synchronous setup so a
+missing device cannot silently invalidate an acoustic measurement.
+
+Run `CHECK-TULPAR.cmd` for a local dependency check and resource summary.
+On a busy machine, set `$env:TULPAR_ASR_THREADS = "2"` in PowerShell before
+launching the classroom from that window. The default per-decoder CPU
+budget is half the logical processors, limited to four threads.
+
 | Key | Action |
 | --- | --- |
 | K | Type an instruction |

@@ -199,6 +199,9 @@ class TulparController:
         self.pending_scene_target_search = None
         self.clarify_until = None
         self.command_received_at = None
+        self.last_utterance = ""
+        self.robot_speech_guard_duration_s = 0.
+        self.robot_speech_suppression_duration_s = 0.
         self.last_robot_speech_time = None
         self.last_speaker_playback_state = None
         self.last_heard_text = None
@@ -267,6 +270,7 @@ class TulparController:
         self.dialogue_worker.start()
         self.voice_listener = None
         self.voice_input_active = False
+        self.capture_phase = None
         model_path = resolve_vosk_model_path(
             os.environ.get("TULPAR_VOSK_MODEL"), PROJECT_ROOT
         )
@@ -297,9 +301,14 @@ class TulparController:
                         (confidence, accepted)
                     ),
                 )
-                self.voice_listener.start()
-                self.voice_input_active = True
-                self.log("microphone", "ready")
+                if self.aktobe:
+                    self.voice_listener.begin()
+                    self.capture_phase = "starting"
+                    self.log("microphone", "starting")
+                else:
+                    self.voice_listener.start()
+                    self.voice_input_active = True
+                    self.log("microphone", "ready")
             except Exception as error:
                 self.voice_errors.put(str(error))
         else:
@@ -312,7 +321,7 @@ class TulparController:
             self.set_camera_view("side")
         else:
             self.set_camera_view("welcome" if self.aktobe else "portrait")
-        if not self.evaluation:
+        if not self.evaluation and not self.capture_phase:
             self.say(
                 "TULPAR is ready. Please speak."
                 if self.voice_input_active
@@ -455,7 +464,25 @@ class TulparController:
         self.robot_speech_guard_duration_s = 0.0
         self.log("voice_output", "quiet_for_address")
 
+    def sync_capture(self):
+        """Update Webots from the control thread, never from the audio worker."""
+        previous = getattr(self, "capture_phase", None)
+        if previous is None:
+            return
+        state = self.voice_listener.connection
+        if state == previous:
+            return
+        self.capture_phase = state
+        self.voice_input_active = state == "ready"
+        self.log("microphone", state)
+        if (previous == "starting" and state in ("ready", "failed")
+                and not self.last_utterance and not self.action and not self.emergency_stop
+                and self.dialogue_pending_epoch is None and self.transcripts.empty()):
+            self.say("TULPAR is ready. Please speak." if self.voice_input_active
+                     else "I couldn't start the microphone. Press K to type.")
+
     def process_voice_io(self):
+        self.sync_capture()
         now = self.robot.getTime()
         reported_speaking = self.speaker.isSpeaking()
         seconds_since_speech = (
@@ -505,7 +532,7 @@ class TulparController:
             except Empty:
                 break
             self.log("microphone", "error", reason="capture_or_setup_error")
-            if error.startswith("Microphone input stopped:"):
+            if error.startswith("Microphone input stopped:") and not getattr(self, "capture_phase", None):
                 self.voice_input_active = False
                 self.log("microphone", "unavailable")
                 self.say(
@@ -530,6 +557,16 @@ class TulparController:
                 transcript = self.transcripts.get_nowait()
             except Empty:
                 break
+            if getattr(self, "capture_phase", None) and isinstance(transcript, (AddressCue, TimedTranscript)):
+                captured = transcript.captured_at if isinstance(transcript, AddressCue) else transcript.last_voiced_at
+                if not self.voice_listener.current_capture(captured):
+                    # Never revive a partial command from a disconnected device.
+                    if isinstance(transcript, AddressCue):
+                        continue
+                    raw = transcript.transcript
+                    value = raw.text if isinstance(raw, SpeechTurn) else raw
+                    if not isinstance(value, str) or parse_spoken_command(value).action not in {"stop", "emergency_on"}:
+                        continue
             if isinstance(transcript, AddressCue):
                 self.quiet_for_address(transcript)
                 continue
