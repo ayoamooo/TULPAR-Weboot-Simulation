@@ -39,6 +39,7 @@ from core.dialogue import (
     warm_local_vision,
 )
 from core.gestures import GestureMotion, Presentation
+from core.prosody import phrase
 from core.head_motion import HeadMotion
 from core.interaction import InteractionRecorder, JOINT_NAMES
 from core.voice_feedback import accent_at, accent_cues, aperture_at, speech_cues
@@ -736,7 +737,12 @@ class TulparController:
 
     def say(self, message, utterance_type="response", *, referent_bearing=None):
         self.speech_bearing = referent_bearing if utterance_type == "response" else None
-        self.speech_cues = speech_cues(message)
+        classroom = getattr(self, "aktobe", False)
+        speech = phrase(message, getattr(self, "emotion", "neutral"), expressive=(
+            classroom and utterance_type != "safety" and getattr(self, "use_prosody", True)))
+        if classroom:
+            message = speech.text
+        self.speech_cues = speech_cues(message, rates=speech.rates)
         if getattr(self, "aktobe", False):
             self.speech_accents = accent_cues(self.speech_cues) if utterance_type != "safety" else ()
         self.playback_start = None
@@ -745,6 +751,9 @@ class TulparController:
         self.last_robot_speech_time = now
         self.last_speaker_playback_state = None
         self.robot_speech_guard_duration_s = estimate_robot_speech_duration_s(message)
+        if speech.rates:
+            scale = sum(1. / rate for rate in speech.rates) / len(speech.rates)
+            self.robot_speech_guard_duration_s = min(30., self.robot_speech_guard_duration_s * scale)
         self.robot_speech_suppression_duration_s = self.robot_speech_guard_duration_s + 0.3
         if utterance_type == "safety":
             self.speaker.stop()
@@ -773,7 +782,14 @@ class TulparController:
         timing = getattr(self, "voice_turn", None)
         self.voice_playback = (timing, self.last_robot_speech_wall) if timing else None
         self.voice_turn = None
-        self.speaker.speak(message, 1.0)
+        try:
+            self.speaker.speak(speech.markup if classroom else message, 1.0)
+        except (RuntimeError, ValueError):
+            if not classroom or speech.markup == speech.text:
+                raise
+            self.use_prosody = False
+            self.log("voice_output", "plain_text_fallback")
+            self.speaker.speak(speech.text, 1.0)
         extra = {"interaction_id": record["id"]} if record is not None else {}
         self.log(
             "voice_output", "started", response_char_count=len(message),

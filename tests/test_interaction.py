@@ -561,6 +561,17 @@ class ControllerInteractionTests(unittest.TestCase):
         c.say("Ready.")
         c.speaker.speak.assert_called_once_with("Ready.", 1.0)
 
+    def test_speech_falls_back_once_and_never_repeats_markup_to_the_listener(self):
+        c = fake_controller()
+        c.aktobe = True
+        c.speaker.speak.side_effect = [ValueError("unsupported"), None, None]
+        c.say("It is 3 m away.")
+        self.assertIn("<prosody", c.speaker.speak.call_args_list[0].args[0])
+        self.assertEqual(c.last_utterance, "It is 3 metres away.")
+        c.speaker.speak.assert_called_with(c.last_utterance, 1.0)
+        c.say("Is it 4 m away?")
+        c.speaker.speak.assert_called_with("Is it 4 metres away?", 1.0)
+
     def test_speech_respects_explicit_gaze(self):
         c = fake_controller()
         c.cancel_pending_dialogue = MagicMock()

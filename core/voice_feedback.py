@@ -46,7 +46,7 @@ def estimate_robot_speech_duration_s(text: str) -> float:
     return min(30.0, max(0.8, word_count / 2.8 + 0.7))
 
 
-def speech_cues(text):
+def speech_cues(text, *, rates=()):
     """Approximate articulation from the outgoing text, never from microphone audio.
 
     Weight vowel groups and clause boundaries. These are visual cues, not
@@ -54,9 +54,11 @@ def speech_cues(text):
     """
     timeline = []
     end = 0.0
-    for word in text.casefold().split():
+    for index, word in enumerate(text.casefold().split()):
         groups = re.findall(r"[aeiouy]+", word) or ["e"]
         duration = (0.205 + 0.038 * min(len(word), 10)) / len(groups)
+        if rates:
+            duration /= rates[index]
         for group in groups:
             end += duration
             timeline.append((end, duration, 1.0 if set(group) & set("ao") else 0.68))
