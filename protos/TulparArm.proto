@@ -4,25 +4,25 @@ PROTO TulparArm [] {
   Group {
     children [
       Pose { translation 0 0 0 children [
-        Shape { appearance DEF INK PBRAppearance { baseColor 0.045 0.068 0.086 metalness 0.1 roughness 0.46 } geometry Mesh { url [ "tulpar-shoulder.obj" ] } }
+        Shape { appearance DEF SLATE PBRAppearance { baseColor 0.059 0.208 0.235 metalness 0.24 roughness 0.34 } geometry Mesh { url [ "tulpar-shoulder.obj" ] } }
       ] }
       Pose { translation 0 0 0 children [
-        Shape { appearance DEF PORCELAIN PBRAppearance { baseColor 0.925 0.922 0.888 metalness 0.04 roughness 0.38 } geometry Mesh { url [ "tulpar-arm-shell.obj" ] } }
+        Shape { appearance DEF PORCELAIN PBRAppearance { baseColor 0.972 0.937 0.845 metalness 0.036 roughness 0.32 } geometry Mesh { url [ "tulpar-arm-shell.obj" ] } }
       ] }
       Pose { translation 0 0 0 rotation 1 0 0 1.570796 children [
-        Shape { appearance DEF SLATE PBRAppearance { baseColor 0.16 0.235 0.29 metalness 0.33 roughness 0.35 } geometry Cylinder { radius 0.035 height 0.073 subdivision 48 } }
+        Shape { appearance DEF INK PBRAppearance { baseColor 0.039 0.082 0.102 metalness 0.17 roughness 0.4 } geometry Cylinder { radius 0.035 height 0.073 subdivision 48 } }
       ] }
       Pose { translation 0 0 0 rotation 1 0 0 1.570796 children [
-        Shape { appearance DEF ALLOY PBRAppearance { baseColor 0.39 0.48 0.51 metalness 0.47 roughness 0.33 } geometry Cylinder { radius 0.031 height 0.075 subdivision 48 } }
+        Shape { appearance DEF AMBER PBRAppearance { baseColor 0.961 0.515 0.169 metalness 0.36 roughness 0.29 } geometry Cylinder { radius 0.031 height 0.075 subdivision 48 } }
       ] }
       Pose { translation 0 0 0 rotation 1 0 0 1.570796 children [
-        Shape { appearance USE INK geometry Cylinder { radius 0.027 height 0.076 subdivision 48 } }
+        Shape { appearance USE SLATE geometry Cylinder { radius 0.028 height 0.076 subdivision 48 } }
       ] }
       Pose { translation 0 0 0 rotation 1 0 0 1.570796 children [
-        Shape { appearance DEF MIST PBRAppearance { baseColor 0.71 0.77 0.765 metalness 0.07 roughness 0.43 } geometry Cylinder { radius 0.023 height 0.078 subdivision 48 } }
+        Shape { appearance DEF PETROL PBRAppearance { baseColor 0.055 0.338 0.352 metalness 0.2 roughness 0.31 } geometry Cylinder { radius 0.024 height 0.078 subdivision 48 } }
       ] }
       Pose { translation 0 0 0 rotation 1 0 0 1.570796 children [
-        Shape { appearance USE PORCELAIN geometry Cylinder { radius 0.02 height 0.079 subdivision 48 } }
+        Shape { appearance USE PORCELAIN geometry Cylinder { radius 0.018 height 0.079 subdivision 48 } }
       ] }
       Pose { translation 0 0 0 children [
         Shape { appearance USE SLATE geometry IndexedFaceSet { coord Coordinate { point [ 0.009 -0.0398 -0.002, 0.01 -0.0398 -0.001732, 0.010732 -0.0398 -0.001, 0.011 -0.0398 0, 0.010732 -0.0398 0.001, 0.01 -0.0398 0.001732, 0.009 -0.0398 0.002, -0.009 -0.0398 0.002, -0.01 -0.0398 0.001732, -0.010732 -0.0398 0.001, -0.011 -0.0398 0, -0.010732 -0.0398 -0.001, -0.01 -0.0398 -0.001732, -0.009 -0.0398 -0.002 ] } coordIndex [ 0 1 2 3 4 5 6 7 8 9 10 11 12 13 -1 ] } }
@@ -34,10 +34,10 @@ PROTO TulparArm [] {
         Shape { appearance USE SLATE geometry Cylinder { radius 0.025 height 0.006 subdivision 48 } }
       ] }
       Pose { translation 0.11 0 0 rotation 0 1 0 1.570796 children [
-        Shape { appearance USE ALLOY geometry Cylinder { radius 0.025 height 0.003 subdivision 48 } }
+        Shape { appearance DEF ALLOY PBRAppearance { baseColor 0.38 0.482 0.474 metalness 0.56 roughness 0.32 } geometry Cylinder { radius 0.025 height 0.003 subdivision 48 } }
       ] }
       Pose { translation 0.115 0 0 rotation 0 1 0 1.570796 children [
-        Shape { appearance DEF AMBER PBRAppearance { baseColor 0.975 0.565 0.115 metalness 0.29 roughness 0.36 } geometry Cylinder { radius 0.025 height 0.007 subdivision 48 } }
+        Shape { appearance USE AMBER geometry Cylinder { radius 0.025 height 0.007 subdivision 48 } }
       ] }
       Pose { translation 0.12 0 0 rotation 0 1 0 1.570796 children [
         Shape { appearance USE INK geometry Cylinder { radius 0.024 height 0.003 subdivision 48 } }
@@ -46,7 +46,7 @@ PROTO TulparArm [] {
         Shape { appearance DEF GRIP PBRAppearance { baseColor 0.012 0.018 0.026 metalness 0 roughness 0.88 } geometry Cylinder { radius 0.02 height 0.005 subdivision 48 } }
       ] }
       Pose { translation 0.066 0 0.0333 rotation 0 1 0 .096 children [
-        Shape { appearance USE MIST geometry Mesh { url [ "tulpar-arm-insert.obj" ] } }
+        Shape { appearance USE PETROL geometry Mesh { url [ "tulpar-arm-insert.obj" ] } }
       ] }
       Pose { translation 0.055 0 0.037 children [
         Shape { appearance USE SLATE geometry Cylinder { radius 0.0029 height 0.0015 subdivision 12 } }

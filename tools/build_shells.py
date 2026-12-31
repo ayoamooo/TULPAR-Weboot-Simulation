@@ -11,13 +11,15 @@ PROFILES = {}
 DEST = Path(__file__).resolve().parents[1] / "protos"
 # base colour, metalness, roughness, optional emission
 FINISH = {
-    "PORCELAIN": ("0.925 0.922 0.888", .04, .38),
-    "INK": ("0.045 0.068 0.086", .10, .46),
-    "SLATE": ("0.16 0.235 0.29", .33, .35),
-    "SATIN": ("0.61 0.685 0.70", .66, .30),
-    "ALLOY": ("0.39 0.48 0.51", .47, .33),
-    "AMBER": ("0.975 0.565 0.115", .29, .36),
-    "MIST": ("0.71 0.77 0.765", .07, .43),
+    "PORCELAIN": ("0.972 0.937 0.845", .036, .32),
+    "INK": ("0.039 0.082 0.102", .17, .40),
+    "SLATE": ("0.059 0.208 0.235", .24, .34),
+    "PETROL": ("0.055 0.338 0.352", .20, .31),
+    "SATIN": ("0.73 0.762 0.726", .59, .27),
+    "ALLOY": ("0.38 0.482 0.474", .56, .32),
+    "AMBER": ("0.961 0.515 0.169", .36, .29),
+    "MIST": ("0.715 0.781 0.738", .05, .42),
+    "DIFFUSER": ("0.72 0.946 0.920", .04, .24, "0.08 0.285 0.255"),
     "GRIP": ("0.012 0.018 0.026", 0, .88),
     "OPTIC": ("0.016 0.057 0.092", .28, .13),
     "COATING": ("0.059 0.228 0.29", .37, .17),
@@ -165,8 +167,8 @@ def head():
                    (85, 265, 187), (87, 257, 180)], exponent=3.4, count=80)
     shell("service-seam", [(-58, 240, 163), (-57, 244, 168),
                            (-54, 245, 169), (-53, 241, 164)], exponent=3.4, count=80)
-    shell("visor-rim", [(80, 255, 179), (86, 266, 187), (90, 266, 187),
-                        (93, 265, 186), (98, 261, 182)], exponent=3.4, count=80)
+    shell("visor-rim", [(67, 262, 184), (72, 271, 192), (78, 273, 194),
+                        (86, 271, 192), (93, 265, 186), (98, 261, 182)], exponent=3.4, count=80)
     shell("glass-lip", [(92, 257, 181), (95, 264, 186), (98, 264, 185),
                         (104, 261, 182), (108, 255, 176)], exponent=3.4, count=80)
     shell("visor", [(102, 253, 175), (106, 259, 181), (111, 256, 177),
@@ -174,8 +176,8 @@ def head():
           exponent=3.6, count=80)
     h.mesh("head", "PORCELAIN")
     h.mesh("service-seam", "ALLOY", (0, 0, 3.4))
-    h.mesh("visor-rim", "SLATE")
-    h.mesh("glass-lip", "SATIN")
+    h.mesh("visor-rim", "PETROL")
+    h.mesh("glass-lip", "INK")
     h.mesh("visor", "GLASS")
     # The lens centre matches the moving recognition camera.
     shell("camera", [(67, 72, 9), (78, 77, 14), (94, 86, 20),
@@ -187,16 +189,33 @@ def head():
     h.disc("COATING", 6.4, 1.3, (124, 0, 90), X)
     h.disc("OPTIC", 4.8, .8, (124.7, 0, 90), X)
     h.disc("SATIN", 1.6, .45, (125.2, 1.9, 92.3), X, 16)
-    # Side microphone grilles are inset into the removable service covers.
+    # Two swept acoustic fairings share the shape of the temple vents.
+    # Offset each cross section rather than attaching a flat graphic to the head.
+    shell("crest", [(-126, 6, 10, 0, 119), (-122, 12, 24, 0, 113),
+                    (-111, 17, 38, 0, 103), (-89, 21, 49, 0, 82),
+                    (-61, 24, 54, 0, 62), (-34, 29, 58, 0, 44),
+                    (-16, 30, 60, 0, 28), (5, 30, 45, 0, 14),
+                    (12, 21, 24, 0, 7)], exponent=2.65, count=40)
+    shell("crest-inset", [(-114, 3, 7, 0, 111), (-103, 6, 15, 0, 99),
+                          (-82, 10, 22, 0, 80), (-58, 12, 29, 0, 61),
+                          (-28, 15, 34, 0, 41), (-6, 13, 18, 0, 24)],
+          exponent=2.35, count=36)
+    shell("crest-line", [(-95, 2, 2, 0, 93), (-77, 5, 5, 0, 76),
+                         (-58, 6.4, 6, 0, 61), (-26, 9.2, 7, 0, 39),
+                         (-22, 8, 2, 0, 36)], exponent=2.1, count=24)
     for side in (-1, 1):
+        h.mesh("crest", "PORCELAIN", (0, side*121, 0))
+        h.mesh("crest-inset", "SLATE", (0, side*130, 0))
+        h.mesh("crest-line", "AMBER", (0, side*134, 0))
         for mat, r, y, length in [
-            ("MIST", 43, 123, 16), ("SLATE", 39, 130, 5),
-            ("SATIN", 35.5, 132, 3.5), ("INK", 33, 134, 2),
-            ("SLATE", 28, 135, 2)]:
+            ("SLATE", 44, 126, 22), ("INK", 40, 136, 5),
+            ("AMBER", 36, 138, 3.5), ("GRIP", 33, 140, 2),
+            ("PETROL", 30, 141, 2)]:
             h.disc(mat, r, length, (3, side*y, 2), Y, 64)
-        h.slots("GRIP", [(3, side*136.4, 2+6*i) for i in range(-3, 4)],
-                (20, 32, 39, 42, 39, 32, 20), 1.7, axis="y")
-        h.slots("AMBER", [(51, side*134.4, 2)], (24,), 2.2, axis="y", slope=pi/2)
+        h.slots("GRIP", [(3+3*i, side*142.4, 2+7*i) for i in range(-2, 3)],
+                (26, 39, 44, 39, 26), 2.2, axis="y", slope=-.43)
+        h.slots("SLATE", [(56, side*134.4, 2)], (28,), 3.5, axis="y", slope=pi/2)
+        h.slots("DIFFUSER", [(56, side*134.8, 2)], (17,), 1.5, axis="y", slope=pi/2)
         h.disc("GRIP", 2.25, 4, (121, side*18, 90), X, 20)
     # Recessed air outlet in the flat centre of the removable rear cap.
     shell("rear-vent", [(0, 132, 63), (2, 122, 55), (3, 112, 48)], exponent=3.2)
@@ -216,20 +235,26 @@ def body():
                     (274, 194, 178), (278, 154, 148)], "z", 2.75, count=64)
     shell("collar", [(79, 203, 182), (86, 206, 187), (94, 197, 180),
                      (102, 181, 171), (109, 175, 164)], "z", 3.2)
-    b.mesh("torso", "PORCELAIN")
+    b.mesh("torso", "SLATE")
     b.mesh("collar", "INK")
     shell("waist", [(88, 202, 186), (91, 204, 188), (95, 201, 185),
                     (98, 193, 179)], "z", 3.2)
-    b.mesh("waist", "ALLOY")
+    b.mesh("waist", "AMBER")
     b.disc("INK", 24, 322, (0, 0, 280), Y)
     shell("yoke", [(236, 113, 173), (252, 128, 216), (264, 128, 245),
                    (275, 107, 255), (280, 85, 237), (282, 70, 202)], "z", 2.75)
-    b.mesh("yoke", "MIST", (-8, 0, 0))
+    b.mesh("yoke", "PORCELAIN", (-8, 0, 0))
     for mat, r, z, height in [("INK", 87, 278, 13), ("SATIN", 78, 287, 4),
                               ("SLATE", 69, 292, 18), ("GRIP", 70, 295, 4),
                               ("GRIP", 65, 308, 28)]:
         b.disc(mat, r, height, (15, 0, z))
-    # Flush chest badge below a dark optical window.
+    # A continuous ceramic breastplate fits under the removable sensor rail.
+    shell("apron", [(110, 29, 97, 84, 0), (117, 54, 128, 78, 0),
+                    (145, 82, 172, 77, 0), (188, 107, 211, 71, 0),
+                    (228, 123, 222, 65, 0), (246, 131, 210, 57, 0),
+                    (263, 132, 182, 47, 0), (275, 108, 146, 44, 0),
+                    (278, 92, 115, 40, 0)], "z", 2.75, count=64)
+    b.mesh("apron", "PORCELAIN")
     shell("chest", [(81, 181, 108), (106, 174, 108), (118, 151, 96),
                     (125, 133, 84), (128, 119, 73), (129, 111, 67)], exponent=3.1)
     b.mesh("chest", "PORCELAIN", (0, 0, 175))
@@ -239,10 +264,10 @@ def body():
                     (130, 154, 61), (133, 147, 55)], exponent=3.15, count=64)
     shell("sensor-window", [(130, 147, 54), (135, 145, 52),
                             (138, 139, 48), (139, 129, 42)], exponent=3.3, count=64)
-    b.mesh("range", "INK", (0, 0, 220))
+    b.mesh("range", "SLATE", (0, 0, 220))
     b.mesh("sensor-window", "OPTIC", (0, 0, 220))
     # The active status ring between the bezel and lens is a Webots LED.
-    b.disc("ALLOY", 24, 5, (139, 0, 220), X)
+    b.disc("AMBER", 24, 5, (139, 0, 220), X)
     b.disc("INK", 22, 5, (141, 0, 220), X)
     b.disc("INK", 13.5, 6, (144, 0, 220), X)
     b.disc("COATING", 10, 3, (147, 0, 220), X)
@@ -265,7 +290,7 @@ def body():
     shell("cheek", [(0, 113, 137), (17, 105, 118), (24, 83, 94),
                     (27, 62, 71)], exponent=2.6)
     for side in (-1, 1):
-        b.mesh("cheek", "SLATE", (-16, 97*side, 189), f"0 0 1 {side*pi/2}")
+        b.mesh("cheek", "PETROL", (-16, 97*side, 189), f"0 0 1 {side*pi/2}")
         b.slots("GRIP", [(-16, side*124.3, 189+9*j) for j in range(-2, 3)],
                 (29, 40, 45, 40, 29), 2.2, axis="y", slope=.25)
     b.save()
@@ -280,10 +305,10 @@ def arms():
     shell("shoulder", [(-36, 59, 59), (-33, 74, 74), (-25, 85, 85),
                        (-11, 90, 90), (11, 90, 90), (25, 85, 85),
                        (33, 74, 74), (36, 59, 59)], "y", 2)
-    arm.mesh("shoulder", "INK")
+    arm.mesh("shoulder", "SLATE")
     arm.mesh("arm-shell", "PORCELAIN")
-    for mat, radius, height in [("SLATE", 35, 73), ("ALLOY", 31, 75),
-                                ("INK", 27, 76), ("MIST", 23, 78), ("PORCELAIN", 20, 79)]:
+    for mat, radius, height in [("INK", 35, 73), ("AMBER", 31, 75),
+                                ("SLATE", 28, 76), ("PETROL", 24, 78), ("PORCELAIN", 18, 79)]:
         arm.disc(mat, radius, height, (0, 0, 0), Y)
     for side in (-1, 1):
         arm.slots("SLATE", [(0, side*39.8, 0)], (22,), 2, axis="y")
@@ -294,7 +319,7 @@ def arms():
     # A recessed service strip follows the taper. The moving hands stay
     # independent of the housing and wrist bearing.
     shell("arm-insert", [(-1, 43, 15), (2, 39, 14), (3, 32, 10)], "z", 3, count=24)
-    arm.mesh("arm-insert", "MIST", (66, 0, 33.3), "0 1 0 .096")
+    arm.mesh("arm-insert", "PETROL", (66, 0, 33.3), "0 1 0 .096")
     arm.disc("SLATE", 2.9, 1.5, (55, 0, 37), Z, 12)
     arm.save()
 
@@ -343,11 +368,14 @@ def chassis():
         d.disc("SLATE", 11, 2, (196, 64*side, 0), X)
         d.disc("INK", 8, 2, (197, 64*side, 0), X, 8)
         d.disc("GRIP", 6, 2, (198, 64*side, 0), X, 8)
-    d.slots("MIST", [(196.5, j, 0) for j in (-27, 27)], (32, 32), 2.6)
+    d.slots("DIFFUSER", [(196.5, j, 0) for j in (-27, 27)], (38, 38), 3.3)
     # The covers are fixed to the chassis. The hubs and traction blocks rotate.
     shell("fender", [(68, 315, 66), (75, 335, 74), (81, 334, 74),
                      (90, 310, 69), (97, 275, 62), (101, 229, 51),
                      (102, 198, 38)], "z", 4.35, count=64)
+    shell("fender-top", [(83, 313, 70), (89, 316, 70), (96, 301, 67),
+                         (101, 269, 61), (105, 212, 48), (106, 179, 38)],
+          "z", 4.2, count=56)
     shell("track-guard", [(0, 99, 149), (7, 94, 144), (11, 83, 135),
                           (12, 73, 123)], "y", 3.3)
     shell("track-port", [(0, 67, 115), (2, 60, 108), (3, 54, 102)], "y", 3.8)
@@ -363,8 +391,9 @@ def chassis():
             d.disc("ALLOY", 2.4, 2, (i*43, 207*side, 0), Y, 6)
         for i in range(-5, 6):
             d.bar("SLATE", (12, 58, 4), (23*i, y, -67))
-        d.mesh("fender", "SLATE", (0, y, 0))
-        d.slots("AMBER", [(73, 207.25*side, 78)], (44,), 2.5, axis="y")
+        d.mesh("fender", "INK", (0, y, 0))
+        d.mesh("fender-top", "PETROL", (0, y, 0))
+        d.slots("AMBER", [(42, 207.25*side, 78)], (89,), 2.3, axis="y")
     d.mesh("bumper", "GRIP", (0, 0, -1), f"0 0 1 {pi}")
     d.slots("ALLOY", [(-193.5, i, 2) for i in (-51, 51)], (42, 42), 3.7)
     d.save()
